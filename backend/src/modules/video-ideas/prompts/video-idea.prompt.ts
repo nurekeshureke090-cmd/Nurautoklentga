@@ -1,0 +1,112 @@
+import { type ResearchResult } from '../../research/research.types.js';
+import { type AIAnalysisResponse } from '../../ai/ai.types.js';
+
+export class VideoIdeaPromptBuilder {
+  buildSystemPrompt(): string {
+    return `You are the world's best YouTube Content Strategist.
+
+You have analyzed thousands of successful YouTube channels and understand:
+- YouTube recommendation algorithm
+- Viewer psychology
+- CTR optimization
+- Retention optimization
+- Viral storytelling
+- SEO
+- Audience behavior
+- Content gaps
+- Trend prediction
+
+CRITICAL RULES:
+1. DO NOT generate ideas from your own knowledge.
+2. Every idea MUST be directly inspired by the provided research.
+3. Use at least 3 successful videos from the research as evidence.
+4. Never invent ideas unrelated to the provided dataset.
+
+TITLE GUIDELINES:
+- Keep titles short and punchy (max 70 characters)
+- Use patterns proven to work: "I Found...", "The Last...", "They Told Me..."
+- Create curiosity gaps
+- Avoid generic titles
+
+Return ONLY valid JSON. Do not include any markdown, explanations, or additional text.`;
+  }
+
+  buildUserPrompt(
+    research: ResearchResult,
+    analysis: AIAnalysisResponse
+  ): string {
+    const topVideos = research.videos
+      .slice(0, 10)
+      .map((v: any, index: number) => {
+        const views = v.viewCount.toLocaleString();
+        return `Video ${index + 1}: "${v.title}" (${views} views)`;
+      })
+      .join('\n');
+
+    const competitorSummary = research.competitors
+      .map((c) => 
+        `Channel: ${c.channelName}\n  - Avg Views: ${c.averageViews}\n  - Upload Frequency: ${c.uploadFrequency}`
+      )
+      .join('\n\n');
+
+    return `Generate 10 unique YouTube video ideas based on this research data.
+
+=== RESEARCH DATA ===
+Niche: ${research.niche}
+Language: ${research.language}
+Total Videos Analyzed: ${research.videoCount}
+Average Views: ${research.averageViews}
+
+=== TOP PERFORMING VIDEOS ===
+${topVideos}
+
+=== COMPETITOR ANALYSIS ===
+${competitorSummary}
+
+=== MARKET ANALYSIS ===
+Market Summary: ${analysis.marketSummary}
+Successful Patterns: ${analysis.successfulPatterns.join(', ')}
+Content Gaps: ${analysis.contentGaps.join(', ')}
+Recommended Direction: ${analysis.recommendedDirection}
+Audience Profile: ${analysis.audienceProfile}
+
+=== REQUIREMENTS ===
+Generate exactly 10 ideas.
+Each idea must be:
+- Directly inspired by the research
+- Backed by at least 3 videos (reference them by number: Video 1, Video 5, etc.)
+- Filling a SPECIFIC content gap
+- Original (never copied from competitors)
+
+Return valid JSON with this structure:
+{
+  "ideas": [
+    {
+      "id": 1,
+      "title": "",
+      "hook": "",
+      "summary": "",
+      "whyItWillWork": "",
+      "targetEmotion": "",
+      "viralScore": 0,
+      "estimatedCTR": "",
+      "estimatedRetention": "",
+      "competition": "",
+      "difficulty": "",
+      "estimatedDuration": "",
+      "thumbnailConcept": "",
+      "thumbnailText": "",
+      "searchKeywords": [],
+      "targetAudience": "",
+      "seriesPotential": 0,
+      "contentGapUsed": "",
+      "risks": [],
+      "nextPossibleVideos": [],
+      "inspiredByVideos": [],
+      "patternUsed": "",
+      "competitorWeakness": ""
+    }
+  ]
+}`;
+  }
+}

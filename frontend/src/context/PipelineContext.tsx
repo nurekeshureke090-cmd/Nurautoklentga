@@ -1,0 +1,252 @@
+'use client';
+
+import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
+import type {
+  YouTubeChannel,
+  YouTubeVideo,
+  ResearchResult,
+  AIAnalysisResponse,
+  VideoIdeasResponse,
+  VideoIdea,
+  Script,
+  Thumbnail,
+  VoiceoverResponse,
+  ImageGenerationResponse,
+  VideoGenerationResponse,
+  VideoUploadResponse,
+} from '@/types';
+
+interface PipelineContextType {
+  // State
+  currentStep: number;
+  youtubeChannel: YouTubeChannel | null;
+  youtubeVideos: YouTubeVideo[];
+  research: ResearchResult | null;
+  analysis: AIAnalysisResponse | null;
+  ideas: VideoIdeasResponse | null;
+  selectedIdea: VideoIdea | null;
+  script: Script | null;
+  thumbnail: Thumbnail | null;
+  voiceover: VoiceoverResponse | null;
+  image: ImageGenerationResponse | null;
+  video: VideoGenerationResponse | null;
+  upload: VideoUploadResponse | null;
+
+  // Setters
+  setStep: (step: number) => void;
+  setYoutubeChannel: (ch: YouTubeChannel | null) => void;
+  setYoutubeVideos: (vids: YouTubeVideo[]) => void;
+  setResearch: (data: ResearchResult | null) => void;
+  setAnalysis: (data: AIAnalysisResponse | null) => void;
+  setIdeas: (data: VideoIdeasResponse | null) => void;
+  selectIdea: (idea: VideoIdea | null) => void;
+  setScript: (data: Script | null) => void;
+  setThumbnail: (data: Thumbnail | null) => void;
+  setVoiceover: (data: VoiceoverResponse | null) => void;
+  setImage: (data: ImageGenerationResponse | null) => void;
+  setVideo: (data: VideoGenerationResponse | null) => void;
+  setUpload: (data: VideoUploadResponse | null) => void;
+
+  // Helpers
+  reset: () => void;
+  isStepComplete: (step: number) => boolean;
+}
+
+const PipelineContext = createContext<PipelineContextType | undefined>(undefined);
+
+const STORAGE_KEY = 'nurauto_pipeline';
+
+function loadFromStorage<T>(key: string): T | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(`${STORAGE_KEY}_${key}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadArrayFromStorage<T>(key: string): T[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = sessionStorage.getItem(`${STORAGE_KEY}_${key}`);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveToStorage(key: string, value: unknown) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (value === null || value === undefined) {
+      sessionStorage.removeItem(`${STORAGE_KEY}_${key}`);
+    } else {
+      sessionStorage.setItem(`${STORAGE_KEY}_${key}`, JSON.stringify(value));
+    }
+  } catch {}
+}
+
+const ALL_KEYS = ['youtubeChannel', 'youtubeVideos', 'research', 'analysis', 'ideas', 'selectedIdea', 'script', 'thumbnail', 'voiceover', 'image', 'video', 'upload'];
+
+export function PipelineProvider({ children }: { children: ReactNode }) {
+  const [currentStep, setStep] = useState(0);
+  const [youtubeChannel, setYoutubeChannelState] = useState<YouTubeChannel | null>(() => loadFromStorage('youtubeChannel'));
+  const [youtubeVideos, setYoutubeVideosState] = useState<YouTubeVideo[]>(() => loadArrayFromStorage('youtubeVideos'));
+  const [research, setResearchState] = useState<ResearchResult | null>(() => loadFromStorage('research'));
+  const [analysis, setAnalysisState] = useState<AIAnalysisResponse | null>(() => loadFromStorage('analysis'));
+  const [ideas, setIdeasState] = useState<VideoIdeasResponse | null>(() => loadFromStorage('ideas'));
+  const [selectedIdea, setSelectedIdeaState] = useState<VideoIdea | null>(() => loadFromStorage('selectedIdea'));
+  const [script, setScriptState] = useState<Script | null>(() => loadFromStorage('script'));
+  const [thumbnail, setThumbnailState] = useState<Thumbnail | null>(() => loadFromStorage('thumbnail'));
+  const [voiceover, setVoiceoverState] = useState<VoiceoverResponse | null>(() => loadFromStorage('voiceover'));
+  const [image, setImageState] = useState<ImageGenerationResponse | null>(() => loadFromStorage('image'));
+  const [video, setVideoState] = useState<VideoGenerationResponse | null>(() => loadFromStorage('video'));
+  const [upload, setUploadState] = useState<VideoUploadResponse | null>(() => loadFromStorage('upload'));
+
+  const setYoutubeChannel = useCallback((ch: YouTubeChannel | null) => {
+    setYoutubeChannelState(ch);
+    saveToStorage('youtubeChannel', ch);
+  }, []);
+
+  const setYoutubeVideos = useCallback((vids: YouTubeVideo[]) => {
+    setYoutubeVideosState(vids);
+    saveToStorage('youtubeVideos', vids);
+  }, []);
+
+  const setResearch = useCallback((data: ResearchResult | null) => {
+    setResearchState(data);
+    saveToStorage('research', data);
+  }, []);
+
+  const setAnalysis = useCallback((data: AIAnalysisResponse | null) => {
+    setAnalysisState(data);
+    saveToStorage('analysis', data);
+  }, []);
+
+  const setIdeas = useCallback((data: VideoIdeasResponse | null) => {
+    setIdeasState(data);
+    saveToStorage('ideas', data);
+  }, []);
+
+  const selectIdea = useCallback((idea: VideoIdea | null) => {
+    setSelectedIdeaState(idea);
+    saveToStorage('selectedIdea', idea);
+  }, []);
+
+  const setScript = useCallback((data: Script | null) => {
+    setScriptState(data);
+    saveToStorage('script', data);
+  }, []);
+
+  const setThumbnail = useCallback((data: Thumbnail | null) => {
+    setThumbnailState(data);
+    saveToStorage('thumbnail', data);
+  }, []);
+
+  const setVoiceover = useCallback((data: VoiceoverResponse | null) => {
+    setVoiceoverState(data);
+    saveToStorage('voiceover', data);
+  }, []);
+
+  const setImage = useCallback((data: ImageGenerationResponse | null) => {
+    setImageState(data);
+    // Backend endi fayl yo'llarini (`/storage/images/...`) qaytaradi, shuning uchun
+    // ro'yxatni saqlash xavfsiz — sahifa yangilanganda kadrlar yo'qolmaydi va
+    // Video studiyada qayta generatsiya qilish shart bo'lmaydi. Agar eski
+    // data-URI javobi kelsa, saveToStorage quota xatosini yutib yuboradi.
+    saveToStorage('image', data);
+  }, []);
+
+  const setVideo = useCallback((data: VideoGenerationResponse | null) => {
+    setVideoState(data);
+    saveToStorage('video', data);
+  }, []);
+
+  const setUpload = useCallback((data: VideoUploadResponse | null) => {
+    setUploadState(data);
+    saveToStorage('upload', data);
+  }, []);
+
+  const reset = useCallback(() => {
+    setStep(0);
+    setYoutubeChannelState(null);
+    setYoutubeVideosState([]);
+    setResearchState(null);
+    setAnalysisState(null);
+    setIdeasState(null);
+    setSelectedIdeaState(null);
+    setScriptState(null);
+    setThumbnailState(null);
+    setVoiceoverState(null);
+    setImageState(null);
+    setVideoState(null);
+    setUploadState(null);
+    if (typeof window !== 'undefined') {
+      ALL_KEYS.forEach((key) => sessionStorage.removeItem(`${STORAGE_KEY}_${key}`));
+    }
+  }, []);
+
+  const isStepComplete = useCallback(
+    (step: number) => {
+      switch (step) {
+        case 0: return !!youtubeChannel;
+        case 1: return !!research;
+        case 2: return !!analysis;
+        case 3: return !!ideas;
+        case 4: return !!selectedIdea;
+        case 5: return !!script;
+        case 6: return !!thumbnail;
+        case 7: return !!voiceover;
+        case 8: return !!image;
+        case 9: return !!video;
+        case 10: return !!upload;
+        default: return false;
+      }
+    },
+    [youtubeChannel, research, analysis, ideas, selectedIdea, script, thumbnail, voiceover, image, video, upload]
+  );
+
+  return (
+    <PipelineContext.Provider
+      value={{
+        currentStep,
+        youtubeChannel,
+        youtubeVideos,
+        research,
+        analysis,
+        ideas,
+        selectedIdea,
+        script,
+        thumbnail,
+        voiceover,
+        image,
+        video,
+        upload,
+        setStep,
+        setYoutubeChannel,
+        setYoutubeVideos,
+        setResearch,
+        setAnalysis,
+        setIdeas,
+        selectIdea,
+        setScript,
+        setThumbnail,
+        setVoiceover,
+        setImage,
+        setVideo,
+        setUpload,
+        reset,
+        isStepComplete,
+      }}
+    >
+      {children}
+    </PipelineContext.Provider>
+  );
+}
+
+export function usePipeline() {
+  const ctx = useContext(PipelineContext);
+  if (!ctx) throw new Error('usePipeline must be used within PipelineProvider');
+  return ctx;
+}

@@ -1,0 +1,131 @@
+import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
+import { ZodError } from 'zod';
+import { ThumbnailService } from './thumbnail.service.js';
+import { GeminiClient } from '../ai/gemini.client.js';
+import { ThumbnailRequestSchema } from './thumbnail.types.js';
+import { logger } from '../../utils/logger.js';
+
+const geminiClient = new GeminiClient({
+  apiKey: process.env.GEMINI_API_KEY || '',
+  model: process.env.MODEL || 'gemini-2.5-flash',
+});
+
+const thumbnailService = new ThumbnailService(geminiClient);
+
+export class ThumbnailController {
+  generateThumbnail: RequestHandler = async (
+    req: Request,
+    res: Response,
+    _next: NextFunction
+  ): Promise<void> => {
+    try {
+      const user = (req as any).user;
+      if (!user) {
+        res.status(401).json({
+          success: false,
+          message: 'Authentication required',
+        });
+        return;
+      }
+
+      const validatedData = ThumbnailRequestSchema.parse(req.body);
+
+      if (!validatedData.idea) {
+        res.status(400).json({
+          success: false,
+          message: 'Idea is required',
+        });
+        return;
+      }
+
+      if (!validatedData.research) {
+        res.status(400).json({
+          success: false,
+          message: 'Research data is required',
+        });
+        return;
+      }
+
+      if (!validatedData.analysis) {
+        res.status(400).json({
+          success: false,
+          message: 'Analysis data is required',
+        });
+        return;
+      }
+
+      if (!process.env.GEMINI_API_KEY) {
+        logger.error('GEMINI_API_KEY is not configured');
+        res.status(500).json({
+          success: false,
+          message: 'AI service is not configured. Please set GEMINI_API_KEY.',
+        });
+        return;
+      }
+
+      const result = await thumbnailService.generateThumbnail({
+        idea: validatedData.idea,
+        research: validatedData.research,
+        analysis: validatedData.analysis,
+      });
+
+      res.status(200).json({
+        success: true,
+        data: result,
+      });
+    } catch (error) {
+      logger.error('Error generating thumbnail:', {
+        error: error instanceof Error ? error.message : 'Unknown error',
+        stack: error instanceof Error ? error.stack : undefined,
+      });
+
+      if (error instanceof Error) {
+        if (error.message.includes('API key')) {
+          res.status(401).json({
+            success: false,
+            message: 'Invalid API key. Please check your GEMINI_API_KEY.',
+          });
+          return;
+        }
+
+        if (error.message.includes('quota') || error.message.includes('429')) {
+          res.status(429).json({
+            success: false,
+            message: 'API quota exceeded. Please try again later.',
+          });
+          return;
+        }
+
+        if (error.message.includes('timeout')) {
+          res.status(504).json({
+            success: false,
+            message: 'Request timeout. Please try again.',
+          });
+          return;
+        }
+
+        if (error.message.includes('JSON')) {
+          res.status(500).json({
+            success: false,
+            message: 'Failed to generate valid thumbnail. Please try again.',
+          });
+          return;
+        }
+
+        // zod v4: ZodError.message obyekt dumpi — instanceof bilan tekshiramiz
+        if (error instanceof ZodError) {
+          res.status(400).json({
+            success: false,
+            message: 'Invalid request data.',
+          });
+          return;
+        }
+      }
+
+      res.status(500).json({
+        success: false,
+        message: 'Failed to generate thumbnail. Please try again later.',
+      });
+    }
+  };
+}

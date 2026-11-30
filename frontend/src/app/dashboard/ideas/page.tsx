@@ -1,0 +1,260 @@
+'use client';
+
+import { useState, useCallback } from 'react';
+import { videoIdeasApi, researchApi, aiApi } from '@/lib/api';
+import IdeasLoader from '@/components/animations/IdeasLoader';
+import type { VideoIdea, VideoIdeasResponse } from '@/types';
+import { motion } from 'framer-motion';
+import toast from 'react-hot-toast';
+import { ArrowRight, ArrowLeft } from 'lucide-react';
+import StepHeader from '@/components/dashboard/StepHeader';
+import { ACCENTS } from '@/components/dashboard/accents';
+import { usePipeline } from '@/context/PipelineContext';
+import { uz } from '@/lib/translations';
+
+const t = uz.ideas;
+
+const niches = [
+  { id: 'horror', name: uz.research.nicheNames.horror, icon: '👻' },
+  { id: 'horror_espanol', name: uz.research.nicheNames.horror_espanol, icon: '💀' },
+  { id: 'war_stories', name: uz.research.nicheNames.war_stories, icon: '⚔️' },
+  { id: 'history', name: uz.research.nicheNames.history, icon: '🏛️' },
+];
+
+const stagger = { hidden: {}, visible: { transition: { staggerChildren: 0.06 } } };
+const fadeUp = {
+  hidden: { opacity: 0, y: 14 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] } },
+};
+
+export default function IdeasPage() {
+  const [ideas, setIdeas] = useState<VideoIdeasResponse | null>(null);
+  const [selected, setSelected] = useState<VideoIdea | null>(null);
+  const [step, setStep] = useState<'select' | 'generating' | 'result'>('select');
+  const [error, setError] = useState('');
+  const [generatingPhase, setGeneratingPhase] = useState('');
+  const { research: pipelineResearch, analysis: pipelineAnalysis, setIdeas: setPipelineIdeas, selectIdea: setPipelineIdea } = usePipeline();
+
+  const handleGenerate = useCallback(async (nicheId: string) => {
+    setStep('generating');
+    setError('');
+    try {
+      let research = pipelineResearch && pipelineResearch.niche === nicheId ? pipelineResearch : null;
+      let analysis = pipelineAnalysis?.analysis ?? null;
+
+      if (!research) {
+        setGeneratingPhase('research');
+        research = await researchApi.analyzeNiche(nicheId);
+      } else {
+        setGeneratingPhase('research');
+        await new Promise(r => setTimeout(r, 500));
+      }
+
+      if (!analysis) {
+        setGeneratingPhase('ai');
+        const aiResult = await aiApi.analyze(research);
+        analysis = aiResult.analysis;
+      } else {
+        setGeneratingPhase('ai');
+        await new Promise(r => setTimeout(r, 500));
+      }
+
+      setGeneratingPhase('ideas');
+      const ideasResult = await videoIdeasApi.generate(research, analysis);
+      setIdeas(ideasResult);
+      setPipelineIdeas(ideasResult);
+      setStep('result');
+      toast.success(`${ideasResult.ideas.length} ta g'oya yaratildi!`);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : uz.errors.ideasFailed;
+      setError(msg);
+      setStep('select');
+      toast.error(msg);
+    }
+  }, [pipelineResearch, pipelineAnalysis, setPipelineIdeas]);
+
+  const selectIdea = (idea: VideoIdea) => {
+    setSelected(idea);
+    setPipelineIdea(idea);
+    toast.success(`Tanlandi: ${idea.title.slice(0, 40)}...`);
+  };
+
+  if (step === 'generating') return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="max-w-2xl mx-auto text-center space-y-8">
+      <div>
+        <h2 className="section-title text-[20px]">{t.generating}</h2>
+        <p className="section-desc mx-auto max-w-md">
+          {generatingPhase === 'research' && t.genResearch}
+          {generatingPhase === 'ai' && t.genAI}
+          {generatingPhase === 'ideas' && t.genIdeas}
+        </p>
+      </div>
+      <IdeasLoader />
+      <div className="flex items-center justify-center gap-2 flex-wrap">
+        <span className={`badge ${generatingPhase === 'research' || generatingPhase === 'ai' || generatingPhase === 'ideas' ? 'badge-success' : 'badge-neutral'}`}>
+          {generatingPhase === 'research' ? '⏳ Tadqiqot' : '✓ Tadqiqot'}
+        </span>
+        <span className="text-[var(--text-muted)]">→</span>
+        <span className={`badge ${generatingPhase === 'ai' ? 'badge-purple animate-pulse' : generatingPhase !== 'research' ? 'badge-success' : 'badge-neutral'}`}>
+          {generatingPhase === 'ai' ? '⏳ AI' : generatingPhase !== 'research' ? '✓ AI' : 'AI Tahlil'}
+        </span>
+        <span className="text-[var(--text-muted)]">→</span>
+        <span className={`badge ${generatingPhase === 'ideas' ? 'badge-warning animate-pulse' : 'badge-neutral'}`}>
+          {generatingPhase === 'ideas' ? '⏳ G\'oyalar' : 'G\'oyalar'}
+        </span>
+      </div>
+    </motion.div>
+  );
+
+  if (step === 'select') return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-3xl space-y-6">
+      <StepHeader
+        kicker="4-QADAM"
+        step="04"
+        color={ACCENTS.amber}
+        title={t.generateTitle}
+        desc={t.selectDesc}
+      />
+
+      {pipelineResearch && pipelineAnalysis && (
+        <div className="card border-emerald-500/[0.12] bg-emerald-500/[0.03] flex items-center gap-4">
+          <span className="text-lg">✅</span>
+          <div className="flex-1">
+            <p className="text-[13px] font-medium text-white">{t.researchReady}</p>
+            <p className="text-[11px] text-[var(--text-tertiary)]">
+              {uz.research.nicheNames[pipelineResearch.niche as keyof typeof uz.research.nicheNames] ?? pipelineResearch.niche} · {pipelineResearch.videoCount} video
+            </p>
+          </div>
+          <span className="badge badge-success text-[10px]">{t.cached3}</span>
+        </div>
+      )}
+
+      {error && <div className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">{error}</div>}
+      <motion.div variants={stagger} initial="hidden" animate="visible" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {niches.map((n) => (
+          <motion.button key={n.id} type="button" variants={fadeUp} whileHover={{ x: 4 }} whileTap={{ scale: 0.98 }} className="pipeline-step text-left" onClick={() => handleGenerate(n.id)}>
+            <div className="pipeline-step-icon bg-amber-500/[0.08] border border-amber-500/[0.10] text-xl">{n.icon}</div>
+            <div className="flex-1">
+              <h3 className="text-[14px] font-semibold text-white">{n.name}</h3>
+              <p className="text-[12px] text-[var(--text-tertiary)]">
+                {pipelineResearch?.niche === n.id ? t.cached3 : t.fullPipeline}
+              </p>
+            </div>
+            <ArrowRight size={16} className="text-[var(--text-muted)] shrink-0" />
+          </motion.button>
+        ))}
+      </motion.div>
+    </motion.div>
+  );
+
+  if (!ideas) return null;
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl space-y-6">
+      <StepHeader
+        kicker={`4-QADAM · ${t.generated}`}
+        step="04"
+        color={ACCENTS.amber}
+        title={t.generateTitle}
+        desc={`${ideas.ideas.length} ${t.ideas} · ${ideas.topIdeas.length} ta eng yaxshi`}
+        actions={
+          <button onClick={() => { setIdeas(null); setStep('select'); setSelected(null); }} className="btn btn-ghost btn-sm">
+            <ArrowLeft size={14} /> Yangi
+          </button>
+        }
+      />
+
+      {ideas.topIdeas.length > 0 && (
+        <div>
+          <p className="section-eyebrow mb-4">🏆 {t.topPicks}</p>
+          <div className="space-y-4">
+            {ideas.topIdeas.map((idea) => (
+              <motion.div
+                key={idea.id}
+                whileHover={{ y: -2 }}
+                className={`card cursor-pointer transition-all ${selected?.id === idea.id ? 'border-amber-500/25 ring-1 ring-amber-500/10 bg-amber-500/[0.03]' : ''}`}
+                onClick={() => selectIdea(idea)}
+              >
+                <div className="flex flex-col min-[480px]:flex-row items-start gap-4">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-2 flex-wrap">
+                      <span className="badge badge-success text-[10px]">Ball {idea.score}</span>
+                      <span className={`badge text-[10px] ${idea.competition === 'Low' ? 'badge-success' : idea.competition === 'Medium' ? 'badge-warning' : 'badge-danger'}`}>
+                        {idea.competition === 'Low' ? 'Past' : idea.competition === 'Medium' ? "O'rta" : 'Yuqori'}
+                      </span>
+                      <span className="badge badge-neutral text-[10px]">{idea.difficulty === 'Easy' ? 'Oson' : idea.difficulty === 'Medium' ? "O'rta" : 'Qiyin'}</span>
+                    </div>
+                    <h4 className="break-words text-[15px] font-semibold text-white mb-1.5">{idea.title}</h4>
+                    <p className="break-words text-[13px] text-[var(--text-tertiary)] line-clamp-2">{idea.summary}</p>
+
+                    <div className="mt-3 p-3 rounded-xl bg-amber-500/[0.04] border border-amber-500/[0.08]">
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-400/80 mb-1">🎣 {t.hook}</p>
+                      <p className="break-words text-[13px] text-[var(--text-secondary)] leading-[1.5]">{idea.hook}</p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-3 mt-3">
+                      {Object.entries(idea.scoreBreakdown).map(([k, v]) => (
+                        <div key={k} className="text-center">
+                          <p className="text-[14px] font-bold text-amber-300">{v}</p>
+                          <p className="text-[9px] text-[var(--text-tertiary)] capitalize leading-tight">{k.replace(/([A-Z])/g, ' $1')}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="text-left min-[480px]:text-right shrink-0 flex min-[480px]:block items-end min-[480px]:items-stretch gap-3 min-[480px]:gap-0 min-w-0">
+                    <p className="text-[28px] font-[800] text-amber-300 leading-none">{idea.viralScore}</p>
+                    <p className="text-[9px] text-[var(--text-tertiary)]">viral</p>
+                    <p className="text-[12px] text-[var(--text-tertiary)] mt-1">{idea.estimatedCTR} CTR</p>
+                    <p className="text-[12px] text-[var(--text-tertiary)]">{idea.estimatedRetention} saqlash</p>
+                  </div>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div>
+        <p className="section-eyebrow mb-4">{t.allIdeas} ({ideas.ideas.length})</p>
+        <motion.div variants={stagger} initial="hidden" animate="visible" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {ideas.ideas.map((idea) => (
+            <motion.div
+              key={idea.id}
+              variants={fadeUp}
+              whileHover={{ y: -2 }}
+              className={`card cursor-pointer transition-all ${selected?.id === idea.id ? 'border-amber-500/25' : ''}`}
+              onClick={() => selectIdea(idea)}
+            >
+              <div className="flex items-center gap-2 mb-1.5">
+                <span className={`badge text-[10px] ${idea.viralScore >= 80 ? 'badge-success' : idea.viralScore >= 60 ? 'badge-warning' : 'badge-neutral'}`}>
+                  {idea.viralScore}
+                </span>
+                <span className="text-[11px] text-[var(--text-tertiary)]">{idea.estimatedDuration}</span>
+              </div>
+              <h4 className="break-words text-[13px] font-medium text-white line-clamp-2">{idea.title}</h4>
+              <p className="break-words text-[12px] text-[var(--text-tertiary)] mt-1 line-clamp-1">{idea.whyItWillWork}</p>
+            </motion.div>
+          ))}
+        </motion.div>
+      </div>
+
+      {selected && (
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="card border-amber-500/25 sticky bottom-3 sm:bottom-4 shadow-2xl shadow-black/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#1a1a22]"
+        >
+          <div className="min-w-0">
+            <p className="text-[10px] text-[var(--text-tertiary)]">{t.selected}</p>
+            <p className="text-[14px] font-medium text-white truncate">{selected.title}</p>
+          </div>
+          <div className="grid grid-cols-2 gap-2 w-full sm:w-auto shrink-0">
+            <a href="/dashboard/script" className="btn btn-secondary btn-sm">📝 {uz.script.scriptGen.split(' ')[0]}</a>
+            <a href="/dashboard/thumbnail" className="btn btn-primary btn-sm">🖼️ {uz.thumbnail.thumbDesigner.split(' ')[0]}</a>
+          </div>
+        </motion.div>
+      )}
+    </motion.div>
+  );
+}

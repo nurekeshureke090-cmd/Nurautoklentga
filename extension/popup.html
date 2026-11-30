@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <title>NurAuto Flow Bridge</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0; padding: 16px; width: 300px;
+      font: 13px/1.5 system-ui, -apple-system, sans-serif;
+      background: #15131c; color: #e9e7ef;
+    }
+    h1 { margin: 0 0 4px; font-size: 14px; font-weight: 700; }
+    .sub { margin: 0 0 14px; font-size: 11px; color: #918da3; }
+    .row { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid #ffffff12; }
+    .row:last-of-type { border-bottom: 0; }
+    .label { color: #b4b0c4; font-size: 12px; }
+    .val { font-weight: 600; font-variant-numeric: tabular-nums; }
+    .ok { color: #4ade80; }
+    .warn { color: #fbbf24; }
+    fieldset { margin: 14px 0 0; padding: 12px; border: 1px solid #ffffff14; border-radius: 10px; }
+    legend { padding: 0 6px; font-size: 11px; color: #918da3; }
+    label.f { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; font-size: 12px; color: #b4b0c4; }
+    input[type=number] {
+      width: 64px; padding: 5px 7px; border-radius: 7px;
+      border: 1px solid #ffffff1f; background: #ffffff0a; color: #fff;
+      font: inherit; text-align: right;
+    }
+    button {
+      width: 100%; margin-top: 12px; padding: 9px; border: 0; border-radius: 9px;
+      background: #7c5cff; color: #fff; font: 600 13px system-ui; cursor: pointer;
+    }
+    button:hover { background: #6b4bef; }
+    button.ghost { background: #ffffff12; color: #e9e7ef; margin-top: 7px; }
+    .saved { margin-top: 8px; font-size: 11px; color: #4ade80; text-align: center; min-height: 14px; }
+  </style>
+</head>
+<body>
+  <h1>NurAuto Flow Bridge</h1>
+  <p class="sub">flow.google.com avtomatlashtirish</p>
+
+  <div class="row">
+    <span class="label">Flow oynalari</span>
+    <span class="val" id="tabs">—</span>
+  </div>
+  <div class="row">
+    <span class="label">Faol ish</span>
+    <span class="val" id="jobs">—</span>
+  </div>
+
+  <fieldset>
+    <legend>Sozlamalar</legend>
+    <label class="f">Batch (boshlang'ich) <input type="number" id="batchSize" min="1" max="50" /></label>
+    <label class="f">Batch (limitdan keyin) <input type="number" id="fallbackBatchSize" min="1" max="50" /></label>
+    <label class="f">Parallel oyna <input type="number" id="concurrency" min="1" max="5" /></label>
+    <label class="f">Kadr kutish (sek) <input type="number" id="itemTimeoutSec" min="30" max="600" /></label>
+    <button id="save">Saqlash</button>
+    <div class="saved" id="saved"></div>
+  </fieldset>
+
+  <button class="ghost" id="open">Flow'ni ochish</button>
+
+  <script src="popup.js"></script>
+</body>
+</html>

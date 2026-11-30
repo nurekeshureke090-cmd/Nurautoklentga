@@ -1,0 +1,389 @@
+// ===== Backend API Types =====
+
+// Auth
+export interface User {
+  id: number;
+  email: string;
+  name: string;
+  avatar: string | null;
+  googleId: string;
+}
+
+export interface AuthResponse {
+  success: boolean;
+  data: {
+    accessToken: string;
+  };
+}
+
+export interface TokenPayload {
+  userId: number;
+  email: string;
+  googleId: string;
+}
+
+// YouTube
+export interface YouTubeChannel {
+  channelId: string;
+  channelName: string;
+  channelHandle: string | null;
+  thumbnail: string | null;
+  subscriberCount: number;
+  connectedAt: string;
+  tokenExpiry: string | null;
+}
+
+export interface YouTubeStats {
+  subscriberCount: number;
+  viewCount: number;
+  videoCount: number;
+}
+
+export interface YouTubeVideo {
+  id: string;
+  title: string;
+  description: string;
+  thumbnail: string;
+  publishedAt: string;
+  viewCount: number;
+  likeCount: number;
+  commentCount: number;
+  duration: string;
+}
+
+// Research
+export interface Niche {
+  id: string;
+  name: string;
+  language: string;
+}
+
+export interface KeywordStat {
+  keyword: string;
+  count: number;
+  percentage: number;
+}
+
+export interface TitlePattern {
+  pattern: string;
+  count: number;
+  examples: string[];
+}
+
+export interface CompetitorAnalysis {
+  channelId: string;
+  channelName: string;
+  averageViews: number;
+  totalVideos: number;
+  uploadFrequency: string;
+}
+
+export interface ResearchResult {
+  niche: string;
+  language: string;
+  videoCount: number;
+  averageViews: number;
+  averageLikes: number;
+  averageComments: number;
+  keywords: KeywordStat[];
+  titlePatterns: TitlePattern[];
+  competitors: CompetitorAnalysis[];
+  generatedAt: string;
+}
+
+// AI Analysis
+export interface AIAnalysis {
+  marketSummary: string;
+  successfulPatterns: string[];
+  avoidPatterns: string[];
+  contentGaps: string[];
+  recommendedDirection: string;
+  audienceProfile: string;
+  confidence: number;
+}
+
+export interface AnalysisMetrics {
+  responseTime: number;
+  totalTokens: number;
+  model: string;
+}
+
+export interface AIAnalysisResponse {
+  analysis: AIAnalysis;
+  metrics: AnalysisMetrics;
+}
+
+// Video Ideas
+export interface VideoIdea {
+  id: number;
+  title: string;
+  hook: string;
+  summary: string;
+  whyItWillWork: string;
+  targetEmotion: string;
+  viralScore: number;
+  estimatedCTR: string;
+  estimatedRetention: string;
+  competition: 'Low' | 'Medium' | 'High';
+  difficulty: 'Easy' | 'Medium' | 'Hard';
+  estimatedDuration: string;
+  thumbnailConcept: string;
+  thumbnailText: string;
+  searchKeywords: string[];
+  targetAudience: string;
+  seriesPotential: number;
+  contentGapUsed: string;
+  risks: string[];
+  nextPossibleVideos: string[];
+}
+
+export interface ScoredIdea extends VideoIdea {
+  score: number;
+  scoreBreakdown: {
+    viralPotential: number;
+    competitionGap: number;
+    audienceFit: number;
+    originality: number;
+    executionFeasibility: number;
+  };
+}
+
+export interface VideoIdeasResponse {
+  ideas: VideoIdea[];
+  topIdeas: ScoredIdea[];
+}
+
+// Script
+export interface ScriptPart {
+  part: number;
+  timecode: string;
+  /** Erkin matn: intro | story_1 | chapter_7 | conclusion ... */
+  type: string;
+  content: string;
+  visual: string;
+  /** Ovoz uchun aynan o'qiladigan narration matni */
+  audio: string;
+  tone: string;
+  /** Taxminiy narration davomiyligi (sekund) */
+  durationSeconds?: number;
+}
+
+export interface ScriptMetadata {
+  totalDuration: string;
+  wordCount: number;
+  estimatedWordsPerMinute: number;
+  tone: string;
+  difficulty: 'Easy' | 'Medium' | 'Hard';
+  productionTips: string[];
+}
+
+export interface Script {
+  title: string;
+  hook: string;
+  structure: ScriptPart[];
+  metadata: ScriptMetadata;
+}
+
+// Thumbnail
+export interface ThumbnailColors {
+  primary: string;
+  secondary: string;
+  accent: string;
+  highlight: string;
+}
+
+export interface ThumbnailText {
+  primary: string;
+  secondary: string;
+}
+
+export interface Thumbnail {
+  concept: string;
+  prompt: string;
+  visualElements: {
+    background: string;
+    foreground: string;
+    focus: string;
+    hiddenDetails: string[];
+  };
+  colors: ThumbnailColors;
+  textOverlay: ThumbnailText;
+  composition: {
+    rule: string;
+    subjectPosition: string;
+    textPosition: string;
+    depthLayers: number;
+  };
+  mood: string;
+  style: string;
+}
+
+// Audio (Edge TTS — voiceover module)
+export type AudioLanguageCode = 'en' | 'ru' | 'es';
+
+export interface AudioVoice {
+  id: string;
+  name: string;
+  gender: 'Male' | 'Female';
+  description: string;
+}
+
+export interface AudioLanguage {
+  name: string;
+  voices: AudioVoice[];
+}
+
+export type AudioLanguages = Record<AudioLanguageCode, AudioLanguage>;
+
+/** Voice entry returned by the raw Edge TTS voice list endpoint */
+export interface EdgeVoice {
+  shortName: string;
+  name: string;
+  locale: string;
+  gender: string;
+  language: string;
+}
+
+/** Response of POST /audio/demo */
+export interface DemoAudio {
+  filePath: string;
+  audioUrl: string;
+  size: number;
+  chunks: number;
+}
+
+/** One synthesised script part (response of POST /audio/generate) */
+export interface VoiceoverPart {
+  part: number;
+  text: string;
+  voice: string;
+  language: string;
+  audioPath: string;
+  audioUrl?: string;
+  duration?: number;
+  format: string;
+  size: number;
+  chunks?: number;
+}
+
+export interface VoiceoverResponse {
+  parts: VoiceoverPart[];
+  totalParts: number;
+  totalSize: number;
+  language: string;
+  generatedAt: string;
+}
+
+/** Local (numeric) prosody controls — converted to Edge TTS hints on the wire */
+export interface VoiceSettings {
+  voice: string;
+  language: AudioLanguageCode;
+  rate: number;
+  volume: number;
+  pitch: number;
+}
+
+// Image (visual / storyboard module)
+
+/** One generated still — a script part plus its enhanced prompt and data-URI image */
+export interface ImagePart {
+  part: number;
+  timecode: string;
+  type: string;
+  content: string;
+  visual: string;
+  audio: string;
+  tone: string;
+  durationSeconds?: number;
+  imagePrompt: string;
+  /** Birinchi kadr (server yo'li: /storage/images/...) */
+  imageUrl?: string;
+  /** Shu qism uchun barcha kadrlar — video yig'ishda ishlatiladi */
+  shots?: string[];
+  shotPrompts?: string[];
+}
+
+/** Response of POST /image/generate */
+export interface ImageGenerationResponse {
+  images: ImagePart[];
+  totalImages: number;
+}
+
+// Video (final assembly module — FFmpeg)
+
+/** One segment request item — server-side paths for both media files */
+export interface VideoPartInput {
+  part: number;
+  audioUrl: string;
+  /** Birinchi kadr (orqaga moslik uchun) */
+  imageUrl?: string;
+  /** Shu qism uchun barcha kadrlar — audio ular orasida bo'laklanadi */
+  imageUrls?: string[];
+  /** Veo bilan yaratilgan video kliplar indekslari (imageUrls ichida) */
+  videoIndices?: number[];
+  duration?: number;
+  text?: string;
+}
+
+/** Response of POST /video/generate */
+export interface VideoGenerationResponse {
+  videoPath: string;
+  videoUrl: string;
+  size: number;
+  duration: number;
+  parts: number;
+  /** Jami kadrlar (segmentlar) soni */
+  shots?: number;
+  resolution: string;
+  generatedAt: string;
+}
+
+// Upload (final step — publish to YouTube)
+export type PrivacyStatus = 'public' | 'unlisted' | 'private';
+
+export interface VideoUploadResponse {
+  id: string;
+  title: string;
+  description: string;
+  url: string;
+  thumbnail: string;
+  uploadDate: string;
+  privacyStatus: string;
+}
+
+/** Entry of GET /video/list */
+export interface StoredVideo {
+  name: string;
+  url: string;
+  size: number;
+  createdAt: string;
+}
+
+export type VideoResolution = '1920x1080' | '1280x720' | '1080x1920';
+
+// API Response wrapper
+export interface APIResponse<T> {
+  success: boolean;
+  data: T;
+  message?: string;
+}
+
+// Pipeline state
+export interface PipelineState {
+  currentStep: number;
+  research: ResearchResult | null;
+  analysis: AIAnalysisResponse | null;
+  ideas: VideoIdeasResponse | null;
+  selectedIdea: VideoIdea | null;
+  script: Script | null;
+  thumbnail: Thumbnail | null;
+}
+
+export const PIPELINE_STEPS = [
+  { id: 'youtube', label: 'YouTube Connect', icon: 'youtube' },
+  { id: 'research', label: 'Research', icon: 'search' },
+  { id: 'analysis', label: 'AI Analysis', icon: 'brain' },
+  { id: 'ideas', label: 'Video Ideas', icon: 'lightbulb' },
+  { id: 'script', label: 'Script', icon: 'scroll' },
+  { id: 'thumbnail', label: 'Thumbnail', icon: 'image' },
+] as const;

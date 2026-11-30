@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "NurAuto Flow Bridge",
+  "version": "1.0.0",
+  "description": "NurAuto promptlarini flow.google.com'ga avtomatik yuboradi va natijalarni qaytaradi.",
+  "permissions": ["tabs", "scripting", "storage"],
+  "host_permissions": [
+    "https://flow.google.com/*",
+    "https://labs.google/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://pyksel.com.uz/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["bridge.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://flow.google.com/*",
+        "https://labs.google/fx/tools/flow*"
+      ],
+      "js": ["selectors.js", "flow-agent.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "NurAuto Flow Bridge"
+  }
+}

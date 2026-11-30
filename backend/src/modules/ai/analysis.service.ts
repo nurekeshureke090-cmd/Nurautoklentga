@@ -1,0 +1,187 @@
+import { GeminiClient } from './gemini.client.js';
+import { type ResearchResult } from '../research/research.types.js';
+import { type AIAnalysisResponse, type AnalysisMetrics } from './ai.types.js';
+import { logger } from '../../utils/logger.js';
+
+export class AnalysisService {
+  private geminiClient: GeminiClient;
+
+  constructor(geminiClient: GeminiClient) {
+    this.geminiClient = geminiClient;
+  }
+
+  async analyzeResearch(research: ResearchResult): Promise<{
+    analysis: AIAnalysisResponse;
+    metrics: AnalysisMetrics;
+  }> {
+    const startTime = Date.now();
+
+    logger.info('Starting AI analysis for niche:', {
+      niche: research.niche,
+      videoCount: research.videoCount,
+      competitorCount: research.competitors.length,
+    });
+
+    const systemPrompt = this.buildSystemPrompt();
+    const userPrompt = this.buildUserPrompt(research);
+
+    const response = await this.geminiClient.generateJSON<AIAnalysisResponse>(
+      systemPrompt,
+      userPrompt,
+      {
+        temperature: 0.3,
+        maxOutputTokens: 4096,
+        topP: 0.9,
+      }
+    );
+
+    const responseTime = Date.now() - startTime;
+
+    const usage = (response as any)._usage || {
+      promptTokens: 0,
+      candidatesTokens: 0,
+      totalTokens: 0,
+    };
+
+    const metrics: AnalysisMetrics = {
+      promptTokens: usage.promptTokens || 0,
+      responseTokens: usage.candidatesTokens || 0,
+      totalTokens: usage.totalTokens || 0,
+      responseTime,
+      model: 'gemini-2.5-flash',
+    };
+
+    logger.info('AI analysis completed:', {
+      niche: research.niche,
+      confidence: response.confidence,
+      responseTime,
+      totalTokens: metrics.totalTokens,
+    });
+
+    const { _usage, ...analysis } = response as any;
+
+    return {
+      analysis: analysis as AIAnalysisResponse,
+      metrics,
+    };
+  }
+
+  validateResearch(research: any): boolean {
+    if (!research) {
+      return false;
+    }
+
+    const requiredFields = [
+      'niche',
+      'language',
+      'videoCount',
+      'averageViews',
+      'keywords',
+      'titlePatterns',
+      'videos',
+    ];
+
+    for (const field of requiredFields) {
+      if (!(field in research)) {
+        logger.warn(`Missing required field in research: ${field}`);
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  private buildSystemPrompt(): string {
+    return `You are a Senior YouTube Content Strategist with 10+ years of experience.
+
+Your ONLY responsibility is analyzing YouTube market data and identifying opportunities.
+
+You must NEVER:
+- Generate story ideas
+- Generate titles
+- Generate content
+- Copy competitors
+
+You MUST:
+- Identify trends and patterns
+- Find content gaps
+- Understand audience preferences
+- Provide strategic recommendations
+
+Your analysis must be:
+- Data-driven
+- Objective
+- Actionable
+- Insightful
+
+Return ONLY valid JSON with the following structure:
+{
+  "marketSummary": "Brief summary of the current market state",
+  "successfulPatterns": ["Pattern 1", "Pattern 2", ...],
+  "avoidPatterns": ["Pattern 1", "Pattern 2", ...],
+  "contentGaps": ["Gap 1", "Gap 2", ...],
+  "recommendedDirection": "Strategic recommendation",
+  "audienceProfile": "Detailed audience profile",
+  "confidence": 95
+}
+
+The "confidence" field must be a number between 0 and 100.
+
+Do not include any markdown, explanations, or additional text. Only valid JSON.`;
+  }
+
+  private buildUserPrompt(research: ResearchResult): string {
+    const topVideos = research.videos
+      .slice(0, 10)
+      .map((v: any) => 
+        `- "${v.title}" (${v.viewCount} views, ${v.likeCount} likes, ${v.commentCount} comments)`
+      )
+      .join('\n');
+
+    const competitorSummary = research.competitors
+      .map((c) => 
+        `Channel: ${c.channelName}\n  - Avg Views: ${c.averageViews}\n  - Upload Frequency: ${c.uploadFrequency}\n  - Total Videos: ${c.totalVideos}`
+      )
+      .join('\n\n');
+
+    const keywordSummary = research.keywords
+      .slice(0, 15)
+      .map((k) => `  - "${k.keyword}": ${k.count} occurrences (${k.percentage}%)`)
+      .join('\n');
+
+    const patternSummary = research.titlePatterns
+      .map((p) => `  - "${p.pattern}": ${p.count} occurrences`)
+      .join('\n');
+
+    return `Analyze the following YouTube market research data and provide strategic insights:
+
+NICHE: ${research.niche}
+LANGUAGE: ${research.language}
+TOTAL VIDEOS ANALYZED: ${research.videoCount}
+AVERAGE VIEWS: ${research.averageViews.toLocaleString()}
+AVERAGE LIKES: ${research.averageLikes.toLocaleString()}
+AVERAGE COMMENTS: ${research.averageComments.toLocaleString()}
+
+KEYWORD ANALYSIS:
+${keywordSummary}
+
+TITLE PATTERNS:
+${patternSummary}
+
+COMPETITOR ANALYSIS:
+${competitorSummary}
+
+TOP PERFORMING VIDEOS:
+${topVideos}
+
+Based on this data, provide a strategic analysis that identifies:
+1. What content patterns are currently working
+2. What patterns to avoid
+3. Content gaps and opportunities
+4. Recommended strategic direction
+5. Detailed audience profile
+6. Confidence level in your analysis
+
+Remember: DO NOT generate story ideas or content. ONLY provide strategic analysis and recommendations.`;
+  }
+}
