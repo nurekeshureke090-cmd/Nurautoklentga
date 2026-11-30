@@ -19,6 +19,15 @@ passport.deserializeUser(async (id: number, done) => {
   }
 });
 
+// Google kalitlari bo'lmasa strategiyani ro'yxatdan o'tkazmaymiz — passport
+// bo'sh clientID bilan xato beradi va server umuman ishga tushmaydi.
+// Mehmon rejimida (GUEST_MODE=true) Google kerak emas, shuning uchun
+// kalitsiz ham server normal ishlayveradi.
+const googleConfigured = Boolean(config.google.clientId && config.google.clientSecret);
+
+if (!googleConfigured) {
+  logger.warn('Google OAuth sozlanmagan — Google orqali kirish o\'chirilgan');
+} else {
 passport.use(
   new GoogleStrategy(
     {
@@ -70,5 +79,7 @@ passport.use(
     }
   )
 );
+}
 
+export { googleConfigured };
 export default passport;
