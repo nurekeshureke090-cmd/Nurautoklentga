@@ -16,6 +16,7 @@
     {
       "matches": [
         "https://pyksel.com.uz/*",
+        "https://*.vercel.app/*",
         "http://localhost/*",
         "http://127.0.0.1/*"
       ],

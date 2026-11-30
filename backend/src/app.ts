@@ -63,7 +63,14 @@ export function createApp(): Express {
   // Google serverlariga PUT qiladi (videodan ikki marta o'tmaydi, Cloudflare
   // 100s timeoutiga tushmaydi). Sessiya URL normalizatsiyasi: youtube.session-url.ts
 
-  // CORS - Hamma joydan ruxsat
+  // CORS — ruxsat etilgan domenlar.
+  // Yangi frontend domeni (masalan Vercel) qo'shilsa: CORS_ORIGINS env
+  // o'zgaruvchisiga vergul bilan ajratib yoziladi, kodni o'zgartirish shart emas.
+  const corsOrigins = (process.env.CORS_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+
   app.use(
     cors({
       origin: [
@@ -71,6 +78,7 @@ export function createApp(): Express {
         "https://www.pyksel.com.uz",
         "http://localhost:3000",
         "http://localhost:5173",
+        ...corsOrigins,
       ],
       credentials: true,
       methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "HEAD"],
