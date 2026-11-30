@@ -66,8 +66,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
           await tryRefreshToken();
         } catch {
-          // refresh-cookie yo'q yoki muddati o'tgan — login sahifasiga tashlanadi
+          // refresh-cookie yo'q yoki muddati o'tgan
         }
+      }
+
+      // Mehmon rejimi: server GUEST_MODE=true bo'lsa login oynasi
+      // umuman ko'rsatilmaydi — token shu yerda avtomatik olinadi.
+      // Rejim o'chiq bo'lsa null qaytadi va oddiy login oqimi davom etadi.
+      if (!getAccessToken()) {
+        const guestToken = await authApi.guestLogin();
+        if (guestToken) setAccessToken(guestToken);
       }
 
       await refreshUser();

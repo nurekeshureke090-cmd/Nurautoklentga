@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { motion } from 'framer-motion';
 import { Play, ShieldCheck, ArrowLeft, AlertTriangle, LifeBuoy } from 'lucide-react';
@@ -16,10 +17,18 @@ const LOGIN_ERRORS: Record<string, string> = {
 };
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, isAuthenticated, isLoading } = useAuth();
+  const router = useRouter();
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [remember, setRemember] = useState(true);
   const [loginError, setLoginError] = useState('');
+
+  // Mehmon rejimida sessiya avtomatik ochiladi — bu sahifa ko'rsatilmaydi
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      router.replace('/dashboard');
+    }
+  }, [isLoading, isAuthenticated, router]);
 
   useEffect(() => {
     try {

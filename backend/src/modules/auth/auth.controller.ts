@@ -110,6 +110,51 @@ export class AuthController {
       });
   };
 
+  /**
+   * POST /auth/guest
+   *
+   * Login'siz kirish. GUEST_MODE=true bo'lsa ishlaydi — Google oynasi
+   * umuman ko'rsatilmaydi, frontend o'zi shu yerdan token oladi.
+   *
+   * DIQQAT: yoqilgan bo'lsa, serverga yeta olgan HAR KIM to'liq kirish
+   * huquqiga ega bo'ladi. Faqat localhost yoki yopiq serverda yoqing.
+   */
+  guestLogin = (_req: Request, res: Response): void => {
+    if (process.env.GUEST_MODE !== 'true') {
+      res.status(404).json({ success: false, message: 'Not found' });
+      return;
+    }
+
+    const GUEST_GOOGLE_ID = 'guest-user';
+
+    this.authService.findUserByGoogleId(GUEST_GOOGLE_ID)
+      .then((existing) =>
+        existing ??
+        this.authService.createUser({
+          googleId: GUEST_GOOGLE_ID,
+          email: 'guest@nurauto.local',
+          name: 'Mehmon',
+          avatar: null,
+        })
+      )
+      .then((user) => this.authService.createSession(user.id))
+      .then(({ accessToken, refreshToken }) => {
+        res.cookie('refreshToken', refreshToken, {
+          httpOnly: true,
+          secure: !config.isDevelopment,
+          sameSite: 'lax',
+          maxAge: 365 * 24 * 60 * 60 * 1000,
+          path: '/auth/refresh',
+        });
+
+        res.status(200).json({ success: true, data: { accessToken } });
+      })
+      .catch((error) => {
+        logger.error('Guest login error:', error);
+        res.status(500).json({ success: false, message: 'Guest login failed' });
+      });
+  };
+
   getMe = (req: Request, res: Response, next: NextFunction): void => {
     try {
       const user = (req as any).user;

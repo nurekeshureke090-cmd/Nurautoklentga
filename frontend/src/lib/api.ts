@@ -233,6 +233,26 @@ export const authApi = {
     return apiFetch<User>('/auth/me');
   },
 
+  /**
+   * Mehmon sessiyasi. Server GUEST_MODE=true bo'lsa token qaytaradi,
+   * aks holda 404 — u holda oddiy Google login oqimi ishlatiladi.
+   * Rejim yoqilganini faqat server biladi, frontendda sozlama kerak emas.
+   */
+  async guestLogin(): Promise<string | null> {
+    try {
+      const res = await fetch(`${API_BASE}/auth/guest`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      return json?.data?.accessToken ?? null;
+    } catch {
+      return null;
+    }
+  },
+
   async logout(): Promise<void> {
     await apiFetch<void>('/auth/logout');
     clearAccessToken();

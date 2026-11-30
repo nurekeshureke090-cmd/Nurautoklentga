@@ -112,6 +112,20 @@ router.get(
  */
 router.get('/dev-login', authController.devLogin);
 
+/**
+ * @swagger
+ * /auth/guest:
+ *   post:
+ *     summary: Login'siz mehmon sessiyasi (faqat GUEST_MODE=true bo'lsa)
+ *     tags: [Auth]
+ *     responses:
+ *       200:
+ *         description: accessToken qaytariladi
+ *       404:
+ *         description: Mehmon rejimi o'chirilgan
+ */
+router.post('/guest', authController.guestLogin);
+
 router.get('/me', authenticate, authController.getMe);
 
 /**
