@@ -1,4 +1,5 @@
 import { type Request, type Response, type NextFunction } from 'express';
+import crypto from 'crypto';
 import { AuthService } from './auth.service.js';
 import { logger } from '../../utils/logger.js';
 import { config } from '../../config/index.js';
@@ -44,6 +45,68 @@ export class AuthController {
       .catch((error) => {
         logger.error('Google callback error:', error);
         res.redirect(`${config.frontendUrl}/login?error=authentication_failed`);
+      });
+  };
+
+  /**
+   * GET /auth/dev-login?key=...
+   *
+   * Google'siz test kirishi. Faqat DEV_LOGIN_KEY env o'zgaruvchisi
+   * o'rnatilgan bo'lsa ishlaydi — aks holda endpoint umuman yo'q (404).
+   * Tekshirish tugagach DEV_LOGIN_KEY ni .env dan olib tashlang.
+   */
+  devLogin = (req: Request, res: Response): void => {
+    const expected = process.env.DEV_LOGIN_KEY ?? '';
+
+    // Kalit o'rnatilmagan — endpoint mavjud emasdek javob beramiz
+    if (!expected) {
+      res.status(404).json({ success: false, message: 'Not found' });
+      return;
+    }
+
+    const provided = String((req.query as any).key ?? '');
+
+    // Uzunliklar teng bo'lmasa timingSafeEqual xato beradi — avval tekshiramiz
+    const a = Buffer.from(provided);
+    const b = Buffer.from(expected);
+    const ok = a.length === b.length && crypto.timingSafeEqual(a, b);
+
+    if (!ok) {
+      logger.warn('Dev login rejected', { ip: req.ip });
+      res.status(404).json({ success: false, message: 'Not found' });
+      return;
+    }
+
+    const TEST_EMAIL = 'test@nurauto.local';
+    const TEST_GOOGLE_ID = 'dev-login-test-user';
+
+    this.authService.findUserByGoogleId(TEST_GOOGLE_ID)
+      .then((existing) =>
+        existing ??
+        this.authService.createUser({
+          googleId: TEST_GOOGLE_ID,
+          email: TEST_EMAIL,
+          name: 'Test foydalanuvchi',
+          avatar: null,
+        })
+      )
+      .then((user) => this.authService.createSession(user.id))
+      .then(({ accessToken, refreshToken }) => {
+        logger.warn('Dev login used — Google bypass', { ip: req.ip });
+
+        res.cookie('refreshToken', refreshToken, {
+          httpOnly: true,
+          secure: !config.isDevelopment,
+          sameSite: 'lax',
+          maxAge: 365 * 24 * 60 * 60 * 1000,
+          path: '/auth/refresh',
+        });
+
+        res.redirect(`${config.frontendUrl}/auth/callback?token=${accessToken}`);
+      })
+      .catch((error) => {
+        logger.error('Dev login error:', error);
+        res.redirect(`${config.frontendUrl}/login?error=dev_login_failed`);
       });
   };
 

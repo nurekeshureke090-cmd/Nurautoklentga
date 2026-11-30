@@ -93,6 +93,25 @@ router.get(
  *       401:
  *         description: Unauthorized
  */
+/**
+ * @swagger
+ * /auth/dev-login:
+ *   get:
+ *     summary: Google'siz test kirishi (faqat DEV_LOGIN_KEY o'rnatilgan bo'lsa)
+ *     tags: [Auth]
+ *     parameters:
+ *       - in: query
+ *         name: key
+ *         schema:
+ *           type: string
+ *     responses:
+ *       302:
+ *         description: Frontend'ga token bilan yo'naltiriladi
+ *       404:
+ *         description: Kalit noto'g'ri yoki dev-login o'chirilgan
+ */
+router.get('/dev-login', authController.devLogin);
+
 router.get('/me', authenticate, authController.getMe);
 
 /**
