@@ -40,6 +40,7 @@ export interface ImageGenerationResponse {
 
 export class GeminiClient {
   private genAI: GoogleGenAI;
+  private configured: boolean;
   private model: string;
   private defaultConfig: {
     temperature: number;
@@ -49,12 +50,17 @@ export class GeminiClient {
   };
 
   constructor(config: GeminiConfig) {
-    if (!config.apiKey) {
-      throw new Error('GEMINI_API_KEY is required');
+    // Kalit bo'lmasa ham obyekt quriladi — server ishga tushsin va UI ochilsin.
+    // Xato faqat AI haqiqatan chaqirilganda beriladi, shunda kalitsiz ham
+    // ilovani ochib ko'rish mumkin.
+    this.configured = Boolean(config.apiKey);
+
+    if (!this.configured) {
+      logger.warn('GEMINI_API_KEY yo\'q — AI qadamlari ishlamaydi, qolgani ishlaydi');
     }
 
     this.genAI = new GoogleGenAI({
-      apiKey: config.apiKey,
+      apiKey: config.apiKey || 'not-configured',
     });
 
     this.model = config.model;
@@ -65,7 +71,18 @@ export class GeminiClient {
       topK: config.topK || 40,
     };
 
-    logger.info(`Gemini client initialized with model: ${this.model}`);
+    if (this.configured) {
+      logger.info(`Gemini client initialized with model: ${this.model}`);
+    }
+  }
+
+  /** AI chaqirilishidan oldin kalit borligini tekshiradi */
+  private ensureConfigured(): void {
+    if (!this.configured) {
+      throw new Error(
+        'GEMINI_API_KEY sozlanmagan. backend/.env ichiga kalitingizni qo\'shing (aistudio.google.com).'
+      );
+    }
   }
 
   async generate(
@@ -76,6 +93,7 @@ export class GeminiClient {
     const startTime = Date.now();
 
     try {
+      this.ensureConfigured();
       const config = { ...this.defaultConfig, ...options };
       const fullPrompt = `${systemPrompt}\n\n${userPrompt}`;
 
@@ -181,6 +199,7 @@ export class GeminiClient {
     const startTime = Date.now();
 
     try {
+      this.ensureConfigured();
       // Aktiv model DB'dan o'qiladi; 404 bo'lsa fallback zanjiri avtomatik ishlaydi
       const result = await generateImageWithFallback(
         process.env.GEMINI_API_KEY || '',
