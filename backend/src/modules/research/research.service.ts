@@ -13,6 +13,9 @@ import { NICHE_CONFIGS } from "./niches.config.js";
 import { logger } from "../../utils/logger.js";
 import { type YouTubeAccount } from "../youtube/youtube.types.js";
 import { youtubeQueries } from "../../database/queries.js";
+import { AppError } from "../../middlewares/errorHandler.js";
+
+type ResearchAccount = Pick<YouTubeAccount, "access_token">;
 
 export class ResearchService {
   private readonly MAX_VIDEOS = 50;
@@ -94,7 +97,7 @@ export class ResearchService {
     return NICHE_CONFIGS[nicheId] || null;
   }
 
-  async analyzeNiche(nicheId: string): Promise<ResearchResult> {
+  async analyzeNiche(nicheId: string, userId: number, browserToken?: string): Promise<ResearchResult> {
     logger.info(`Starting research for niche: ${nicheId}`);
 
     const config = this.getNicheConfig(nicheId);
@@ -102,7 +105,7 @@ export class ResearchService {
       throw new Error(`Niche "${nicheId}" not found`);
     }
 
-    const account = await this.getYouTubeAccount();
+    const account = browserToken ? { access_token: browserToken } : await this.getYouTubeAccount(userId);
     if (!account) {
       throw new Error(
         "No YouTube account connected. Please connect a YouTube account first.",
@@ -145,7 +148,7 @@ export class ResearchService {
 
   private async searchVideos(
     config: NicheConfig,
-    account: YouTubeAccount,
+    account: ResearchAccount,
   ): Promise<YouTubeVideo[]> {
     const allVideos: YouTubeVideo[] = [];
     let nextPageToken: string | undefined;
@@ -175,7 +178,7 @@ export class ResearchService {
         pageToken = response.nextPageToken;
         attempts++;
 
-        if (allVideos.length >= this.MAX_VIDEOS) {
+        if (!pageToken || allVideos.length >= this.MAX_VIDEOS) {
           break;
         }
 
@@ -227,16 +230,20 @@ export class ResearchService {
       );
 
       if (!response.ok) {
-        const error = await response.json();
-        logger.error("YouTube search error:", error);
-        return null;
+        if (response.status === 401) {
+          throw new AppError("YouTube ruxsati muddati tugagan. Kanalni qayta ulang.", 400);
+        }
+        if (response.status === 403) {
+          throw new AppError("YouTube tadqiqotga ruxsat bermadi. API yoqilganini va kvotani tekshiring.", 403);
+        }
+        throw new AppError("YouTube qidiruvi ishlamadi. Keyinroq qayta urinib ko‘ring.", 502);
       }
 
       const data = (await response.json()) as YouTubeSearchResponse;
       return data;
     } catch (error) {
-      logger.error("Error searching YouTube:", error);
-      return null;
+      if (error instanceof AppError) throw error;
+      throw new AppError("YouTube serveriga ulanib bo‘lmadi. Keyinroq qayta urinib ko‘ring.", 502);
     }
   }
 
@@ -263,7 +270,7 @@ export class ResearchService {
   // 🔥 FIX: MIN_VIEWS filterini o'chiramiz (yoki kamaytiramiz)
   private async enrichVideoStats(
     videos: YouTubeVideo[],
-    account: YouTubeAccount,
+    account: ResearchAccount,
   ): Promise<YouTubeVideo[]> {
     const enriched: YouTubeVideo[] = [];
 
@@ -352,7 +359,7 @@ export class ResearchService {
 
   private async analyzeCompetitors(
     config: NicheConfig,
-    account: YouTubeAccount,
+    account: ResearchAccount,
   ): Promise<CompetitorAnalysis[]> {
     const results: CompetitorAnalysis[] = [];
 
@@ -375,7 +382,7 @@ export class ResearchService {
 
   private async analyzeSingleCompetitor(
     channelId: string,
-    account: YouTubeAccount,
+    account: ResearchAccount,
   ): Promise<CompetitorAnalysis | null> {
     try {
       const channelInfo = await this.getChannelInfo(
@@ -665,14 +672,14 @@ export class ResearchService {
     });
   }
 
-  private async getYouTubeAccount(): Promise<YouTubeAccount | null> {
+  private async getYouTubeAccount(userId: number): Promise<YouTubeAccount | null> {
     try {
-      const account = youtubeQueries.findByUserId.get(1) as
+      const account = youtubeQueries.findByUserId.get(userId) as
         | YouTubeAccount
         | undefined;
 
       if (!account) {
-        logger.warn("No YouTube account found for user 1");
+        logger.warn("No YouTube account found for user", { userId });
         return null;
       }
 
@@ -703,10 +710,10 @@ export class ResearchService {
             newTokens.access_token,
             account.refresh_token,
             tokenExpiry,
-            1,
+            userId,
           );
 
-          const updatedAccount = youtubeQueries.findByUserId.get(1) as
+          const updatedAccount = youtubeQueries.findByUserId.get(userId) as
             | YouTubeAccount
             | undefined;
 

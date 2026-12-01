@@ -117,6 +117,20 @@ export const AnalyticsSchema = z.object({
 
 export type VideoUploadInput = z.infer<typeof VideoUploadSchema>;
 export type AnalyticsInput = z.infer<typeof AnalyticsSchema>;
+// Browser OAuth: only public channel metadata is sent to the server, never the Google token.
+export const BrowserChannelAnalysisSchema = z.object({
+  channelName: z.string().trim().min(1).max(200),
+  subscriberCount: z.number().int().nonnegative().safe(),
+  videos: z.array(z.object({
+    title: z.string().max(500),
+    viewCount: z.number().int().nonnegative().safe(),
+    likeCount: z.number().int().nonnegative().safe(),
+    commentCount: z.number().int().nonnegative().safe(),
+    duration: z.string().max(80),
+    publishedAt: z.string().max(80).refine((value) => !value || Number.isFinite(Date.parse(value))),
+  })).max(20),
+});
+
 // Channel analysis (AI) — kanal statistikasi asosida yo'nalish tavsiyasi
 export const CHANNEL_ANALYSIS_TOPICS = [
   'tarixiy hujjatli film',

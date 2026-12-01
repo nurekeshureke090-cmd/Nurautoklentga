@@ -12,7 +12,7 @@ import fs from "fs/promises";
 import path from "path";
 import { logger } from "../../utils/logger.js";
 import { config } from "../../config/index.js";
-import { VideoUploadSchema, AnalyticsSchema, CHANNEL_ANALYSIS_TOPICS, TranscriptAnalysisSchema, type ChannelAnalysisInput } from "./youtube.types.js";
+import { VideoUploadSchema, AnalyticsSchema, CHANNEL_ANALYSIS_TOPICS, TranscriptAnalysisSchema, BrowserChannelAnalysisSchema, type ChannelAnalysisInput } from "./youtube.types.js";
 import { GeminiClient } from "../ai/gemini.client.js";
 import { YouTubeInsightsService } from "./youtube-insights.service.js";
 import { retentionService } from "./retention.service.js";
@@ -397,6 +397,10 @@ export class YouTubeController {
       });
     } catch (error) {
       logger.error("Error starting upload session:", error);
+      if (error instanceof Error && (error.message.includes("No YouTube account connected") || error.message.includes("YouTube token expired"))) {
+        res.status(400).json({ success: false, message: "Video yuklash uchun YouTube kanalini server orqali yuklash ruxsati bilan ulash kerak. Brauzerdagi faqat ko‘rish ruxsati yetarli emas." });
+        return;
+      }
       next(error);
     }
   };
@@ -625,23 +629,33 @@ export class YouTubeController {
         return;
       }
 
-      // Kanal + videolar (YouTube ulangan bo'lishi shart)
-      const channel = await youtubeService.getChannelStats(Number(user.id ?? user.userId));
-      const videos = await youtubeService.getVideos(Number(user.id ?? user.userId), 20);
-
-      const input: ChannelAnalysisInput = {
-        channelName: channel.channelName ?? "Kanal",
-        subscriberCount: channel.subscribers ?? 0,
-        videos: (Array.isArray(videos) ? videos : []).map((v: any) => ({
-          title: String(v?.title ?? ""),
-          viewCount: Number(v?.viewCount ?? 0),
-          likeCount: Number(v?.likeCount ?? 0),
-          commentCount: Number(v?.commentCount ?? 0),
-          duration: String(v?.duration ?? ""),
-          publishedAt: String(v?.publishedAt ?? ""),
-        })),
-        topics: [...CHANNEL_ANALYSIS_TOPICS],
-      };
+      let input: ChannelAnalysisInput;
+      if (req.body?.browserChannel !== undefined) {
+        const parsed = BrowserChannelAnalysisSchema.safeParse(req.body.browserChannel);
+        if (!parsed.success) {
+          res.status(400).json({ success: false, message: "Kanal ma'lumotlari noto'g'ri. Qayta urinib ko'ring." });
+          return;
+        }
+        // This data is supplied for AI analysis only, not as proof of channel ownership.
+        input = { ...parsed.data, topics: [...CHANNEL_ANALYSIS_TOPICS] };
+      } else {
+        // Existing server OAuth sessions continue to work unchanged.
+        const channel = await youtubeService.getChannelStats(Number(user.id ?? user.userId));
+        const videos = await youtubeService.getVideos(Number(user.id ?? user.userId), 20);
+        input = {
+          channelName: channel.channelName ?? "Kanal",
+          subscriberCount: channel.subscribers ?? 0,
+          videos: (Array.isArray(videos) ? videos : []).map((v: any) => ({
+            title: String(v?.title ?? ""),
+            viewCount: Number(v?.viewCount ?? 0),
+            likeCount: Number(v?.likeCount ?? 0),
+            commentCount: Number(v?.commentCount ?? 0),
+            duration: String(v?.duration ?? ""),
+            publishedAt: String(v?.publishedAt ?? ""),
+          })),
+          topics: [...CHANNEL_ANALYSIS_TOPICS],
+        };
+      }
 
       const analysis = await youtubeService.analyzeChannel(analysisGemini, input);
 
@@ -666,7 +680,7 @@ export class YouTubeController {
       if (message.includes("No YouTube account connected")) {
         res.status(400).json({
           success: false,
-          message: "YouTube kanal ulanmagan. Avval kanalni ulang.",
+          message: "Kanalni ulash muddati tugagan yoki serverda ulanish topilmadi. YouTube bo‘limidan kanalni qayta ulang.",
         });
         return;
       }

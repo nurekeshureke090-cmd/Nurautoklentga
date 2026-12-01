@@ -1,6 +1,9 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import { useAuth } from '@/context/AuthContext';
+import { ApiError, isYouTubeConnected } from '@/lib/api';
+import { getConnectedYouTubeChannel } from '@/lib/youtube/connection';
 import type {
   YouTubeChannel,
   YouTubeVideo,
@@ -90,6 +93,7 @@ function saveToStorage(key: string, value: unknown) {
 const ALL_KEYS = ['youtubeChannel', 'youtubeVideos', 'research', 'analysis', 'ideas', 'selectedIdea', 'script', 'thumbnail', 'voiceover', 'image', 'video', 'upload'];
 
 export function PipelineProvider({ children }: { children: ReactNode }) {
+  const { isAuthenticated, isLoading } = useAuth();
   const [currentStep, setStep] = useState(0);
   const [youtubeChannel, setYoutubeChannelState] = useState<YouTubeChannel | null>(() => loadFromStorage('youtubeChannel'));
   const [youtubeVideos, setYoutubeVideosState] = useState<YouTubeVideo[]>(() => loadArrayFromStorage('youtubeVideos'));
@@ -108,6 +112,33 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
     setYoutubeChannelState(ch);
     saveToStorage('youtubeChannel', ch);
   }, []);
+
+  // Brauzer qayta ochilganda ham barcha bo'limlar bitta kanal holatini ko'radi.
+  useEffect(() => {
+    if (isLoading || !isAuthenticated) return;
+    let cancelled = false;
+    const syncChannel = async () => {
+      if (!isYouTubeConnected()) {
+        setYoutubeChannel(null);
+        return;
+      }
+      // Google callbackini YouTube sahifasi o'qib bo'lguncha kutamiz.
+      if (window.location.hash.includes('access_token=') || window.location.hash.includes('error=')) return;
+      try {
+        const channel = await getConnectedYouTubeChannel();
+        if (!cancelled && isYouTubeConnected()) setYoutubeChannel(channel);
+      } catch (error) {
+        // Vaqtinchalik tarmoq xatosida avvalgi holatni o'chirmaymiz.
+        if (!cancelled && error instanceof ApiError && error.status === 404) setYoutubeChannel(null);
+      }
+    };
+    void syncChannel();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === 'nurauto_youtube_connected' || event.key === 'nurauto_yt_token') void syncChannel();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => { cancelled = true; window.removeEventListener('storage', onStorage); };
+  }, [isAuthenticated, isLoading, setYoutubeChannel]);
 
   const setYoutubeVideos = useCallback((vids: YouTubeVideo[]) => {
     setYoutubeVideosState(vids);
