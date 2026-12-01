@@ -19,7 +19,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 300;
+// Vercel Hobby tarifida chegara 60 soniya; 300 qo'yilsa funksiya umuman
+// ishga tushmay, sababsiz 500 beradi. Pro tarifda oshirish mumkin.
+export const maxDuration = Number(process.env.VERCEL_MAX_DURATION ?? 60);
 
 type ExpressApp = (req: IncomingMessage, res: ServerResponse) => void;
 
@@ -32,7 +34,22 @@ async function app(): Promise<ExpressApp> {
     // yuklaymiz. `eval('require')` — webpack bu chaqiruvni o'zgartirmaydi (statik tahlil
     // qila olmaydi), aks holda u modulni "topilmadi" stub'i bilan almashtirib qo'yadi.
     // `next.config.ts` dagi `outputFileTracingIncludes` faylni serverless chiqishga qo'shadi.
-    const bundlePath = path.join(process.cwd(), '_backend', 'bundle.cjs');
+    // Serverless funksiyada ishchi papka loyiha ildizi bo'lmasligi mumkin,
+    // shuning uchun bir necha joydan qidiramiz.
+    const candidates = [
+      path.join(process.cwd(), '_backend', 'bundle.cjs'),
+      path.join(process.cwd(), 'frontend', '_backend', 'bundle.cjs'),
+      path.join(process.cwd(), '..', '_backend', 'bundle.cjs'),
+    ];
+
+    const { existsSync } = await import('node:fs');
+    const bundlePath = candidates.find((c) => existsSync(c));
+    if (!bundlePath) {
+      throw new Error(
+        `backend bundle topilmadi. Qaralgan joylar: ${candidates.join(' | ')}. ` +
+        `cwd=${process.cwd()}`,
+      );
+    }
     // `webpackIgnore` — webpack bu importni TEGMAYDI (statik tahlil qilmaydi), shuning uchun
     // fayl runtime'da Node tomonidan yuklanadi. Busiz webpack CJS bundleni o'z moduliga
     // aylantirib, eksportlarni yo'qotadi.
@@ -62,7 +79,23 @@ async function handle(
 ): Promise<Response> {
   const { params } = ctx;
   const { path } = await params;
-  const expressApp = await app();
+
+  // Bundle yuklanmasa Next bo'sh 500 qaytaradi va sabab ko'rinmaydi.
+  // Shuning uchun xatoni ushlab, o'qiladigan javob beramiz.
+  let expressApp: ExpressApp;
+  try {
+    expressApp = await app();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return Response.json(
+      {
+        error: 'backend_bundle_error',
+        message,
+        hint: "Vercel'da Root Directory `frontend` ekanini va build buyrug'i `npm run build` ekanini tekshiring.",
+      },
+      { status: 500 },
+    );
+  }
 
   const url = new URL(req.url);
   const suffix = (path ?? []).join('/');
