@@ -101,6 +101,17 @@ router.post('/retention', authenticate, youtubeController.videoRetention);
 
 /**
  * @swagger
+ * /youtube/thumbnail:
+ *   post:
+ *     summary: Yuklangan videoga oblojka qo'yish
+ *     tags: [YouTube]
+ *     security:
+ *       - bearerAuth: []
+ */
+router.post('/thumbnail', authenticate, youtubeController.setVideoThumbnail);
+
+/**
+ * @swagger
  * /youtube/callback:
  *   get:
  *     summary: YouTube OAuth callback

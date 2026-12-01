@@ -28,7 +28,8 @@ import StepHeader from '@/components/dashboard/StepHeader';
 import NextStepCard from '@/components/dashboard/NextStepCard';
 import { ACCENTS } from '@/components/dashboard/accents';
 import UploadLoader from '@/components/animations/UploadLoader';
-import { videoFileUrl, type UploadProgressInfo } from '@/lib/api';
+import UploadReviewModal from '@/components/dashboard/UploadReviewModal';
+import { videoFileUrl, imageFileUrl, type UploadProgressInfo } from '@/lib/api';
 import { uz } from '@/lib/translations';
 import type { PrivacyStatus } from '@/types';
 
@@ -75,6 +76,7 @@ export default function UploadStudioPage() {
   const [tagDraft, setTagDraft] = useState('');
   const [privacy, setPrivacy] = useState<PrivacyStatus>('private');
   const [uploading, setUploading] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [progress, setProgress] = useState<UploadProgressInfo | null>(null);
   const [etaSeconds, setEtaSeconds] = useState<number | null>(null);
   const [error, setError] = useState('');
@@ -168,7 +170,8 @@ export default function UploadStudioPage() {
     setTagDraft('');
   };
 
-  const handleUpload = useCallback(async () => {
+  const runUpload = useCallback(async () => {
+    setReviewOpen(false);
     if (!canUpload) return;
     if (!youtubeChannel) {
       toast.error(t.notConnected);
@@ -211,7 +214,26 @@ export default function UploadStudioPage() {
         onUploadProgress
       );
       setUpload(result);
-      toast.success(result.url ? 'Video yuklandi ✓' : 'Video yuklandi', { id: toastId });
+
+      // Oblojka YouTube'da alohida so'rov bilan qo'yiladi — video
+      // yuklangandan keyin. Qo'yilmasa ham video joyida qoladi.
+      const vid = result.id || (result.url ? result.url.split('v=')[1]?.slice(0, 11) : '');
+      if (vid && thumbnail?.imageUrl) {
+        toast.loading('Oblojka qo\'yilmoqda...', { id: toastId });
+        try {
+          const { youtubeApi } = await import('@/lib/api');
+          const thumbRes = await youtubeApi.setThumbnail(vid, thumbnail.imageUrl);
+          if (!thumbRes.success) {
+            toast.success(`Video yuklandi ✓ (oblojka: ${thumbRes.message ?? 'qo\'yilmadi'})`, { id: toastId });
+          } else {
+            toast.success('Video va oblojka yuklandi ✓', { id: toastId });
+          }
+        } catch {
+          toast.success('Video yuklandi ✓ (oblojka qo\'yilmadi)', { id: toastId });
+        }
+      } else {
+        toast.success(result.url ? 'Video yuklandi ✓' : 'Video yuklandi', { id: toastId });
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : uz.errors.uploadFailed;
       setError(message);
@@ -586,13 +608,32 @@ export default function UploadStudioPage() {
         </div>
         <button
           type="button"
-          onClick={handleUpload}
+          onClick={() => setReviewOpen(true)}
           disabled={!canUpload}
           className="btn btn-primary min-h-[48px] w-full sm:w-auto"
         >
           <UploadCloud size={17} /> {t.uploadBtn}
         </button>
       </motion.div>
+
+      {/* Mijoz videoni ko'rib, ruxsat bermaguncha YouTube'ga hech narsa ketmaydi */}
+      <UploadReviewModal
+        open={reviewOpen}
+        accent={RED}
+        onCancel={() => setReviewOpen(false)}
+        onConfirm={runUpload}
+        data={{
+          videoSrc: video ? videoFileUrl(video.videoUrl) : (file ? URL.createObjectURL(file) : null),
+          thumbnailSrc: thumbnail?.imageUrl ? imageFileUrl(thumbnail.imageUrl) : null,
+          title: effectiveTitle,
+          description: description.trim(),
+          tags,
+          privacyLabel:
+            PRIVACY_OPTIONS.find((p) => p.value === privacy)?.label ?? privacy,
+          durationText: video?.duration ? `${Math.round(video.duration)} soniya` : undefined,
+          sizeText: video ? formatSize(video.size) : file ? formatSize(file.size) : undefined,
+        }}
+      />
     </motion.div>
   );
 }

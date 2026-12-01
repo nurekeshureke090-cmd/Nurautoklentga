@@ -355,6 +355,67 @@ export class YouTubeService {
     }
   }
 
+  /**
+   * Videoga oblojka (custom thumbnail) qo'yish.
+   *
+   * YouTube buni video yuklangandan KEYIN alohida so'rov bilan qabul qiladi —
+   * resumable yuklash metadatasiga sig'maydi. Shuning uchun yuklash tugagach
+   * alohida chaqiriladi.
+   *
+   * Talablar: kanal tasdiqlangan bo'lishi kerak (aks holda Google 403 beradi),
+   * rasm 2 MB dan kichik, JPEG/PNG.
+   */
+  async setThumbnail(
+    userId: number,
+    videoId: string,
+    image: Buffer,
+    contentType = "image/jpeg",
+  ): Promise<{ ok: boolean; message?: string }> {
+    try {
+      const account = await this.ensureFreshAccount(userId);
+
+      if (image.byteLength > 2 * 1024 * 1024) {
+        return { ok: false, message: "Oblojka 2 MB dan katta — YouTube qabul qilmaydi" };
+      }
+
+      const response = await fetch(
+        `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}&uploadType=media`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${account.access_token}`,
+            "Content-Type": contentType,
+            "Content-Length": String(image.byteLength),
+          },
+          body: new Uint8Array(image),
+        },
+      );
+
+      if (!response.ok) {
+        const err = (await response.json().catch(() => ({}))) as {
+          error?: { message?: string; errors?: Array<{ reason?: string }> };
+        };
+        const reason = err.error?.errors?.[0]?.reason ?? "";
+
+        // Eng keng tarqalgan sabab — kanal tasdiqlanmagan
+        const message =
+          reason === "forbidden" || response.status === 403
+            ? "Oblojka qo'yilmadi: kanal tasdiqlanmagan bo'lishi mumkin (youtube.com/verify)"
+            : err.error?.message || `Oblojka yuklanmadi (${response.status})`;
+
+        logger.warn("Thumbnail set failed", { videoId, status: response.status, reason });
+        return { ok: false, message };
+      }
+
+      logger.info("Thumbnail set", { videoId });
+      return { ok: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      logger.error("Thumbnail set error:", { videoId, error: message });
+      return { ok: false, message };
+    }
+  }
+
   // ── 📊 Analytics Methods ──────────────────────────────────────────────────
 
   async getAnalytics(

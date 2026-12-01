@@ -7,6 +7,8 @@ import {
 import { YouTubeService } from "./youtube.service.js";
 import { YouTubeOAuth } from "./youtube.oauth.js";
 import { ZodError } from "zod";
+import fs from "fs/promises";
+import path from "path";
 import { logger } from "../../utils/logger.js";
 import { config } from "../../config/index.js";
 import { VideoUploadSchema, AnalyticsSchema, CHANNEL_ANALYSIS_TOPICS, TranscriptAnalysisSchema, type ChannelAnalysisInput } from "./youtube.types.js";
@@ -751,6 +753,78 @@ export class YouTubeController {
     } catch (error) {
       logger.error("Retention analysis error:", error);
       const message = error instanceof Error ? error.message : "Retention tahlili amalga oshmadi";
+      res.status(400).json({ success: false, message });
+    }
+  };
+
+  /**
+   * POST /youtube/thumbnail  { videoId, imageUrl? , imageBase64? }
+   *
+   * Yuklangan videoga oblojka qo'yadi. Rasm storage yo'li bilan ham,
+   * to'g'ridan-to'g'ri base64 bilan ham berilishi mumkin.
+   */
+  setVideoThumbnail: RequestHandler = async (
+    req: Request,
+    res: Response,
+    _next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const user = (req as any).user;
+      if (!user) {
+        res.status(401).json({ success: false, message: "Authentication required" });
+        return;
+      }
+
+      const userId = (user as any).id ?? (user as any).userId;
+      const body = req.body as { videoId?: string; imageUrl?: string; imageBase64?: string };
+
+      const videoId = String(body?.videoId ?? "").replace(/[^\w-]/g, "");
+      if (!videoId) {
+        res.status(400).json({ success: false, message: "videoId kiriting" });
+        return;
+      }
+
+      let image: Buffer | null = null;
+      let contentType = "image/jpeg";
+
+      if (body?.imageBase64) {
+        const raw = body.imageBase64.replace(/^data:(image\/[a-z+.-]+);base64,/i, (_m, mime) => {
+          contentType = mime;
+          return "";
+        });
+        image = Buffer.from(raw, "base64");
+      } else if (body?.imageUrl) {
+        // Faqat shu serverdagi storage fayli — tashqi URL olinmaydi
+        const rel = body.imageUrl.replace(/^\/api(?=\/)/, "").replace(/^[/\\]+/, "");
+        const storageRoot = path.resolve(process.cwd(), "storage");
+        const full = path.resolve(process.cwd(), rel);
+
+        if (!full.startsWith(storageRoot + path.sep)) {
+          res.status(400).json({ success: false, message: "Rasm storage papkasidan tashqarida" });
+          return;
+        }
+
+        try {
+          image = await fs.readFile(full);
+        } catch {
+          res.status(400).json({ success: false, message: "Oblojka fayli topilmadi" });
+          return;
+        }
+        if (/\.png$/i.test(full)) contentType = "image/png";
+      }
+
+      if (!image || image.byteLength === 0) {
+        res.status(400).json({ success: false, message: "Oblojka rasmi berilmadi" });
+        return;
+      }
+
+      const result = await youtubeService.setThumbnail(userId, videoId, image, contentType);
+
+      // Oblojka qo'yilmasa ham video yuklangan — bu halokatli xato emas
+      res.status(200).json({ success: result.ok, message: result.message });
+    } catch (error) {
+      logger.error("Set thumbnail error:", error);
+      const message = error instanceof Error ? error.message : "Oblojka qo'yilmadi";
       res.status(400).json({ success: false, message });
     }
   };

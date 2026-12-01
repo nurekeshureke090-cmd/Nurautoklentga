@@ -328,6 +328,42 @@ export const youtubeApi = {
     return apiFetch('/youtube/connect');
   },
 
+  /**
+   * Yuklangan videoga oblojka qo'yish.
+   *
+   * Oblojka qo'yilmasligi video yuklanishini bekor qilmaydi (masalan kanal
+   * tasdiqlanmagan bo'lsa Google rad etadi), shuning uchun xato tashlamaydi —
+   * natijani qaytaradi va chaqiruvchi foydalanuvchiga aytadi.
+   */
+  async setThumbnail(
+    videoId: string,
+    imageUrl: string,
+  ): Promise<{ success: boolean; message?: string }> {
+    try {
+      const res = await fetch(`${PROXY_BASE}/youtube/thumbnail`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: (() => {
+          const h: Record<string, string> = { 'Content-Type': 'application/json' };
+          const token = getAccessToken();
+          if (token) h['Authorization'] = `Bearer ${token}`;
+          return h;
+        })(),
+        body: JSON.stringify({ videoId, imageUrl }),
+      });
+      const json = await res.json().catch(() => null);
+      return {
+        success: Boolean(json?.success),
+        message: json?.message,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Oblojka yuborilmadi',
+      };
+    }
+  },
+
   async getChannel(): Promise<YouTubeChannel> {
     return apiFetch('/youtube/channel');
   },
