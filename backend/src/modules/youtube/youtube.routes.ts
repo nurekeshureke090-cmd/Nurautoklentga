@@ -30,6 +30,61 @@ router.get('/connect', authenticate, youtubeController.connect);
 
 /**
  * @swagger
+ * /youtube/analyze-channel:
+ *   post:
+ *     summary: AI tahlil — kanal yo'nalishi va tavsiyalar
+ *     tags: [YouTube]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Kanal tahlili
+ *       400:
+ *         description: Kanal ulanmagan
+ */
+router.post('/analyze-channel', authenticate, youtubeController.analyzeChannel);
+
+/**
+ * @swagger
+ * /youtube/insights:
+ *   post:
+ *     summary: vidIQ uslubidagi kanal tahlili (kanal ID / @handle / havola)
+ *     tags: [YouTube]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Kanal insightlari
+ */
+router.post('/insights', authenticate, youtubeController.channelInsights);
+
+/**
+ * @swagger
+ * /youtube/transcript/{videoId}:
+ *   get:
+ *     summary: Video to'liq matni (subtitr)
+ *     tags: [YouTube]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Transkript
+ */
+router.get('/transcript/:videoId', authenticate, youtubeController.videoTranscript);
+
+/**
+ * @swagger
+ * /youtube/analyze-transcript:
+ *   post:
+ *     summary: Transkriptni AI bilan tahlil qilish (hook, struktura, keyingi g'oya)
+ *     tags: [YouTube]
+ *     security:
+ *       - bearerAuth: []
+ */
+router.post('/analyze-transcript', authenticate, youtubeController.analyzeTranscriptHandler);
+
+/**
+ * @swagger
  * /youtube/callback:
  *   get:
  *     summary: YouTube OAuth callback

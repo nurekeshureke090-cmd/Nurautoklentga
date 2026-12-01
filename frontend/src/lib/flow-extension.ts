@@ -1,15 +1,27 @@
 /**
- * NurAuto Flow Bridge kengaytmasi bilan aloqa.
+ * NurAuto Flow Bridge kengaytmasi va Tampermonkey Userscript bilan aloqa (v1.4.0).
  *
- * Kengaytma flow.google.com'ni avtomatlashtiradi: promptni yozadi,
- * Generate bosadi, natijani qaytaradi. Hech qanday API kalit yoki
- * billing kerak emas — mijozning o'z Flow krediti ishlatiladi.
+ * Kengaytma flow.google.com'ni avtomatlashtiradi:
+ * 1) "+ Новый проект" tugmasini bosadi,
+ * 2) Barcha kadr promptlarini foydalanuvchi bergan shablon asosida BITTA xabarda
+ *    (#01, #02, ... va "After every 6 images, stop and wait until I write 'continue'") yuboradi,
+ * 3) Har 6 ta rasm tayyor bo'lib Flow to'xtaganda avtomatik "continue" deb yozib yuboradi,
+ * 4) Tayyor rasmlarni yig'ib NurAuto studiyasiga qaytaradi.
  */
 
 const PAGE = 'nurauto';
 const EXT = 'nurauto-ext';
 
 export const EXTENSION_NAME = 'NurAuto Flow Bridge';
+
+export const DEFAULT_FLOW_HEADER =
+  'I am making a history explainer video. Generate the images below ONE BY ONE, as separate images, in order. Do not combine them and do not skip any.';
+
+export const DEFAULT_FLOW_STYLE =
+  'flat 2D vector cartoon illustration, simple expressive characters with big heads and thick black outlines, educational history explainer style, slightly humorous, clean simple backgrounds, muted earthy palette (olive, brown, slate blue, sand) with bright red and yellow accents, 16:9 landscape, no text, no watermark, no gore.';
+
+export const DEFAULT_FLOW_BATCH_RULE =
+  'Before each image write only its number (e.g. "#06"). After every 6 images, stop and wait until I write "continue".';
 
 export interface FlowItem {
   id: string;
@@ -18,7 +30,7 @@ export interface FlowItem {
 }
 
 export interface FlowProgress {
-  phase: 'preparing' | 'generating' | 'uploading' | 'done' | 'error';
+  phase: 'preparing' | 'sending' | 'generating' | 'uploading' | 'done' | 'error';
   current: number;
   total: number;
   batchSize: number;
@@ -44,6 +56,7 @@ interface ExtMessage {
   jobId?: string;
   version?: string;
   done?: number;
+  current?: number;
   total?: number;
   batchSize?: number;
   message?: string;
@@ -55,75 +68,157 @@ interface ExtMessage {
   stats?: { done: number; total: number; cancelled: boolean };
 }
 
-function post(msg: Record<string, unknown>): void {
-  window.postMessage({ source: PAGE, ...msg }, window.location.origin);
+/**
+ * Strip repetitive style/continuity wrappers from a single shot prompt so it fits cleanly after #01, #02...
+ */
+export function cleanSceneDescription(raw: string): string {
+  return raw
+    .replace(/^Cinematic 4K,\s*YouTube thumbnail quality,\s*/i, '')
+    .replace(
+      /,?\s*horror atmosphere,\s*dramatic lighting,\s*high contrast,\s*photorealistic,\s*movie poster style,\s*16:9 aspect ratio,?\s*/gi,
+      ', '
+    )
+    .replace(/\s*Same scene,\s*(same location,\s*same characters,\s*)?shot \d+ of \d+\.?/gi, '')
+    .replace(/,\s*,/g, ',')
+    .replace(/^[,\s]+|[,\s.]+$/g, '')
+    .trim();
 }
 
 /**
- * Kengaytma o'rnatilganini tekshirish.
- * Bridge sahifaga <meta name="nurauto-flow-extension"> qo'yadi.
+ * Build the exact Flow Master Prompt Template:
+ * Header + STYLE + "Before each image write only its number... After every 6 images, stop and wait until I write 'continue'" + #01, #02...
  */
-export function isExtensionInstalled(): boolean {
-  if (typeof document === 'undefined') return false;
-  return Boolean(document.querySelector('meta[name="nurauto-flow-extension"]'));
+export function buildFlowMasterTemplate(
+  items: Array<{ prompt: string }>,
+  options?: {
+    header?: string;
+    style?: string;
+    batchRule?: string;
+  }
+): string {
+  const header = (options?.header ?? DEFAULT_FLOW_HEADER).trim();
+  const style = (options?.style ?? DEFAULT_FLOW_STYLE).trim();
+  const batchRule = (options?.batchRule ?? DEFAULT_FLOW_BATCH_RULE).trim();
+
+  const lines = items.map((item, idx) => {
+    const trimmed = item.prompt.trim();
+    if (/^#\d+\b/.test(trimmed)) {
+      return trimmed;
+    }
+    const num = String(idx + 1).padStart(2, '0');
+    const clean = cleanSceneDescription(trimmed) || trimmed;
+    return `#${num} ${clean}`;
+  });
+
+  return [
+    header,
+    '',
+    `STYLE for EVERY image (keep it identical across all images): ${style}`,
+    '',
+    batchRule,
+    '',
+    lines.join('\n\n'),
+  ].join('\n');
 }
 
-/** Kengaytma versiyasi (o'rnatilmagan bo'lsa null) */
+function post(msg: Record<string, unknown>): void {
+  window.postMessage({ source: PAGE, ...msg }, '*');
+  if (msg.type === 'PING') {
+    window.postMessage({ source: 'nurauto-web', type: 'NURAUTO_EXT_PING' }, '*');
+  } else if (msg.type === 'START') {
+    const payload = {
+      source: 'nurauto-web',
+      type: 'NURAUTO_RUN_FLOW',
+      jobId: msg.jobId,
+      items: msg.items,
+      masterPrompt: msg.masterPrompt,
+      ts: Date.now(),
+    };
+    window.postMessage(payload, '*');
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-nurauto-job', JSON.stringify(payload));
+    }
+  } else if (msg.type === 'CANCEL') {
+    window.postMessage({ source: 'nurauto-web', type: 'NURAUTO_CANCEL_FLOW', jobId: msg.jobId }, '*');
+    if (typeof document !== 'undefined') {
+      document.documentElement.removeAttribute('data-nurauto-job');
+    }
+  }
+}
+
+export function isExtensionInstalled(): boolean {
+  if (typeof document === 'undefined') return false;
+  return Boolean(
+    document.querySelector('meta[name="nurauto-flow-extension"], meta[name="nurauto-flow-ext"]')
+  );
+}
+
 export function extensionVersion(): string | null {
   if (typeof document === 'undefined') return null;
-  const meta = document.querySelector('meta[name="nurauto-flow-extension"]');
+  const meta = document.querySelector(
+    'meta[name="nurauto-flow-extension"], meta[name="nurauto-flow-ext"]'
+  );
   return meta?.getAttribute('content') ?? null;
 }
 
-/**
- * Kengaytmani ping qilish — haqiqatan javob berishini tekshiradi.
- * `timeoutMs` ichida javob kelmasa false.
- */
 export function pingExtension(timeoutMs = 2000): Promise<boolean> {
   if (typeof window === 'undefined') return Promise.resolve(false);
+  if (isExtensionInstalled()) return Promise.resolve(true);
 
   return new Promise((resolve) => {
     let settled = false;
 
-    const onMessage = (event: MessageEvent<ExtMessage>) => {
-      if (event.source !== window) return;
-      if (event.data?.source !== EXT) return;
-      if (event.data.type !== 'PONG' && event.data.type !== 'READY') return;
+    const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
       window.removeEventListener('message', onMessage);
-      resolve(true);
+      clearInterval(metaCheck);
+      resolve(ok);
+    };
+
+    const onMessage = (event: MessageEvent<ExtMessage>) => {
+      const data = event.data;
+      if (!data || data.source !== EXT) return;
+      if (
+        data.type === 'PONG' ||
+        data.type === 'READY' ||
+        data.type === 'NURAUTO_EXT_PONG' ||
+        data.type === 'NURAUTO_EXT_READY'
+      ) {
+        finish(true);
+      }
     };
 
     window.addEventListener('message', onMessage);
     post({ type: 'PING' });
 
+    const metaCheck = setInterval(() => {
+      if (isExtensionInstalled()) {
+        finish(true);
+      }
+    }, 200);
+
     setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      window.removeEventListener('message', onMessage);
-      resolve(false);
+      finish(isExtensionInstalled());
     }, timeoutMs);
   });
 }
 
-/**
- * Promptlarni Flow'da generatsiya qilish.
- *
- * Kengaytma 20 talik batchda boshlaydi; Flow kredit/limit haqida xabar
- * bersa avtomatik 8 talikka, keyin yarmiga tushadi. Natijalar oqim
- * tarzida keladi — har bir kadr tayyor bo'lishi bilan `onMedia` chaqiriladi.
- */
 export function runFlow(
   items: FlowItem[],
   handlers: {
+    masterPrompt?: string;
     onProgress?: (p: FlowProgress) => void;
     onMedia?: (m: FlowMedia) => void;
   } = {}
 ): { promise: Promise<FlowRunResult>; cancel: () => void } {
   const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const media: FlowMedia[] = [];
-  const errors: Array<{ id: string; error: string }> = [];
+  const errList: Array<{ id: string; error: string }> = [];
+
+  const masterPrompt =
+    handlers.masterPrompt?.trim() ||
+    (items.length === 1 ? items[0]!.prompt : buildFlowMasterTemplate(items));
 
   let cancel = () => { /* replaced below */ };
 
@@ -134,16 +229,18 @@ export function runFlow(
     }
 
     let finished = false;
+    let lastDomEventTs = 0;
 
     const cleanup = () => {
       window.removeEventListener('message', onMessage);
+      clearInterval(domPoll);
     };
 
     const finish = (cancelled: boolean) => {
       if (finished) return;
       finished = true;
       cleanup();
-      resolve({ media, errors, cancelled });
+      resolve({ media, errors: errList, cancelled });
     };
 
     const fail = (error: string) => {
@@ -153,25 +250,26 @@ export function runFlow(
       reject(new Error(error));
     };
 
-    const onMessage = (event: MessageEvent<ExtMessage>) => {
-      if (event.source !== window) return;
-      const msg = event.data;
+    const handleExtPayload = (msg: ExtMessage) => {
       if (!msg || msg.source !== EXT) return;
       if (msg.jobId && msg.jobId !== jobId) return;
 
       switch (msg.type) {
         case 'PROGRESS':
+        case 'NURAUTO_FLOW_PROGRESS':
           handlers.onProgress?.({
             phase: 'generating',
-            current: msg.done ?? 0,
+            current: msg.done ?? msg.current ?? 0,
             total: msg.total ?? items.length,
-            batchSize: msg.batchSize ?? 20,
+            batchSize: msg.batchSize ?? 6,
             message: msg.message ?? '',
           });
           break;
 
-        case 'ITEM': {
+        case 'ITEM':
+        case 'NURAUTO_FLOW_ITEM': {
           if (!msg.id || !msg.base64) break;
+          if (media.some((m) => m.id === msg.id)) break;
           const item: FlowMedia = {
             id: msg.id,
             mimeType: msg.mimeType ?? 'image/png',
@@ -184,10 +282,11 @@ export function runFlow(
         }
 
         case 'ITEM_ERROR':
-          if (msg.id) errors.push({ id: msg.id, error: msg.error ?? 'Noma\'lum xato' });
+          if (msg.id) errList.push({ id: msg.id, error: msg.error ?? "Noma'lum xato" });
           break;
 
         case 'DONE':
+        case 'NURAUTO_FLOW_DONE':
           finish(Boolean(msg.stats?.cancelled));
           break;
 
@@ -201,7 +300,26 @@ export function runFlow(
       }
     };
 
+    const onMessage = (event: MessageEvent<ExtMessage>) => {
+      handleExtPayload(event.data);
+    };
+
     window.addEventListener('message', onMessage);
+
+    const domPoll = setInterval(() => {
+      if (typeof document === 'undefined') return;
+      const raw = document.documentElement.getAttribute('data-nurauto-event');
+      if (!raw) return;
+      try {
+        const parsed = JSON.parse(raw) as { ts?: number; payload?: ExtMessage };
+        if (parsed.ts && parsed.ts > lastDomEventTs && parsed.payload) {
+          lastDomEventTs = parsed.ts;
+          handleExtPayload({ ...parsed.payload, source: EXT });
+        }
+      } catch {
+        // ignore invalid json
+      }
+    }, 400);
 
     cancel = () => {
       post({ type: 'CANCEL', jobId });
@@ -212,11 +330,11 @@ export function runFlow(
       phase: 'preparing',
       current: 0,
       total: items.length,
-      batchSize: 20,
-      message: 'Flow ochilmoqda...',
+      batchSize: 6,
+      message: 'Flow ochilmoqda va #01..#NN shablon yuborilmoqda...',
     });
 
-    post({ type: 'START', jobId, items });
+    post({ type: 'START', jobId, items, masterPrompt });
   });
 
   return { promise, cancel: () => cancel() };

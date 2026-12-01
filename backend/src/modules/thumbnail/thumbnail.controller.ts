@@ -6,7 +6,7 @@ import { ThumbnailRequestSchema } from './thumbnail.types.js';
 import { logger } from '../../utils/logger.js';
 
 const geminiClient = new GeminiClient({
-  apiKey: process.env.GEMINI_API_KEY || '',
+  apiKey: process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || '',
   model: process.env.MODEL || 'gemini-2.5-flash',
 });
 
@@ -54,13 +54,9 @@ export class ThumbnailController {
         return;
       }
 
-      if (!process.env.GEMINI_API_KEY) {
-        logger.error('GEMINI_API_KEY is not configured');
-        res.status(500).json({
-          success: false,
-          message: 'AI service is not configured. Please set GEMINI_API_KEY.',
-        });
-        return;
+      // Matn (Groq — bepul), rasm (Pollinations — bepul). Gemini bo'lsa sifatliroq.
+      if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
+        logger.warn('AI kaliti yo\'q — bepul zaxira rejimida davom etiladi');
       }
 
       const result = await thumbnailService.generateThumbnail({

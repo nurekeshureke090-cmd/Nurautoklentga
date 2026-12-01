@@ -18,7 +18,7 @@ const MIME_EXTENSIONS: Record<string, string> = {
 };
 
 const geminiClient = new GeminiClient({
-  apiKey: process.env.GEMINI_API_KEY || '',
+  apiKey: process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || '',
   model: process.env.IMAGE_MODEL || 'gemini-2.5-flash-image',
 });
 
@@ -55,10 +55,9 @@ export class ImageController {
         return;
       }
 
-      if (!process.env.GEMINI_API_KEY) {
-        logger.error('GEMINI_API_KEY is not configured');
-        res.status(500).json({ success: false, message: 'AI service is not configured. Please set GEMINI_API_KEY.' });
-        return;
+      // Matn (Groq — bepul), rasm (Pollinations — bepul). Gemini bo'lsa sifatliroq.
+      if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
+        logger.warn('AI kaliti yo\'q — bepul zaxira rejimida davom etiladi');
       }
 
       const result = await imageService.generateImages({

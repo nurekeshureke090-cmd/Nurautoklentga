@@ -2,15 +2,18 @@ import { type Request, type Response, type NextFunction, type RequestHandler } f
 import { ZodError } from 'zod';
 import { ScriptService } from './script.service.js';
 import { GeminiClient } from '../ai/gemini.client.js';
-import { ScriptRequestSchema } from './script.types.js';
+import { ScriptRequestSchema, WizardScriptSchema } from './script.types.js';
+import { generateWizardScript } from './wizard-script.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { logger } from '../../utils/logger.js';
 
 const geminiClient = new GeminiClient({
-  apiKey: process.env.GEMINI_API_KEY || '',
+  apiKey: process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || '',
   model: process.env.MODEL || 'gemini-2.5-flash',
 });
 
 const scriptService = new ScriptService(geminiClient);
+const settingsService = new SettingsService();
 
 export class ScriptController {
   generateScript: RequestHandler = async (
@@ -54,11 +57,11 @@ export class ScriptController {
         return;
       }
 
-      if (!process.env.GEMINI_API_KEY) {
+      if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
         logger.error('GEMINI_API_KEY is not configured');
         res.status(500).json({
           success: false,
-          message: 'AI service is not configured. Please set GEMINI_API_KEY.',
+          message: "AI kaliti yo'q: GEMINI_API_KEY (aistudio.google.com/apikey) yoki bepul GROQ_API_KEY (console.groq.com/keys) qo'shing.",
         });
         return;
       }
@@ -125,6 +128,73 @@ export class ScriptController {
       res.status(500).json({
         success: false,
         message: 'Failed to generate script. Please try again later.',
+      });
+    }
+  };
+
+  /**
+   * POST /script/wizard
+   * Loyiha ustasi uchun to'liq ovoz matni (foydalanuvchining o'z Gemini kaliti bilan).
+   */
+  generateWizardScript: RequestHandler = async (
+    req: Request,
+    res: Response,
+    _next: NextFunction
+  ): Promise<void> => {
+    try {
+      const user = (req as any).user;
+      if (!user) {
+        res.status(401).json({ success: false, message: 'Authentication required' });
+        return;
+      }
+
+      const uid = String(user.id ?? user.userId ?? 'anonymous');
+      const data = WizardScriptSchema.parse(req.body);
+
+      const apiKey =
+        settingsService.resolveSecret(uid, 'geminiKey') ||
+        process.env.GEMINI_API_KEY ||
+        process.env.GROQ_API_KEY ||
+        '';
+      if (!apiKey) {
+        res.status(400).json({
+          success: false,
+          message:
+            "AI kaliti kiritilmagan. Sozlamalar → Ulanishlar: Gemini (aistudio.google.com/apikey) " +
+            "yoki bepul Groq (console.groq.com/keys).",
+        });
+        return;
+      }
+
+      const gemini = new GeminiClient({
+        apiKey,
+        model: process.env.MODEL || 'gemini-2.5-flash',
+      });
+
+      const result = await generateWizardScript(gemini, {
+        topic: data.topic,
+        genre: data.genre ?? 'Tarixiy hujjatli film',
+        durationMinutes: data.durationMinutes ?? 10,
+        language: data.language ?? 'uz',
+        styles: data.styles,
+        format: data.format,
+        channelSummary: data.channelSummary ?? null,
+        bestTopics: data.bestTopics,
+        mode: data.mode,
+      });
+
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      if (error instanceof ZodError) {
+        res.status(400).json({ success: false, message: "Noto'g'ri so'rov" });
+        return;
+      }
+      logger.error('Error generating wizard script:', {
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+      res.status(500).json({
+        success: false,
+        message: error instanceof Error ? error.message : 'Matn yaratilmadi',
       });
     }
   };

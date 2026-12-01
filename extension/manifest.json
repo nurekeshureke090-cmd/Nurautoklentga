@@ -1,37 +1,39 @@
 {
   "manifest_version": 3,
   "name": "NurAuto Flow Bridge",
-  "version": "1.0.0",
-  "description": "NurAuto promptlarini flow.google.com'ga avtomatik yuboradi va natijalarni qaytaradi.",
-  "permissions": ["tabs", "scripting", "storage"],
+  "version": "1.4.0",
+  "description": "NurAuto studiyasidan Google Flow (flow.google.com) ga barcha promptlarni bitta ro'yxatda (20 talik batch) yuborib, limitdan so'ng avtomatik 'Next' (8 tadan) bosib rasmlarni qaytaradi.",
+  "permissions": ["tabs", "storage", "scripting"],
   "host_permissions": [
     "https://flow.google.com/*",
-    "https://labs.google/*"
+    "https://*.flow.google.com/*",
+    "https://labs.google/*",
+    "https://*.labs.google/*",
+    "https://*.googleusercontent.com/*",
+    "http://localhost/*",
+    "https://*.vercel.app/*"
   ],
   "background": {
-    "service_worker": "background.js",
-    "type": "module"
+    "service_worker": "background.js"
   },
   "content_scripts": [
     {
       "matches": [
-        "https://pyksel.com.uz/*",
-        "https://*.vercel.app/*",
         "http://localhost/*",
-        "http://127.0.0.1/*"
+        "https://*.vercel.app/*"
       ],
       "js": ["bridge.js"],
-      "run_at": "document_idle",
-      "all_frames": false
+      "run_at": "document_idle"
     },
     {
       "matches": [
         "https://flow.google.com/*",
-        "https://labs.google/fx/tools/flow*"
+        "https://*.flow.google.com/*",
+        "https://labs.google/*",
+        "https://*.labs.google/*"
       ],
       "js": ["selectors.js", "flow-agent.js"],
-      "run_at": "document_idle",
-      "all_frames": false
+      "run_at": "document_idle"
     }
   ],
   "action": {

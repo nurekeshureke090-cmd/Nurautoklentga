@@ -54,7 +54,22 @@ const listModels: RequestHandler = async (_req, res, next) => {
   try {
     const apiKey = process.env.GEMINI_API_KEY || '';
     if (!apiKey) {
-      res.status(500).json({ success: false, message: 'GEMINI_API_KEY not configured' });
+      // Kalit yo'q — bepul (Pollinations) rejimi. UI buzilmasin, model ro'yxati bo'sh.
+      res.status(200).json({
+        success: true,
+        data: {
+          models: [
+            {
+              name: 'pollinations/flux',
+              displayName: 'Flux (bepul, kalitsiz)',
+              description: "Pollinations orqali bepul rasm — API kaliti va billing kerak emas.",
+            },
+          ],
+          activeModel: 'pollinations/flux',
+          fallbackChain: ['pollinations/flux'],
+          freeMode: true,
+        },
+      });
       return;
     }
 

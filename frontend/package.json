@@ -4,21 +4,28 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
-    "build": "next build",
+    "build": "node scripts/build-backend.mjs && next build",
     "start": "next start -p 3000",
     "lint": "next lint",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "export:film": "node scripts/export-film.mjs"
   },
   "dependencies": {
+    "@remotion/player": "^4.0.548",
+    "@remotion/web-renderer": "^4.0.548",
     "clsx": "^2.1.1",
     "dompurify": "^3.2.4",
+    "edge-tts-universal": "^1.4.0",
     "framer-motion": "^13.1.1",
     "isomorphic-dompurify": "^3.2.4",
     "lucide-react": "^0.487.0",
+    "modern-screenshot": "^4.7.0",
     "next": "^15.3.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-hot-toast": "^2.6.0"
+    "react-hot-toast": "^2.6.0",
+    "remotion": "^4.0.548",
+    "esbuild": "^0.25.10"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.0",

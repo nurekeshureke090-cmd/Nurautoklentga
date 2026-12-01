@@ -1,24 +1,45 @@
 /**
- * flow.google.com DOM selektorlari.
+ * flow.google.com DOM selektorlari (v1.1.0).
  *
- * MUHIM: Flow React ilovasi, class nomlari obfuscated va Google interfeysni
- * o'zgartirsa bu selektorlar ishlamay qoladi. Shuning uchun hammasi shu
- * yerda jamlangan — buzilsa faqat shu faylni yangilash kerak.
- *
- * Har bir maydon uchun bir nechta strategiya ketma-ket sinaladi.
- * Popup orqali foydalanuvchi o'zi ham override qila oladi
- * (chrome.storage.local → `selectorOverrides`).
+ * Rus, Ingliz, O'zbek va Ispan interfeys tillarini qo'llab-quvvatlaydi,
+ * hamda bosh sahifadagi "+ Новый проект" / "+ New project" tugmasini
+ * avtomatik topib bosadi.
  */
 
 const FLOW_SELECTORS = {
+  /** Bosh sahifadagi "+ Новый проект" / "+ New project" tugmasi */
+  newProjectButton: [
+    'button[aria-label*="новый проект" i]',
+    'button[aria-label*="создать проект" i]',
+    'button[aria-label*="new project" i]',
+    'button[aria-label*="create project" i]',
+    'button[aria-label*="nuevo proyecto" i]',
+    'a[aria-label*="новый проект" i]',
+    'a[aria-label*="new project" i]',
+    '[role="button"][aria-label*="новый проект" i]',
+    '[role="button"][aria-label*="new project" i]',
+  ],
+
   /** Prompt kiritiladigan joy */
   promptInput: [
+    'textarea[placeholder*="Что вы хотите" i]',
+    'textarea[placeholder*="хотите создать" i]',
     'textarea[placeholder*="prompt" i]',
     'textarea[aria-label*="prompt" i]',
     'textarea[placeholder*="Generate" i]',
     'textarea[placeholder*="describe" i]',
+    'textarea[placeholder*="введите" i]',
+    'textarea[placeholder*="опишите" i]',
+    'textarea[placeholder*="созда" i]',
+    'textarea[placeholder*="запрос" i]',
+    'textarea[aria-label*="введите" i]',
+    'textarea[aria-label*="опишите" i]',
+    'textarea[aria-label*="запрос" i]',
     'div[contenteditable="true"][aria-label*="prompt" i]',
+    'div[contenteditable="true"][aria-label*="введите" i]',
+    'div[contenteditable="true"][aria-label*="опишите" i]',
     'div[contenteditable="true"][role="textbox"]',
+    '[role="textbox"][contenteditable="true"]',
     'textarea',
   ],
 
@@ -27,8 +48,12 @@ const FLOW_SELECTORS = {
     'button[aria-label*="generate" i]:not([disabled])',
     'button[aria-label*="create" i]:not([disabled])',
     'button[aria-label*="submit" i]:not([disabled])',
-    'button[type="submit"]:not([disabled])',
     'button[aria-label*="send" i]:not([disabled])',
+    'button[aria-label*="создать" i]:not([disabled])',
+    'button[aria-label*="сгенерировать" i]:not([disabled])',
+    'button[aria-label*="отправить" i]:not([disabled])',
+    'button[aria-label*="generar" i]:not([disabled])',
+    'button[type="submit"]:not([disabled])',
   ],
 
   /** Natija media elementlari (yangi paydo bo'lganini kuzatamiz) */
@@ -37,7 +62,9 @@ const FLOW_SELECTORS = {
     'video source[src]',
     'img[src^="blob:"]',
     'img[src^="https://lh3.googleusercontent.com"]',
+    'img[src^="https://storage.googleapis.com"]',
     'img[alt*="generated" i]',
+    'img[alt*="сгенерир" i]',
   ],
 
   /** "Yuklanmoqda" indikatorlari — tugaganini bilish uchun */
@@ -52,9 +79,36 @@ const FLOW_SELECTORS = {
   modeSelector: [
     'button[aria-label*="model" i]',
     'button[aria-label*="mode" i]',
+    'button[aria-label*="режим" i]',
     '[role="combobox"][aria-label*="model" i]',
   ],
 };
+
+/** "+ Новый проект" / "+ New project" tugmasini matni orqali qidirish uchun iboralar */
+const NEW_PROJECT_PHRASES = [
+  'новый проект',
+  'создать проект',
+  'new project',
+  'create project',
+  'start project',
+  'nuevo proyecto',
+  'crear proyecto',
+  'yangi loyiha',
+];
+
+/** Submit / Generate tugmasini matni yoki ikonka nomi orqali topish uchun iboralar */
+const SUBMIT_BUTTON_PHRASES = [
+  'generate',
+  'create',
+  'создать',
+  'сгенерировать',
+  'отправить',
+  'arrow_upward',
+  'arrow_forward',
+  'send',
+  'auto_awesome',
+  'spark',
+];
 
 /** Kredit/limit tugaganini bildiruvchi matnlar (kichik harfda qidiriladi) */
 const RATE_LIMIT_PHRASES = [
@@ -67,6 +121,9 @@ const RATE_LIMIT_PHRASES = [
   'too many requests',
   'limit reached',
   'try again later',
+  'недостаточно кредитов',
+  'лимит исчерпан',
+  'попробуйте позже',
   'kreditlar tugadi',
 ];
 
@@ -77,12 +134,17 @@ const FAILURE_PHRASES = [
   'could not generate',
   'generation failed',
   'an error occurred',
+  'что-то пошло не так',
+  'не удалось создать',
+  'ошибка генерации',
   'blocked',
   'violates',
 ];
 
 if (typeof self !== 'undefined') {
   self.FLOW_SELECTORS = FLOW_SELECTORS;
+  self.NEW_PROJECT_PHRASES = NEW_PROJECT_PHRASES;
+  self.SUBMIT_BUTTON_PHRASES = SUBMIT_BUTTON_PHRASES;
   self.RATE_LIMIT_PHRASES = RATE_LIMIT_PHRASES;
   self.FAILURE_PHRASES = FAILURE_PHRASES;
 }

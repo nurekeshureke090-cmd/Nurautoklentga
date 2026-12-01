@@ -16,12 +16,14 @@ const MAX_CHUNK_LENGTH = 2000;
 
 export class AudioService {
   private splitText(text: string, maxLength: number = MAX_CHUNK_LENGTH): string[] {
-    if (text.length <= maxLength) {
-      return [text];
+    const cleaned = text.replace(/\s+/g, ' ').trim();
+    if (!cleaned) return [];
+    if (cleaned.length <= maxLength) {
+      return [cleaned];
     }
 
     const chunks: string[] = [];
-    const sentences = text.split(/(?<=[.!?])\s+/);
+    const sentences = cleaned.split(/(?<=[.!?।;:\n])\s+/);
     let current = '';
 
     for (const sentence of sentences) {
@@ -37,41 +39,148 @@ export class AudioService {
     return chunks;
   }
 
+  private findVoiceMeta(voice: string) {
+    for (const [lang, list] of Object.entries(VOICES)) {
+      const found = list.find((v) => v.id === voice);
+      if (found) return { ...found, lang: lang as SupportedLanguage };
+    }
+    return { ...VOICES.uz[0], lang: 'uz' as SupportedLanguage };
+  }
+
+  private async synthesizeGoogleTranslateTts(
+    text: string,
+    tl: string,
+    slow = false
+  ): Promise<{ buffer: Buffer; chunks: number }> {
+    const chunks = this.splitText(text, 175);
+    const buffers: Buffer[] = [];
+    const speed = slow ? '0.3' : '1';
+
+    for (const chunk of chunks) {
+      const urls = [
+        `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(
+          tl
+        )}&ttsspeed=${speed}&q=${encodeURIComponent(chunk)}`,
+        `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(
+          tl
+        )}&ttsspeed=${speed}&q=${encodeURIComponent(chunk)}`,
+      ];
+
+      let chunkBuffer: Buffer | null = null;
+      for (const url of urls) {
+        try {
+          const res = await fetch(url, {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+              Referer: 'https://translate.google.com/',
+            },
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!res.ok) continue;
+          const arr = await res.arrayBuffer();
+          if (arr.byteLength > 200) {
+            chunkBuffer = Buffer.from(arr);
+            break;
+          }
+        } catch {
+          // try next endpoint
+        }
+      }
+
+      if (!chunkBuffer) {
+        throw new Error(`Google TTS failed for tl=${tl}`);
+      }
+      buffers.push(chunkBuffer);
+    }
+
+    return {
+      buffer: Buffer.concat(buffers),
+      chunks: chunks.length,
+    };
+  }
+
+  private async synthesizeStreamElementsPolly(
+    text: string,
+    pollyVoice: string
+  ): Promise<{ buffer: Buffer; chunks: number }> {
+    const chunks = this.splitText(text, 260);
+    const buffers: Buffer[] = [];
+
+    for (const chunk of chunks) {
+      const url = `https://api.streamelements.com/kappa/v2/speech?voice=${encodeURIComponent(
+        pollyVoice
+      )}&text=${encodeURIComponent(chunk)}`;
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) {
+        throw new Error(`StreamElements HTTP ${res.status}`);
+      }
+      const arr = await res.arrayBuffer();
+      if (arr.byteLength < 256) {
+        throw new Error('StreamElements returned empty audio');
+      }
+      buffers.push(Buffer.from(arr));
+    }
+
+    return {
+      buffer: Buffer.concat(buffers),
+      chunks: chunks.length,
+    };
+  }
+
   private async synthesizeText(
     text: string,
     voice: string,
     options: { rate?: string; volume?: string; pitch?: string } = {}
   ): Promise<{ buffer: Buffer; chunks: number }> {
-    const chunks = this.splitText(text);
-    const audioBuffers: Buffer[] = [];
+    const meta = this.findVoiceMeta(voice);
 
-    logger.info('Synthesizing text', {
-      totalChunks: chunks.length,
-      voice,
-      totalLength: text.length,
-    });
+    // 1. Try Microsoft Edge Neural TTS
+    try {
+      const chunks = this.splitText(text);
+      const audioBuffers: Buffer[] = [];
 
-    for (let i = 0; i < chunks.length; i++) {
-      const chunk = chunks[i];
-      const chunkBuffer = await this.synthesizeChunkWithRetry(chunk, voice, options, i + 1);
-      audioBuffers.push(chunkBuffer);
+      for (let i = 0; i < chunks.length; i++) {
+        const chunk = chunks[i];
+        const chunkBuffer = await this.synthesizeChunkWithRetry(chunk, voice, options, i + 1, 2);
+        audioBuffers.push(chunkBuffer);
+      }
 
-      if (i < chunks.length - 1) {
-        await this.sleep(500);
+      return {
+        buffer: Buffer.concat(audioBuffers),
+        chunks: chunks.length,
+      };
+    } catch (edgeErr) {
+      logger.warn('Edge TTS failed, falling back to free TTS providers', {
+        voice,
+        error: edgeErr instanceof Error ? edgeErr.message : 'Unknown error',
+      });
+    }
+
+    // 2. Try StreamElements Polly if available
+    if (meta.pollyVoice) {
+      try {
+        return await this.synthesizeStreamElementsPolly(text, meta.pollyVoice);
+      } catch (pollyErr) {
+        logger.warn('StreamElements TTS failed, falling back to Google TTS', {
+          voice: meta.pollyVoice,
+          error: pollyErr instanceof Error ? pollyErr.message : 'Unknown error',
+        });
       }
     }
 
-    return {
-      buffer: Buffer.concat(audioBuffers),
-      chunks: chunks.length,
-    };
+    // 3. Fallback to Google Translate Free TTS
+    const slow = options.rate ? parseInt(options.rate, 10) <= -20 : false;
+    const tl = meta.googleTl || meta.lang || 'uz';
+    return await this.synthesizeGoogleTranslateTts(text, tl, slow);
   }
 
-  /**
-   * Bitta chunk'ni retry bilan sintez qilish.
-   * Edge TTS vaqti-vaqti bilan "No audio was received" beradi — 3 marta
-   * ortib boruvchi kutish bilan qayta urinish butun qism yiqilishini oldini oladi.
-   */
   private async synthesizeChunkWithRetry(
     chunk: string,
     voice: string,
@@ -102,18 +211,11 @@ export class AudioService {
           throw new Error('No audio was received.');
         }
 
-        if (attempt > 1) {
-          logger.info(`Chunk ${chunkNumber} synthesized on attempt ${attempt}`);
-        }
         return Buffer.concat(chunkBuffers);
       } catch (error) {
         lastError = error;
         if (attempt < retries) {
-          const delayMs = 1500 * attempt;
-          logger.warn(`Chunk ${chunkNumber} attempt ${attempt} failed, retrying in ${delayMs}ms`, {
-            error: error instanceof Error ? error.message : 'Unknown error',
-          });
-          await this.sleep(delayMs);
+          await this.sleep(1000 * attempt);
         }
       }
     }
@@ -125,6 +227,7 @@ export class AudioService {
 
   getSupportedLanguages() {
     return {
+      uz: { name: "O'zbekcha", voices: VOICES.uz },
       en: { name: 'English', voices: VOICES.en },
       ru: { name: 'Русский', voices: VOICES.ru },
       es: { name: 'Español', voices: VOICES.es },
@@ -162,7 +265,7 @@ export class AudioService {
 
   async generateDemo(
     voice: string,
-    language: SupportedLanguage = 'en',
+    language: SupportedLanguage = 'uz',
     customText?: string
   ): Promise<{ filePath: string; audioUrl: string; size: number; chunks: number }> {
     const startTime = Date.now();
@@ -170,7 +273,7 @@ export class AudioService {
     try {
       await fs.mkdir(AUDIO_DIR, { recursive: true });
 
-      const text = customText || DEMO_TEXTS[language];
+      const text = customText || DEMO_TEXTS[language] || DEMO_TEXTS.uz;
       const fileName = `demo-${voice}-${Date.now()}.mp3`;
       const filePath = path.join(AUDIO_DIR, fileName);
 
@@ -205,7 +308,7 @@ export class AudioService {
     text: string,
     partNumber: number,
     voice: string,
-    language: SupportedLanguage = 'en',
+    language: SupportedLanguage = 'uz',
     options: { rate?: string; volume?: string; pitch?: string } = {}
   ): Promise<{ filePath: string; size: number; chunks: number }> {
     const startTime = Date.now();
@@ -245,8 +348,8 @@ export class AudioService {
     const startTime = Date.now();
     const {
       script,
-      voice = VOICES.en[0].id,
-      language = 'en',
+      voice = VOICES.uz[0].id,
+      language = 'uz',
       rate,
       volume,
       pitch,
@@ -265,13 +368,15 @@ export class AudioService {
 
     const parts: AudioPart[] = [];
     let totalSize = 0;
-    const eligible = script.structure.filter((part: any) => (part.audio || part.content || '').trim());
+    const eligible = script.structure.filter((part: any) => (part.content || part.audio || '').trim());
     let done = 0;
     onProgress?.(0, eligible.length, 'Ovoz sintezi boshlandi');
 
     for (const part of script.structure) {
-      const text = part.audio || part.content || '';
-      if (!text.trim()) continue;
+      const contentText = (part.content || '').trim();
+      const audioText = (part.audio || '').trim();
+      const text = contentText.length >= audioText.length ? contentText : audioText;
+      if (!text) continue;
 
       const { filePath, size, chunks } = await this.generateVoiceover(
         text,
@@ -297,7 +402,6 @@ export class AudioService {
       });
 
       totalSize += size;
-      await this.sleep(1000);
     }
 
     logger.info('Voiceover generation completed', {

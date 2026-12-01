@@ -6,13 +6,29 @@ import {
 } from "express";
 import { YouTubeService } from "./youtube.service.js";
 import { YouTubeOAuth } from "./youtube.oauth.js";
+import { ZodError } from "zod";
 import { logger } from "../../utils/logger.js";
 import { config } from "../../config/index.js";
-import { VideoUploadSchema, AnalyticsSchema } from "./youtube.types.js";
+import { VideoUploadSchema, AnalyticsSchema, CHANNEL_ANALYSIS_TOPICS, TranscriptAnalysisSchema, type ChannelAnalysisInput } from "./youtube.types.js";
+import { GeminiClient } from "../ai/gemini.client.js";
+import { YouTubeInsightsService } from "./youtube-insights.service.js";
+import { analyzeTranscript, logAnalysisFailure } from "./transcript-analysis.service.js";
+import { settingsService } from "../settings/settings.service.js";
 import { isYouTubeSessionUrl } from "./youtube.session-url.js";
 
 const youtubeService = new YouTubeService();
 const youtubeOAuth = new YouTubeOAuth();
+
+// Kanal tahlili uchun Gemini (AI kaliti bo'lmasa xato qaytadi, UI ishlayveradi)
+const insightsService = new YouTubeInsightsService();
+
+const analysisGemini = new GeminiClient({
+  apiKey:
+    process.env.GEMINI_API_KEY ||
+    process.env.GROQ_API_KEY ||
+    "",
+  model: process.env.MODEL || "gemini-2.5-flash",
+});
 
 // YouTube API response types
 interface YouTubeChannelResponse {
@@ -578,4 +594,219 @@ export class YouTubeController {
       subscriberCount: parseInt(statistics.subscriberCount || "0", 10),
     };
   }
+
+  /**
+   * POST /youtube/analyze-channel
+   * Kanalning oxirgi videolari statistikasi asosida AI yo'nalish tavsiyasi.
+   */
+  analyzeChannel: RequestHandler = async (
+    req: Request,
+    res: Response,
+    _next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const user = (req as any).user;
+      if (!user) {
+        res.status(401).json({ success: false, message: "Authentication required" });
+        return;
+      }
+
+      if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
+        res.status(500).json({
+          success: false,
+          message:
+            "AI kaliti yo'q. GEMINI_API_KEY (aistudio.google.com/apikey) yoki bepul GROQ_API_KEY (console.groq.com/keys) qo'shing.",
+        });
+        return;
+      }
+
+      // Kanal + videolar (YouTube ulangan bo'lishi shart)
+      const channel = await youtubeService.getChannelStats(Number(user.id ?? user.userId));
+      const videos = await youtubeService.getVideos(Number(user.id ?? user.userId), 20);
+
+      const input: ChannelAnalysisInput = {
+        channelName: channel.channelName ?? "Kanal",
+        subscriberCount: channel.subscribers ?? 0,
+        videos: (Array.isArray(videos) ? videos : []).map((v: any) => ({
+          title: String(v?.title ?? ""),
+          viewCount: Number(v?.viewCount ?? 0),
+          likeCount: Number(v?.likeCount ?? 0),
+          commentCount: Number(v?.commentCount ?? 0),
+          duration: String(v?.duration ?? ""),
+          publishedAt: String(v?.publishedAt ?? ""),
+        })),
+        topics: [...CHANNEL_ANALYSIS_TOPICS],
+      };
+
+      const analysis = await youtubeService.analyzeChannel(analysisGemini, input);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          channel: {
+            channelName: input.channelName,
+            subscriberCount: input.subscriberCount,
+            videoCount: input.videos.length,
+            averageViews:
+              input.videos.length > 0
+                ? Math.round(input.videos.reduce((a, v) => a + v.viewCount, 0) / input.videos.length)
+                : 0,
+          },
+          analysis,
+        },
+      });
+    } catch (error) {
+      logger.error("Channel analysis error:", error);
+      const message = error instanceof Error ? error.message : "Channel analysis failed";
+      if (message.includes("No YouTube account connected")) {
+        res.status(400).json({
+          success: false,
+          message: "YouTube kanal ulanmagan. Avval kanalni ulang.",
+        });
+        return;
+      }
+      if (message.includes("GEMINI_API_KEY")) {
+        res.status(500).json({
+          success: false,
+          message: "AI service is not configured. Please set GEMINI_API_KEY.",
+        });
+        return;
+      }
+      res.status(500).json({ success: false, message: "Channel analysis failed. Please try again." });
+    }
+  };
+
+  /**
+   * POST /youtube/insights
+   * vidIQ uslubidagi kanal tahlili — kanal ID, @handle yoki havola orqali.
+   */
+  channelInsights: RequestHandler = async (
+    req: Request,
+    res: Response,
+    _next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const user = (req as any).user;
+      if (!user) {
+        res.status(401).json({ success: false, message: "Authentication required" });
+        return;
+      }
+
+      const channelInput = String((req.body as { channel?: string })?.channel ?? "").trim();
+      const limit = Math.max(5, Math.min(50, Number((req.body as { limit?: number })?.limit ?? 20)));
+
+      if (!channelInput) {
+        res.status(400).json({ success: false, message: "Kanal ID, @handle yoki havola kiriting" });
+        return;
+      }
+
+      const insight = await insightsService.withUser((user as any).id ?? (user as any).userId ?? null).channelInsight(channelInput, limit);
+      res.status(200).json({ success: true, data: insight });
+    } catch (error) {
+      logger.error("Channel insights error:", error);
+      const message = error instanceof Error ? error.message : "Channel insights failed";
+      res.status(400).json({ success: false, message });
+    }
+  };
+
+  /**
+   * GET /youtube/transcript/:videoId?lang=uz
+   * Video to'liq matni (subtitr) — kalit kerak emas.
+   */
+  videoTranscript: RequestHandler = async (
+    req: Request,
+    res: Response,
+    _next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const user = (req as any).user;
+      if (!user) {
+        res.status(401).json({ success: false, message: "Authentication required" });
+        return;
+      }
+
+      const videoId = String(req.params.videoId ?? "").trim();
+      if (!videoId) {
+        res.status(400).json({ success: false, message: "videoId kerak" });
+        return;
+      }
+
+      const lang = typeof req.query.lang === "string" ? req.query.lang : undefined;
+      const result = await insightsService.withUser((user as any).id ?? (user as any).userId ?? null).transcript(videoId, lang);
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      logger.error("Transcript error:", error);
+      res.status(500).json({ success: false, message: "Transcript failed" });
+    }
+  };
+
+  /**
+   * POST /youtube/analyze-transcript
+   * Video transkriptini AI bilan tahlil qilish: hook, struktura, uslublar, keyingi g'oya.
+   * body: { videoId, title?, text?, durationSec?, lang? } — text berilmasa transkript olinadi.
+   */
+  analyzeTranscriptHandler: RequestHandler = async (
+    req: Request,
+    res: Response,
+    _next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const user = (req as any).user;
+      if (!user) {
+        res.status(401).json({ success: false, message: "Authentication required" });
+        return;
+      }
+
+      const uid = String(user.id ?? user.userId ?? "anonymous");
+      const data = TranscriptAnalysisSchema.parse(req.body);
+
+      const geminiKey =
+        settingsService.resolveSecret(uid, "geminiKey") ||
+        process.env.GEMINI_API_KEY ||
+        process.env.GROQ_API_KEY ||
+        "";
+      if (!geminiKey) {
+        res.status(400).json({
+          success: false,
+          message:
+            "AI kaliti kiritilmagan. Sozlamalar → Ulanishlar: Gemini yoki bepul Groq (console.groq.com/keys).",
+        });
+        return;
+      }
+
+      const gemini = new GeminiClient({
+        apiKey: geminiKey,
+        model: process.env.MODEL || "gemini-2.5-flash",
+      });
+
+      let text = data.text ?? "";
+      let durationSec = data.durationSec ?? 0;
+      let title = data.title ?? "";
+
+      if (!text) {
+        const transcript = await insightsService.withUser(uid).transcript(data.videoId, data.lang);
+        if (!transcript.available) {
+          res.status(400).json({ success: false, message: "Bu videoda subtitr yo'q — transkriptni qo'lda yuboring" });
+          return;
+        }
+        text = transcript.text;
+      }
+
+      if (durationSec <= 0) {
+        // oxirgi satr vaqtidan taxmin
+        durationSec = Math.max(60, Math.round(text.length / 14));
+      }
+
+      const analysis = await analyzeTranscript(gemini, { title, text, durationSec, language: data.lang });
+      res.status(200).json({ success: true, data: analysis });
+    } catch (error) {
+      if (error instanceof ZodError) {
+        res.status(400).json({ success: false, message: "Noto'g'ri so'rov" });
+        return;
+      }
+      logAnalysisFailure("unknown", error);
+      const message = error instanceof Error ? error.message : "Tahlil amalga oshmadi";
+      res.status(500).json({ success: false, message });
+    }
+  };
 }

@@ -1,74 +1,185 @@
 /**
- * flow.google.com ichida ishlaydigan agent.
+ * flow.google.com ichida ishlaydigan content script (v1.3.0).
  *
- * Background'dan bitta prompt oladi → promptni yozadi → Generate bosadi →
- * natija paydo bo'lishini kutadi → media'ni base64 ga o'girib qaytaradi.
+ * Bosh sahifadagi "+ Новый проект" ("+ New project") tugmasini avtomatik
+ * bosadi, barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
+ * yuboradi, limitdan so'ng "Next (8 tadan davom et)" yuboradi va rasmlarni qaytaradi.
  */
 
 (() => {
   'use strict';
 
-  const SEL = self.FLOW_SELECTORS;
-  const RATE_PHRASES = self.RATE_LIMIT_PHRASES;
-  const FAIL_PHRASES = self.FAILURE_PHRASES;
-
-  let overrides = {};
-  chrome.storage.local.get('selectorOverrides').then((r) => {
-    overrides = r.selectorOverrides || {};
-  }).catch(() => {});
+  const {
+    FLOW_SELECTORS,
+    NEW_PROJECT_PHRASES,
+    SUBMIT_BUTTON_PHRASES,
+  } = window.__nurautoFlow;
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  /** Selektor ro'yxatidan birinchi topilgan ko'rinadigan elementni qaytaradi */
-  function findOne(key) {
-    const list = [].concat(overrides[key] || [], SEL[key] || []);
-    for (const sel of list) {
-      let nodes;
+  function isVisible(el) {
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0';
+  }
+
+  function findOne(group) {
+    for (const sel of FLOW_SELECTORS[group] || []) {
       try {
-        nodes = document.querySelectorAll(sel);
-      } catch {
-        continue;
-      }
-      for (const node of nodes) {
-        if (isVisible(node)) return node;
+        const list = document.querySelectorAll(sel);
+        for (const el of list) {
+          if (isVisible(el)) return el;
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  function simulateClick(el) {
+    if (!el) return false;
+    try {
+      el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    } catch {}
+    const rect = el.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const eventInit = {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      clientX: x,
+      clientY: y,
+    };
+    el.dispatchEvent(new PointerEvent('pointerdown', eventInit));
+    el.dispatchEvent(new MouseEvent('mousedown', eventInit));
+    el.dispatchEvent(new PointerEvent('pointerup', eventInit));
+    el.dispatchEvent(new MouseEvent('mouseup', eventInit));
+    el.click();
+    return true;
+  }
+
+  function findNewProjectButton() {
+    const bySelector = findOne('newProjectButton');
+    if (bySelector) return bySelector;
+
+    const candidates = document.querySelectorAll('button, a, [role="button"]');
+    for (const el of candidates) {
+      if (!isVisible(el)) continue;
+      const text = (el.innerText || el.textContent || '').trim().toLowerCase();
+      const aria = (el.getAttribute('aria-label') || '').trim().toLowerCase();
+      const combined = `${text} ${aria}`.trim();
+      if (!combined || combined.length > 80) continue;
+
+      if (NEW_PROJECT_PHRASES.some((p) => combined.includes(p.toLowerCase()))) {
+        return el;
       }
     }
     return null;
   }
 
-  function findAll(key) {
-    const list = [].concat(overrides[key] || [], SEL[key] || []);
-    const out = [];
-    for (const sel of list) {
-      try {
-        out.push(...document.querySelectorAll(sel));
-      } catch { /* noop */ }
+  async function ensureProjectWorkspace(timeoutMs = 20000) {
+    const existingInput = findOne('promptInput');
+    if (existingInput) {
+      return { ok: true, input: existingInput, clickedNewProject: false };
     }
-    return out;
+
+    const deadline = Date.now() + timeoutMs;
+    let clicked = false;
+
+    while (Date.now() < deadline) {
+      const input = findOne('promptInput');
+      if (input) {
+        return { ok: true, input, clickedNewProject: clicked };
+      }
+
+      if (!clicked) {
+        const newProjBtn = findNewProjectButton();
+        if (newProjBtn) {
+          simulateClick(newProjBtn);
+          clicked = true;
+          await sleep(1800);
+          continue;
+        }
+      } else {
+        const retryBtn = findNewProjectButton();
+        if (retryBtn && !findOne('promptInput')) {
+          simulateClick(retryBtn);
+          await sleep(1800);
+          continue;
+        }
+      }
+
+      await sleep(500);
+    }
+
+    const finalInput = findOne('promptInput');
+    return {
+      ok: Boolean(finalInput),
+      input: finalInput,
+      clickedNewProject: clicked,
+    };
   }
 
-  function isVisible(el) {
-    if (!el || !el.isConnected) return false;
-    const style = getComputedStyle(el);
-    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
-    const rect = el.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
+  function isFlowGenerating() {
+    const buttons = document.querySelectorAll('button, [role="button"]');
+    for (const btn of buttons) {
+      if (!isVisible(btn)) continue;
+      const txt = (
+        (btn.innerText || btn.textContent || '') +
+        ' ' +
+        (btn.getAttribute('aria-label') || '') +
+        ' ' +
+        (btn.getAttribute('title') || '')
+      )
+        .trim()
+        .toLowerCase();
+      if (
+        txt === 'остановить' ||
+        txt.includes('остановить') ||
+        txt === 'stop' ||
+        txt.includes('stop generating')
+      ) {
+        return true;
+      }
+    }
+
+    const allSpans = document.querySelectorAll('span, div');
+    for (const el of allSpans) {
+      if (el.children.length > 0) continue;
+      const t = (el.textContent || '').trim();
+      if (/^\d{1,2}\s*%$/.test(t) && isVisible(el)) {
+        return true;
+      }
+    }
+    return false;
   }
 
-  /**
-   * React boshqaradigan input'ga qiymat yozish.
-   * Oddiy `el.value = x` ishlamaydi — React o'z state'ini bilmaydi.
-   */
-  function setInputValue(el, value) {
-    if (el.isContentEditable) {
-      el.focus();
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      sel.addRange(range);
-      document.execCommand('insertText', false, value);
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: value }));
+  function setInputValue(el, text) {
+    el.focus();
+
+    if (el.isContentEditable || el.getAttribute('contenteditable') === 'true') {
+      el.textContent = '';
+      el.dispatchEvent(new InputEvent('input', { bubbles: true }));
+
+      try {
+        const sel = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        sel.removeAllRanges();
+        sel.addRange(range);
+        document.execCommand('insertText', false, text);
+      } catch {
+        el.textContent = text;
+      }
+
+      if ((el.textContent || '').trim() !== text.trim()) {
+        el.textContent = text;
+      }
+
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
       return;
     }
 
@@ -76,65 +187,95 @@
       ? HTMLTextAreaElement.prototype
       : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (setter) setter.call(el, text);
+    else el.value = text;
 
-    el.focus();
-    if (setter) setter.call(el, value);
-    else el.value = value;
-
-    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  /** Sahifada limit/xato matnini qidirish */
-  function scanPageText(phrases) {
-    const text = (document.body?.innerText || '').toLowerCase();
-    return phrases.find((p) => text.includes(p)) || null;
-  }
+  function findSubmitButton(inputEl) {
+    if (isFlowGenerating()) return null;
 
-  /** Hozirgi media elementlarining src to'plami — yangisini farqlash uchun */
-  function mediaFingerprint() {
-    const set = new Set();
-    for (const el of findAll('resultMedia')) {
-      const src = el.currentSrc || el.src || el.getAttribute('src');
-      if (src) set.add(src);
+    const forbidden = [
+      'остановить',
+      'stop',
+      'cancel',
+      'отмена',
+      'новый проект',
+      'new project',
+      'корзина',
+      'свернуть',
+      'add',
+      'добавить',
+      'прикрепить',
+    ];
+
+    if (inputEl) {
+      const inputRect = inputEl.getBoundingClientRect();
+      let parent = inputEl.parentElement;
+      for (let depth = 0; depth < 5 && parent; depth++) {
+        const localButtons = Array.from(
+          parent.querySelectorAll('button:not([disabled]), [role="button"]:not([aria-disabled="true"])')
+        ).filter((btn) => {
+          if (!isVisible(btn)) return false;
+          const label = (
+            (btn.innerText || btn.textContent || '') +
+            ' ' +
+            (btn.getAttribute('aria-label') || '') +
+            ' ' +
+            (btn.getAttribute('title') || '')
+          )
+            .trim()
+            .toLowerCase();
+          if (label === '+') return false;
+          if (forbidden.some((f) => label.includes(f))) return false;
+          const r = btn.getBoundingClientRect();
+          if (r.left < inputRect.left + 48 && label.length <= 2) return false;
+          return true;
+        });
+
+        if (localButtons.length > 0) {
+          localButtons.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+          return localButtons[localButtons.length - 1];
+        }
+        parent = parent.parentElement;
+      }
     }
-    return set;
-  }
 
-  /** Generatsiya tugashini kutish: yangi media src paydo bo'lsa qaytaradi */
-  async function waitForNewMedia(before, timeoutMs) {
-    const deadline = Date.now() + timeoutMs;
+    const buttons = document.querySelectorAll('button:not([disabled]), [role="button"]:not([aria-disabled="true"])');
+    for (const btn of buttons) {
+      if (!isVisible(btn)) continue;
+      const text = (btn.innerText || btn.textContent || '').trim().toLowerCase();
+      const aria = (btn.getAttribute('aria-label') || '').trim().toLowerCase();
+      const title = (btn.getAttribute('title') || '').trim().toLowerCase();
+      const combined = `${text} ${aria} ${title}`.trim();
+      if (forbidden.some((f) => combined.includes(f))) continue;
 
-    while (Date.now() < deadline) {
-      const limitHit = scanPageText(RATE_PHRASES);
-      if (limitHit) {
-        return { rateLimited: true, phrase: limitHit };
+      if (SUBMIT_BUTTON_PHRASES.some((p) => combined.includes(p.toLowerCase()))) {
+        return btn;
       }
-
-      const failed = scanPageText(FAIL_PHRASES);
-
-      for (const el of findAll('resultMedia')) {
-        const src = el.currentSrc || el.src || el.getAttribute('src');
-        if (!src || before.has(src)) continue;
-        if (src.startsWith('data:image/svg')) continue;
-
-        // Video bo'lsa metadata yuklanishini kutamiz
-        if (el.tagName === 'VIDEO' && el.readyState < 1) continue;
-
-        return { src, isVideo: el.tagName === 'VIDEO' || el.tagName === 'SOURCE' };
-      }
-
-      if (failed && !findOne('loadingIndicator')) {
-        return { failed: true, phrase: failed };
-      }
-
-      await sleep(700);
     }
 
-    return { timeout: true };
+    return null;
   }
 
-  /** Media URL'ni base64 ga o'girish */
+  function getGeneratedImageUrls() {
+    const urls = [];
+    const imgs = document.querySelectorAll('img[src]');
+    for (const img of imgs) {
+      const src = img.currentSrc || img.src || img.getAttribute('src');
+      if (!src || src.startsWith('data:image/svg')) continue;
+      const rect = img.getBoundingClientRect();
+      const w = img.naturalWidth || rect.width;
+      const h = img.naturalHeight || rect.height;
+      if (w >= 180 && h >= 100 && !urls.includes(src)) {
+        urls.push(src);
+      }
+    }
+    return urls;
+  }
+
   async function fetchAsBase64(src) {
     const res = await fetch(src, { credentials: 'include' });
     if (!res.ok) throw new Error(`Media yuklanmadi: HTTP ${res.status}`);
@@ -143,7 +284,6 @@
     const buf = await blob.arrayBuffer();
     const bytes = new Uint8Array(buf);
 
-    // Katta fayllar uchun bo'lak-bo'lak — stack overflow bo'lmasin
     let binary = '';
     const CHUNK = 0x8000;
     for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -152,79 +292,81 @@
 
     return {
       base64: btoa(binary),
-      mimeType: blob.type || 'application/octet-stream',
+      mimeType: blob.type || 'image/png',
       size: blob.size,
     };
   }
 
-  /** Bitta promptni Flow'da generatsiya qilish */
-  async function generate(item, timeoutMs) {
-    const input = findOne('promptInput');
+  async function sendChatPrompt(text) {
+    const ensured = await ensureProjectWorkspace(20000);
+    const input = ensured.input;
     if (!input) {
-      return { ok: false, error: 'Prompt maydoni topilmadi — Flow sahifasi ochiqligini tekshiring', fatal: true };
+      return { ok: false, error: 'Prompt maydoni topilmadi' };
+    }
+    if (isFlowGenerating()) {
+      return { ok: false, busy: true, error: 'Flow band' };
     }
 
-    const before = mediaFingerprint();
+    setInputValue(input, text);
+    await sleep(600);
 
-    setInputValue(input, item.prompt);
-    await sleep(350);
+    if (isFlowGenerating()) {
+      return { ok: false, busy: true, error: 'Flow band' };
+    }
 
-    // Submit: avval tugma, bo'lmasa Enter
-    const btn = findOne('submitButton');
+    const btn = findSubmitButton(input);
     if (btn) {
-      btn.click();
+      simulateClick(btn);
     } else {
       input.dispatchEvent(new KeyboardEvent('keydown', {
         key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true,
       }));
     }
 
-    const result = await waitForNewMedia(before, timeoutMs);
-
-    if (result.rateLimited) {
-      return { ok: false, rateLimited: true, error: `Limit: ${result.phrase}` };
-    }
-    if (result.failed) {
-      return { ok: false, error: `Flow xatosi: ${result.phrase}` };
-    }
-    if (result.timeout) {
-      return { ok: false, error: `Vaqt tugadi (${Math.round(timeoutMs / 1000)}s)` };
-    }
-
-    try {
-      const media = await fetchAsBase64(result.src);
-      return {
-        ok: true,
-        mimeType: media.mimeType,
-        base64: media.base64,
-        size: media.size,
-        isVideo: result.isVideo || media.mimeType.startsWith('video/'),
-      };
-    } catch (err) {
-      return { ok: false, error: err.message || 'Media o\'qilmadi' };
-    }
+    return { ok: true, urls: getGeneratedImageUrls() };
   }
 
-  // ── Background bilan aloqa ──
   chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
     if (msg?.type === 'FLOW_PING') {
       respond({
         ok: true,
-        ready: Boolean(findOne('promptInput')),
+        ready: Boolean(findOne('promptInput') || findNewProjectButton()),
+        hasInput: Boolean(findOne('promptInput')),
+        hasNewProjectBtn: Boolean(findNewProjectButton()),
+        generating: isFlowGenerating(),
         url: location.href,
       });
       return false;
     }
 
-    if (msg?.type === 'FLOW_GENERATE') {
-      generate(msg.item, msg.timeoutMs || 180000)
+    if (msg?.type === 'FLOW_ENSURE_PROJECT') {
+      ensureProjectWorkspace(msg.timeoutMs || 20000)
+        .then((res) => respond({ ok: res.ok, clickedNewProject: res.clickedNewProject, url: location.href }))
+        .catch((err) => respond({ ok: false, error: err?.message || String(err) }));
+      return true;
+    }
+
+    if (msg?.type === 'FLOW_SNAPSHOT_URLS') {
+      respond({ ok: true, urls: getGeneratedImageUrls(), generating: isFlowGenerating() });
+      return false;
+    }
+
+    if (msg?.type === 'FLOW_SEND_TEXT') {
+      sendChatPrompt(msg.text)
         .then(respond)
         .catch((err) => respond({ ok: false, error: err?.message || String(err) }));
-      return true; // async
+      return true;
+    }
+
+    if (msg?.type === 'FLOW_FETCH_IMAGE') {
+      fetchAsBase64(msg.src)
+        .then((data) => respond({ ok: true, ...data }))
+        .catch((err) => respond({ ok: false, error: err?.message || String(err) }));
+      return true;
     }
 
     return false;
   });
 
-  console.log('[NurAuto] Flow agent yuklandi:', location.href);
+  console.log('[NurAuto] Flow agent v1.3.0 yuklandi:', location.href);
 })();

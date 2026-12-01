@@ -12,8 +12,9 @@ import {
   checkRateLimit,
   sanitizeInput,
 } from './security';
-import { DEMO, demoRespond } from './demo';
+import { DEMO, demoRespond, demoAudioLanguages } from './demo';
 import { uz } from './translations';
+import { fetchChannelInsight, fetchTranscript, testYouTubeKey } from '@/lib/youtube/client';
 import type {
   APIResponse,
   User,
@@ -21,6 +22,11 @@ import type {
   YouTubeStats,
   YouTubeVideo,
   Niche,
+  ChannelAnalysisResponse,
+  ChannelInsight,
+  TranscriptResult,
+  TranscriptAnalysis,
+  WizardScript,
   ResearchResult,
   AIAnalysisResponse,
   VideoIdeasResponse,
@@ -41,7 +47,47 @@ import type {
   VideoUploadResponse,
 } from '@/types';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4502';
+/**
+ * YouTube kaliti: Sozlamalar (`nurauto_settings_v1`) → apiKeys.youtubeApiKey.
+ * Kalit faqat brauzerda qoladi; YouTube'ga to'g'ridan-to'g'ri yuboriladi.
+ */
+/** YouTube "ulangan" holati (backend bo'lmasa ham saqlanadi) */
+const YT_CONNECTED_KEY = 'nurauto_youtube_connected';
+
+export function isYouTubeConnected(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(YT_CONNECTED_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function setYouTubeConnected(connected: boolean) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(YT_CONNECTED_KEY, connected ? '1' : '0');
+  } catch {}
+}
+
+export function getStoredYouTubeKey(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const raw = window.localStorage.getItem('nurauto_settings_v1');
+    if (!raw) return '';
+    const parsed = JSON.parse(raw) as { apiKeys?: { youtubeApiKey?: string } };
+    return (parsed.apiKeys?.youtubeApiKey ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+const RAW_API_URL = process.env.NEXT_PUBLIC_API_URL;
+/**
+ * Production (Vercel): backend shu Next ilovaning ichida (`api/[...path].ts`) ishlaydi,
+ * shuning uchun manzil nisbiy — `/backend`. Bu CORS va domen muammosini yo'q qiladi.
+ */
+const API_BASE = RAW_API_URL && RAW_API_URL.trim() ? RAW_API_URL.trim().replace(/\/$/, '') : '/backend';
 
 /**
  * Base URL for the newer modules (audio, image).
@@ -55,9 +101,26 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4502';
  * When NEXT_PUBLIC_API_URL already points straight at the backend (local dev on
  * :4502) the prefix is unnecessary and would 404.
  */
-const PROXY_BASE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(API_BASE)
-  ? API_BASE
-  : `${API_BASE.replace(/\/$/, '')}/api`;
+const IS_LOCAL_API = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(API_BASE);
+
+/**
+ * Bir domenda ishlash (Vercel): frontend va backend bitta manzilda.
+ * `NEXT_PUBLIC_API_URL` bo'sh bo'lsa proksi yo'llari ishlatiladi:
+ *   /backend/*      → Next rewrite → /api/* (Express funksiyasi, prefikssiz)
+ *   /backend/api/*  → Express ildizi (eski `/api/` proksi yo'llari uchun)
+ * Shu tufayli CORS ham, domen sozlash ham kerak emas.
+ */
+const SAME_ORIGIN = IS_LOCAL_API === false && /^\/(?!\/)/.test(API_BASE);
+
+/** Backend ildizi (Express: /auth, /youtube, /settings … — prefikssiz) */
+export const BACKEND_BASE = SAME_ORIGIN ? '' : API_BASE.replace(/\/$/, '');
+
+/** Express yo'llari: bir domenda `/backend`, aks holda backend ildizi */
+export const EXPRESS_BASE = SAME_ORIGIN ? '/backend' : BACKEND_BASE;
+
+/** `/api` proksisi faqat eski nginx domenida kerak (domen + oddiy nginx).
+ *  Bir domenda (Vercel) `PROXY_BASE` = `/backend` — u to'g'ridan-to'g'ri Express ildiziga boradi. */
+const PROXY_BASE = SAME_ORIGIN ? '/backend' : `${BACKEND_BASE}/api`;
 
 /** Absolute URLs and data/blob URIs pass through, backend paths get the proxy base */
 function toMediaUrl(value?: string): string {
@@ -309,8 +372,86 @@ export const youtubeApi = {
     return data.data;
   },
 
+  /**
+   * YouTube uzish. Backend bo'lmasa ham ishlaydi: serverga urinib ko'ramiz (best-effort),
+   * so'ng mahalliy holat tozalanadi — sahifa "ulanmagan" rejimga qaytadi.
+   */
   async disconnect(): Promise<void> {
-    return apiFetch('/youtube/disconnect');
+    try {
+      await apiFetch('/youtube/disconnect');
+    } catch {
+      /* backend yo'q — lokal uzish yetarli */
+    } finally {
+      setYouTubeConnected(false);
+    }
+  },
+
+  /** POST /youtube/analyze-channel — kanal statistikasi asosida AI yo'nalish tavsiyasi */
+  async analyzeChannel(): Promise<ChannelAnalysisResponse> {
+    return apiFetch<ChannelAnalysisResponse>('/youtube/analyze-channel', { method: 'POST' }, API_BASE, 180_000);
+  },
+
+  /**
+   * Kanal tahlili (ID / @handle / havola).
+   * Kalit bo'lsa — brauzerdan to'g'ridan-to'g'ri YouTube Data API v3 (backend shart emas),
+   * aks holda backend `/youtube/insights` (server kaliti bilan).
+   */
+  async insights(channel: string, limit = 20): Promise<ChannelInsight> {
+    const localKey = getStoredYouTubeKey();
+    if (localKey) return fetchChannelInsight(channel, limit, localKey);
+    try {
+      return await apiFetch<ChannelInsight>(
+        '/youtube/insights',
+        { method: 'POST', body: JSON.stringify({ channel, limit }) },
+        API_BASE,
+        120_000,
+      );
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 0 || err.status === 404 || err.status === 405)) {
+        throw new ApiError(
+          400,
+          "YouTube API kaliti kiritilmagan. Sozlamalar → Ulanishlar → YouTube Data API v3 ga kalitni qo'ying.",
+        );
+      }
+      throw err;
+    }
+  },
+
+  /** Transkript: kalit/backend bo'lishidan qat'i nazar brauzerda olinadi */
+  async transcript(videoId: string, lang?: string): Promise<TranscriptResult> {
+    try {
+      const result = await fetchTranscript(videoId, lang);
+      if (result.available) return result;
+    } catch {
+      /* backendga urinib ko'ramiz */
+    }
+    try {
+      const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
+      return await apiFetch<TranscriptResult>(`/youtube/transcript/${videoId}${qs}`, {}, API_BASE, 90_000);
+    } catch {
+      return { videoId, language: null, available: false, lines: [], text: '', srt: '', source: 'unavailable' };
+    }
+  },
+
+  /** Kalitni joyida tekshirish (Google'ga to'g'ridan-to'g'ri so'rov) */
+  async testKey(key: string): Promise<{ ok: boolean; message: string }> {
+    return testYouTubeKey(key);
+  },
+
+  /** POST /youtube/analyze-transcript — transkriptni AI bilan tahlil qilish */
+  async analyzeTranscript(params: {
+    videoId: string;
+    title?: string;
+    text?: string;
+    durationSec?: number;
+    lang?: string;
+  }): Promise<TranscriptAnalysis> {
+    return apiFetch<TranscriptAnalysis>(
+      '/youtube/analyze-transcript',
+      { method: 'POST', body: JSON.stringify(params) },
+      API_BASE,
+      180_000,
+    );
   },
 };
 
@@ -358,6 +499,70 @@ export const modelSettingsApi = {
       PROXY_BASE,
       90_000,
     );
+  },
+};
+
+// ===== Settings API (kalitlarni serverda shifrlab saqlash) =====
+export interface ServerSecretState {
+  set: boolean;
+  masked: string;
+}
+
+export interface ServerSettings {
+  language: 'uz' | 'ru' | 'en';
+  theme: 'dark' | 'light' | 'system';
+  workingFolder: string;
+  licenseKey: string;
+  secrets: Record<string, ServerSecretState>;
+  updatedAt: string | null;
+}
+
+export const settingsApi = {
+  /** GET /settings — maskalangan kalitlar */
+  async get(): Promise<ServerSettings> {
+    return apiFetch<ServerSettings>('/settings');
+  },
+
+  /** PUT /settings — avto-saqlash; kalitlar shifrlanadi */
+  async update(patch: {
+    language?: 'uz' | 'ru' | 'en';
+    theme?: 'dark' | 'light' | 'system';
+    workingFolder?: string;
+    licenseKey?: string;
+    secrets?: Partial<
+      Record<'youtubeApiKey' | 'openrouterKey' | 'geminiKey' | 'groqKey' | 'flowKey' | 'veoKey' | 'voiceKey', string>
+    >;
+  }): Promise<ServerSettings> {
+    return apiFetch<ServerSettings>('/settings', { method: 'PUT', body: JSON.stringify(patch) });
+  },
+
+  /**
+   * Kalitni saqlash (Sozlamalardan). `geminiKey` — serverdagi umumiy matn kaliti:
+   * Gemini bo'lsa Gemini, bo'lmasa bepul Groq ishlatiladi.
+   */
+  async saveAiKeys(keys: {
+    geminiKey?: string;
+    groqKey?: string;
+    youtubeApiKey?: string;
+  }): Promise<ServerSettings> {
+    const secrets: Record<string, string> = {};
+    for (const [k, v] of Object.entries(keys)) {
+      if (typeof v === 'string') secrets[k] = v;
+    }
+    return apiFetch<ServerSettings>('/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ secrets }),
+    });
+  },
+
+  /** POST /settings/test/youtube — kalitni jonli tekshirish */
+  async testYoutube(key: string): Promise<{ ok: boolean; message: string }> {
+    // Avval kalitni saqlaymiz (test serverdagi kalitdan foydalanadi)
+    await apiFetch<ServerSettings>('/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ secrets: { youtubeApiKey: key } }),
+    });
+    return apiFetch<{ ok: boolean; message: string }>('/settings/test/youtube', { method: 'POST' }, API_BASE, 30_000);
   },
 };
 
@@ -410,6 +615,27 @@ export const scriptApi = {
       body: JSON.stringify({ idea, research, analysis }),
     });
   },
+
+  /**
+   * POST /script/wizard — loyiha ustasi uchun to'liq ovoz matni.
+   * Matnni AI yozadi (browserda qolip yig'ilmaydi).
+   */
+  async wizard(params: {
+    topic: string;
+    genre?: string;
+    durationMinutes?: number;
+    language?: string;
+    styles?: string[];
+    format?: string;
+    channelSummary?: string | null;
+    bestTopics?: string[];
+    mode?: 'analyze' | 'auto';
+  }): Promise<WizardScript> {
+    return apiFetch<WizardScript>('/script/wizard', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }, API_BASE, 180_000);
+  },
 };
 
 // ===== Thumbnail API =====
@@ -435,9 +661,20 @@ function prosody(value: number, unit: '%' | 'Hz'): string {
 }
 
 export const audioApi = {
-  /** GET /audio/languages — curated voices grouped by language */
+  /** GET /api/tts — curated voices grouped by language (uz, en, ru, es) */
   async getLanguages(): Promise<AudioLanguages> {
-    return apiFetch('/audio/languages', {}, PROXY_BASE);
+    try {
+      const res = await fetch('/api/tts', { method: 'GET' });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.success && json?.data) {
+          return json.data as AudioLanguages;
+        }
+      }
+    } catch {
+      // fallback below
+    }
+    return demoAudioLanguages;
   },
 
   /** GET /audio/voices — full Edge TTS voice catalogue */
@@ -454,44 +691,91 @@ export const audioApi = {
     return apiFetch(`/audio/voices${query ? `?${query}` : ''}`, {}, PROXY_BASE);
   },
 
-  /** POST /audio/demo — short sample of a single voice */
+  /** POST /api/tts (action='demo') — short sample of a single voice */
   async generateDemo(
     voice: string,
-    language: AudioLanguageCode = 'en',
-    text?: string
+    language: AudioLanguageCode = 'uz',
+    text?: string,
+    settings?: Partial<VoiceSettings>
   ): Promise<DemoAudio> {
-    return apiFetch(
-      '/audio/demo',
-      {
-        method: 'POST',
-        body: JSON.stringify({ voice, language, ...(text?.trim() ? { text: sanitizeInput(text) } : {}) }),
-      },
-      PROXY_BASE
-    );
+    const res = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'demo',
+        voice,
+        language,
+        ...(text?.trim() ? { text: sanitizeInput(text) } : {}),
+        ...(settings?.rate !== undefined ? { rate: prosody(settings.rate, '%') } : {}),
+        ...(settings?.volume !== undefined ? { volume: prosody(settings.volume, '%') } : {}),
+        ...(settings?.pitch !== undefined ? { pitch: prosody(settings.pitch, 'Hz') } : {}),
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      throw new ApiError(res.status, json?.message ?? uz.errors.demoFailed);
+    }
+    return json.data as DemoAudio;
   },
 
-  /** POST /audio/generate — voiceover for every part of a script (auth required) */
+  /** POST /api/tts (action='part') — synthesize one script part with multi-engine Free TTS */
   async generateVoiceover(
     script: Script,
-    settings: VoiceSettings
+    settings: VoiceSettings,
+    onProgress?: (done: number, total: number) => void
   ): Promise<VoiceoverResponse> {
-    return apiFetch(
-      '/audio/generate',
-      {
+    const structure = script.structure ?? [];
+    const eligible = structure.filter((p) => {
+      const contentText = (p.content || '').trim();
+      const audioText = (p.audio || '').trim();
+      return (contentText.length >= audioText.length ? contentText : audioText).length > 0;
+    });
+
+    const parts: VoiceoverResponse['parts'] = [];
+    let totalSize = 0;
+    let done = 0;
+
+    onProgress?.(0, eligible.length);
+
+    for (const item of eligible) {
+      const contentText = (item.content || '').trim();
+      const audioText = (item.audio || '').trim();
+      const narration = contentText.length >= audioText.length ? contentText : audioText;
+
+      const res = await fetch('/api/tts', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          script,
+          action: 'part',
+          part: item.part,
+          text: narration,
           voice: settings.voice,
           language: settings.language,
           rate: prosody(settings.rate, '%'),
           volume: prosody(settings.volume, '%'),
           pitch: prosody(settings.pitch, 'Hz'),
         }),
-      },
-      PROXY_BASE,
-      // Scripts with several parts are synthesised sequentially on the backend
-      180_000
-    );
+      });
+
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success || !json?.data) {
+        throw new ApiError(res.status, json?.message ?? uz.errors.audioFailed);
+      }
+
+      const partData = json.data as VoiceoverResponse['parts'][number];
+      parts.push(partData);
+      totalSize += partData.size ?? 0;
+      done += 1;
+      onProgress?.(done, eligible.length);
+    }
+
+    return {
+      parts,
+      totalParts: parts.length,
+      totalSize,
+      language: settings.language,
+      generatedAt: new Date().toISOString(),
+    };
   },
 };
 

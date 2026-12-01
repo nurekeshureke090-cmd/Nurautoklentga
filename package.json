@@ -1,0 +1,13 @@
+{
+  "name": "nurauto",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix backend install --omit=dev --omit=optional --no-audit --no-fund && npm --prefix frontend install --no-audit --no-fund && npm --prefix frontend run build",
+    "start": "npm --prefix frontend start",
+    "type-check": "npm --prefix backend run type-check && npm --prefix frontend run type-check"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

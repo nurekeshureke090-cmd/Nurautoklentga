@@ -33,10 +33,20 @@ import {
   runFlow,
   pingExtension,
   extensionVersion,
+  cleanSceneDescription,
+  DEFAULT_FLOW_HEADER,
+  DEFAULT_FLOW_STYLE,
+  DEFAULT_FLOW_BATCH_RULE,
   type FlowItem,
   type FlowProgress,
   type FlowMedia,
 } from '@/lib/flow-extension';
+import {
+  HISTORY_EXPLAINER_SCENES_TEXT,
+  buildScenesTextFromScript,
+  parseScenesFromTemplateText,
+  assembleFlowMasterPrompt,
+} from '@/lib/flow-template-preset';
 import { uz } from '@/lib/translations';
 
 const t = uz.image;
@@ -57,8 +67,9 @@ const partLabels: Record<string, string> = {
   outro: uz.script.parts.outro,
 };
 
-function buildPrompt(visual: string): string {
-  return `Cinematic 4K, YouTube thumbnail quality, ${visual}, horror atmosphere, dramatic lighting, high contrast, photorealistic, movie poster style, 16:9 aspect ratio`;
+function buildPrompt(visual: string, num = 1): string {
+  const clean = cleanSceneDescription(visual) || visual;
+  return `#${String(num).padStart(2, '0')} ${clean}`;
 }
 
 function extensionFor(src: string): string {
@@ -107,7 +118,57 @@ export default function ImageStudioPage() {
   const [extStatus, setExtStatus] = useState<ExtStatus>('checking');
   const [extVersion, setExtVersion] = useState<string | null>(null);
   const [flowProgress, setFlowProgress] = useState<FlowProgress | null>(null);
-  const [enableVeo, setEnableVeo] = useState(true);
+  const [enableVeo, setEnableVeo] = useState(false);
+
+  // ── Flow Master Shablon (#01..#NN + Har 6 ta rasmda "continue") ──
+  const [templateHeader, setTemplateHeader] = useState(DEFAULT_FLOW_HEADER);
+  const [templateStyle, setTemplateStyle] = useState(DEFAULT_FLOW_STYLE);
+  const [templateBatchRule, setTemplateBatchRule] = useState(DEFAULT_FLOW_BATCH_RULE);
+  const [scenesText, setScenesText] = useState(() => buildScenesTextFromScript(script, 0));
+  const [useCustomScenes, setUseCustomScenes] = useState(!script);
+  const [showFullPreview, setShowFullPreview] = useState(false);
+
+  useEffect(() => {
+    if (script && !useCustomScenes) {
+      setScenesText(buildScenesTextFromScript(script, shotsPerPart));
+    }
+  }, [script, shotsPerPart, useCustomScenes]);
+
+  // Sahna rejasidan "Flow'ga o'tish" bosilganda kadrlarni avtomatik yuklash
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('flow') !== '1') return;
+    let frames = '';
+    let count = '';
+    let style = '';
+    try {
+      frames = sessionStorage.getItem('nurauto_flow_frames') ?? '';
+      count = sessionStorage.getItem('nurauto_flow_frame_count') ?? '';
+      style = sessionStorage.getItem('nurauto_flow_style') ?? '';
+    } catch {}
+    if (!frames) return;
+    setScenesText(frames);
+    setUseCustomScenes(true);
+    if (style) setTemplateStyle(style);
+    setShowFullPreview(true);
+    window.history.replaceState({}, '', '/dashboard/image');
+    toast.success(`Sahna rejasidan ${count || 'kadrlar'} rasm yuklandi — "Barchasini yaratish" bosing`, { duration: 6000 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const parsedScenes = useMemo(() => parseScenesFromTemplateText(scenesText), [scenesText]);
+
+  const assembledMasterPrompt = useMemo(
+    () =>
+      assembleFlowMasterPrompt({
+        header: templateHeader,
+        style: templateStyle,
+        batchRule: templateBatchRule,
+        scenesText,
+      }),
+    [templateHeader, templateStyle, templateBatchRule, scenesText]
+  );
 
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cancelRef = useRef<(() => void) | null>(null);
@@ -164,45 +225,163 @@ export default function ImageStudioPage() {
     return { research, analysis };
   }, [pipelineResearch, pipelineAnalysis, selectedIdea]);
 
-  // ── Flow (kengaytma) orqali generatsiya ──
-  const handleFlowGenerate = useCallback(async () => {
+  // ── Kengaytmasiz to'g'ridan-to'g'ri 16:9 AI kadrlar yaratish (/api/image-gen) ──
+  const handleDirectAiGenerate = useCallback(async () => {
     if (!script) { setError(t.noScript); return; }
 
-    if (extStatus !== 'ready') {
-      const alive = await pingExtension();
-      if (!alive) {
-        setExtStatus('missing');
-        setError('Flow Bridge kengaytmasi topilmadi — avval uni o\'rnating.');
-        return;
+    setGenerating(true);
+    setError('');
+    const totalParts = script.structure.length;
+    const shotsCount = shotsPerPart > 0 ? Math.min(shotsPerPart, 3) : 2;
+    const totalShots = totalParts * shotsCount;
+
+    setFlowProgress({
+      phase: 'generating',
+      current: 0,
+      total: totalShots,
+      batchSize: shotsCount,
+      message: `16:9 kadrlar yaratilmoqda (0/${totalShots})...`,
+    });
+    toast.loading(`16:9 kadrlar yaratilmoqda (0/${totalShots})...`, { id: 'image-gen' });
+
+    try {
+      const imageParts: ImagePart[] = [];
+      let doneShots = 0;
+
+      for (const part of script.structure) {
+        const basePrompt = buildPrompt(part.visual || part.content.slice(0, 120));
+        const partShots: string[] = [];
+        const partPrompts: string[] = [];
+
+        for (let s = 0; s < shotsCount; s++) {
+          const angleHint =
+            s === 0
+              ? 'wide establishing cinematic shot'
+              : s === 1
+                ? 'dramatic close-up detail shot, shallow depth of field'
+                : 'low angle suspenseful perspective';
+          const shotPrompt = `${basePrompt}, ${angleHint}`;
+          partPrompts.push(shotPrompt);
+
+          const res = await fetch('/api/image-gen', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt: shotPrompt,
+              seed: part.part * 1000 + s * 137 + Date.now() % 1000,
+            }),
+          });
+          const json = await res.json().catch(() => null);
+          if (res.ok && json?.success && json?.data?.imageUrl) {
+            partShots.push(json.data.imageUrl);
+          }
+
+          doneShots += 1;
+          setFlowProgress({
+            phase: 'generating',
+            current: doneShots,
+            total: totalShots,
+            batchSize: shotsCount,
+            message: `Kadr yaratildi (${doneShots}/${totalShots})`,
+          });
+          toast.loading(`Kadr yaratilmoqda (${doneShots}/${totalShots})...`, { id: 'image-gen' });
+        }
+
+        if (partShots.length > 0) {
+          imageParts.push({
+            ...part,
+            imagePrompt: partPrompts[0] ?? basePrompt,
+            imageUrl: partShots[0],
+            shots: partShots,
+            shotPrompts: partPrompts,
+          });
+        }
       }
-      setExtStatus('ready');
+
+      if (imageParts.length === 0) {
+        throw new Error('Kadrlar yaratilmadi, qayta urinib ko\'ring');
+      }
+
+      const finalCount = imageParts.reduce((sum, p) => sum + (p.shots?.length ?? 0), 0);
+      setImage({ images: imageParts, totalImages: finalCount });
+      setActiveShot({});
+      toast.success(`${imageParts.length} ${t.partsCount} · ${finalCount} ${t.shotsCount}`, { id: 'image-gen' });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : uz.errors.imageFailed;
+      setError(message);
+      toast.error(message, { id: 'image-gen' });
+    } finally {
+      setGenerating(false);
+      setFlowProgress(null);
     }
+  }, [script, shotsPerPart, setImage]);
+
+  // ── Flow (kengaytma) yoki Avtomatik AI orqali generatsiya ──
+  const handleFlowGenerate = useCallback(async () => {
+    const alive = await pingExtension(1200);
+    if (!alive) {
+      setExtStatus('missing');
+      if (script) {
+        await handleDirectAiGenerate();
+      } else {
+        setError('Tampermonkey skriptini yangilang yoki Flow oynasini oching.');
+      }
+      return;
+    }
+    setExtStatus('ready');
 
     setGenerating(true);
     setError('');
     setFlowProgress(null);
 
     try {
-      const { research, analysis } = await ensureContext();
+      let items: FlowItem[] = [];
+      let finalMasterPrompt = assembledMasterPrompt;
 
-      toast.loading('Prompt rejasi olinmoqda...', { id: 'image-gen' });
-      const { prompts } = await imageApi.getPrompts(
-        script, research, analysis,
-        shotsPerPart > 0 ? shotsPerPart : undefined
-      );
+      if (useCustomScenes || !script) {
+        const scenes = parseScenesFromTemplateText(scenesText);
+        if (scenes.length === 0) {
+          throw new Error('#01, #02 formatdagi sahnalar topilmadi');
+        }
+        items = scenes.map((sc, idx) => ({
+          id: `${Math.floor(idx / 6) + 1}-${idx % 6}`,
+          prompt: sc.fullLine,
+          mode: enableVeo && idx < VEO_LEAD_COUNT ? 'video' : 'image',
+        }));
+      } else {
+        const { research, analysis } = await ensureContext();
 
-      if (prompts.length === 0) {
-        throw new Error('Promptlar bo\'sh — skriptni tekshiring');
+        toast.loading('Prompt rejasi olinmoqda...', { id: 'image-gen' });
+        const { prompts } = await imageApi.getPrompts(
+          script,
+          research,
+          analysis,
+          shotsPerPart > 0 ? shotsPerPart : undefined
+        );
+
+        if (prompts.length === 0) {
+          throw new Error("Promptlar bo'sh — skriptni tekshiring");
+        }
+
+        items = prompts.map((p, idx) => {
+          const num = String(idx + 1).padStart(2, '0');
+          const clean = cleanSceneDescription(p.prompt) || p.prompt;
+          return {
+            id: `${p.partNumber}-${p.shotIndex}`,
+            prompt: `#${num} ${clean}`,
+            mode: enableVeo && idx < VEO_LEAD_COUNT ? 'video' : 'image',
+          };
+        });
+
+        finalMasterPrompt = assembleFlowMasterPrompt({
+          header: templateHeader,
+          style: templateStyle,
+          batchRule: templateBatchRule,
+          scenesText: items.map((it) => it.prompt).join('\n\n'),
+        });
       }
 
-      // Birinchi 3 tasi video, qolgani rasm
-      const items: FlowItem[] = prompts.map((p, idx) => ({
-        id: `${p.partNumber}-${p.shotIndex}`,
-        prompt: p.prompt,
-        mode: enableVeo && idx < VEO_LEAD_COUNT ? 'video' : 'image',
-      }));
-
-      const promptById = new Map(items.map((it, i) => [it.id, prompts[i]!.prompt]));
+      const promptById = new Map(items.map((it) => [it.id, it.prompt]));
 
       // Natijalarni oqim tarzida yig'ib, to'planganini serverga yuklaymiz
       const pendingImages: FlowMedia[] = [];
@@ -236,6 +415,7 @@ export default function ImageStudioPage() {
       };
 
       const { promise, cancel } = runFlow(items, {
+        masterPrompt: finalMasterPrompt,
         onProgress: (p) => {
           setFlowProgress(p);
           if (p.message) toast.loading(p.message, { id: 'image-gen' });
@@ -288,16 +468,29 @@ export default function ImageStudioPage() {
       }
 
       const imageParts: ImagePart[] = [];
-      for (const part of script.structure) {
-        const shots = (shotsByPart.get(part.part) ?? []).filter(Boolean);
+      const partNumbers = script
+        ? script.structure.map((p) => p.part)
+        : Array.from(shotsByPart.keys()).sort((a, b) => a - b);
+
+      for (const partNum of partNumbers) {
+        const shots = (shotsByPart.get(partNum) ?? []).filter(Boolean);
         if (shots.length === 0) continue;
 
         const partPrompts = items
-          .filter((it) => parseId(it.id).partNumber === part.part)
+          .filter((it) => parseId(it.id).partNumber === partNum)
           .map((it) => promptById.get(it.id) ?? '');
 
+        const existingPart = script?.structure.find((p) => p.part === partNum);
+
         imageParts.push({
-          ...part,
+          part: partNum,
+          type: existingPart?.type ?? 'story_1',
+          timecode: existingPart?.timecode ?? `0${partNum - 1}:00 - 0${partNum}:00`,
+          durationSeconds: existingPart?.durationSeconds ?? 30,
+          content: existingPart?.content ?? (partPrompts[0] ?? ''),
+          visual: existingPart?.visual ?? (partPrompts[0] ?? ''),
+          audio: existingPart?.audio ?? (partPrompts[0] ?? ''),
+          tone: existingPart?.tone ?? 'informative',
           imagePrompt: partPrompts[0] ?? '',
           imageUrl: shots[0],
           shots,
@@ -313,8 +506,8 @@ export default function ImageStudioPage() {
       const failed = result.errors.length;
       toast.success(
         `${imageParts.length} ${t.partsCount} · ${totalShots} ${t.shotsCount}` +
-        (uploadedVideos.length > 0 ? ` · ${uploadedVideos.length} Veo video` : '') +
-        (failed > 0 ? ` · ${failed} xato` : ''),
+          (uploadedVideos.length > 0 ? ` · ${uploadedVideos.length} Veo video` : '') +
+          (failed > 0 ? ` · ${failed} xato` : ''),
         { id: 'image-gen' }
       );
     } catch (err) {
@@ -326,40 +519,25 @@ export default function ImageStudioPage() {
       setGenerating(false);
       setFlowProgress(null);
     }
-  }, [script, extStatus, ensureContext, setImage, shotsPerPart, enableVeo]);
+  }, [
+    script,
+    useCustomScenes,
+    scenesText,
+    assembledMasterPrompt,
+    templateHeader,
+    templateStyle,
+    templateBatchRule,
+    ensureContext,
+    setImage,
+    shotsPerPart,
+    enableVeo,
+    handleDirectAiGenerate,
+  ]);
 
-  // ── Server Gemini (zaxira usul) ──
+  // ── Server AI (to'g'ridan-to'g'ri 16:9 kadrlar) ──
   const handleServerGenerate = useCallback(async () => {
-    if (!script) { setError(t.noScript); return; }
-
-    setGenerating(true);
-    setError('');
-
-    try {
-      const { research, analysis } = await ensureContext();
-
-      const { id } = await jobsApi.start('image', {
-        script, research, analysis,
-        shotsPerPart: shotsPerPart > 0 ? shotsPerPart : undefined,
-      });
-      const result = await waitForJob<ImageGenerationResponse>(id, {
-        onJob: (job) => {
-          if (job.total > 0) {
-            toast.loading(`${job.message ?? t.generating} (${job.progress}/${job.total})`, { id: 'image-gen' });
-          }
-        },
-      });
-      setImage(result);
-      setActiveShot({});
-      toast.success(`${result.images.length} ${t.partsCount} · ${result.totalImages} ${t.shotsCount}`, { id: 'image-gen' });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : uz.errors.imageFailed;
-      setError(message);
-      toast.error(message, { id: 'image-gen' });
-    } finally {
-      setGenerating(false);
-    }
-  }, [script, ensureContext, setImage, shotsPerPart]);
+    await handleDirectAiGenerate();
+  }, [handleDirectAiGenerate]);
 
   const handleGenerate = useCallback(() => {
     if (genMode === 'flow') handleFlowGenerate();
@@ -763,23 +941,21 @@ export default function ImageStudioPage() {
     );
   }
 
-  // ── Skript yo'q ──
-  if (!script) {
-    return (
-      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-3xl space-y-6">
-        <StepHeader kicker={`${t.step8} · ${t.studio}`} step="08" color={VIOLET} title={t.studioTitle} desc={t.studioDesc} />
-        <div className="card py-16 text-center">
-          <p className="mb-4 text-[14px] text-[var(--text-secondary)]">{t.noScript}</p>
-          <Link href="/dashboard/script" className="btn btn-primary">{t.goScript}</Link>
-        </div>
-      </motion.div>
-    );
-  }
-
   // ── Sozlash ──
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-4xl space-y-6">
       <StepHeader kicker={`${t.step8} · ${t.studio}`} step="08" color={VIOLET} title={t.studioTitle} desc={t.studioDesc} />
+
+      {!script && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/20 bg-amber-500/[0.06] px-4 py-3 text-[12px] text-amber-200">
+          <span>
+            Ssenariy tanlanmagan — quyidagi tayyor <b>#01..#90 Flow Master Shablon</b> orqali to&apos;g&apos;ridan-to&apos;g&apos;ri generatsiya qilishingiz yoki avval ssenariy yaratishingiz mumkin.
+          </span>
+          <Link href="/dashboard/script" className="btn btn-secondary btn-sm shrink-0">
+            {t.goScript}
+          </Link>
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">{error}</div>
@@ -805,11 +981,11 @@ export default function ImageStudioPage() {
           >
             <div className="mb-2 flex items-center gap-2">
               <Video size={16} style={{ color: VIOLET }} />
-              <span className="text-[13px] font-semibold text-white">Google Flow</span>
+              <span className="text-[13px] font-semibold text-white">Google Flow (#01..#NN Shablon + Auto &quot;continue&quot;)</span>
               {genMode === 'flow' && <Check size={13} style={{ color: VIOLET }} className="ml-auto shrink-0" />}
             </div>
             <p className="text-[11px] leading-[1.5] text-[var(--text-tertiary)]">
-              flow.google.com&apos;da, o&apos;z kreditingiz bilan — batch 20→8, Veo video
+              flow.google.com&apos;da barcha #01..#NN sahnalarni bitta shablonda yuboradi va har 6 ta rasmdan so&apos;ng avtomatik &quot;continue&quot; yozadi
             </p>
           </button>
 
@@ -839,137 +1015,245 @@ export default function ImageStudioPage() {
               onRecheck={checkExtension}
               accent={VIOLET}
             />
-
-            {extStatus === 'ready' && (
-              <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
-                <label className="flex cursor-pointer items-center gap-3">
-                  <input
-                    type="checkbox"
-                    checked={enableVeo}
-                    onChange={(e) => setEnableVeo(e.target.checked)}
-                    className="peer sr-only"
-                  />
-                  <span className="relative h-5 w-9 shrink-0 rounded-full bg-white/10 transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:bg-violet-500/50 peer-checked:after:translate-x-4" />
-                  <div className="min-w-0">
-                    <span className="flex items-center gap-1.5 text-[13px] font-medium text-white">
-                      <Video size={14} style={{ color: VIOLET }} />
-                      Veo video — birinchi {VEO_LEAD_COUNT} kadr
-                    </span>
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      Boshlang&apos;ich {VEO_LEAD_COUNT} kadr rasm emas, video qilib yaratiladi
-                    </p>
-                  </div>
-                </label>
-              </div>
-            )}
           </div>
         )}
       </motion.div>
 
-      {/* Kadr rejasi */}
-      <div className="card">
-        <div className="flex items-center justify-between gap-3">
+      {/* FLOW MASTER SHABLON (#01..#NN + Har 6 ta rasmda "continue") */}
+      <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }} className="card space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="section-eyebrow mb-0">{t.plan}</p>
-            <p className="mt-1 text-[12px] text-[var(--text-tertiary)]">{t.planDesc}</p>
+            <p className="section-eyebrow mb-0">FLOW MASTER SHABLON (HAR 6 TA RASMDA &quot;CONTINUE&quot;)</p>
+            <p className="mt-1 text-[12px] text-[var(--text-tertiary)]">
+              Flow&apos;ga aynan shu shablon bitta xabarda yuboriladi va har 6 ta rasm tayyor bo&apos;lgach avtomatik <code className="text-violet-300">continue</code> yoziladi
+            </p>
           </div>
-          <span className="badge badge-neutral shrink-0 text-[10px]">{script.structure.length} {t.imagesCount}</span>
-        </div>
-
-        <div className="mt-4 space-y-3">
-          {script.structure.map((part, index) => (
-            <motion.div
-              key={part.part}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.05 + index * 0.04 }}
-              className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-4"
-            >
-              <div className="flex items-center gap-2.5">
-                <span className="step-num" style={{ background: `${VIOLET}1f`, color: VIOLET, border: `1px solid ${VIOLET}38` }}>
-                  {String(part.part).padStart(2, '0')}
-                </span>
-                <p className="text-[13px] font-semibold text-white">{labelFor(part.part, part)}</p>
-                <span className="font-mono text-[11px] text-[var(--text-muted)]">{part.timecode}</span>
-                {genMode === 'flow' && enableVeo && index < VEO_LEAD_COUNT ? (
-                  <span className="badge ml-auto shrink-0 text-[10px]" style={{ background: `${VIOLET}14`, border: `1px solid ${VIOLET}33`, color: VIOLET }}>
-                    <Video size={10} /> Veo
-                  </span>
-                ) : (
-                  <Camera size={14} className="ml-auto shrink-0 text-[var(--text-muted)]" />
-                )}
-              </div>
-              <p className="mt-2.5 text-[13px] leading-[1.6] text-[var(--text-secondary)]">{part.visual}</p>
-              <p className="mt-2.5 rounded-xl border border-white/[0.05] bg-black/20 p-3 font-mono text-[11px] leading-[1.6] text-[var(--text-tertiary)]">
-                {buildPrompt(part.visual)}
-              </p>
-            </motion.div>
-          ))}
-        </div>
-      </div>
-
-      {/* Kadr zichligi */}
-      <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }} className="card">
-        <div className="flex items-center gap-2.5">
-          <Camera size={16} style={{ color: VIOLET }} />
-          <div>
-            <p className="section-eyebrow mb-0">{t.density}</p>
-            <p className="mt-1 text-[12px] text-[var(--text-tertiary)]">{t.densityDesc}</p>
-          </div>
-          <span className="badge ml-auto shrink-0 text-[10px]" style={{ background: `${VIOLET}14`, border: `1px solid ${VIOLET}33`, color: VIOLET }}>
-            {estimatedShots} {t.shotsCount}
+          <span className="badge text-[10px]" style={{ background: `${VIOLET}18`, border: `1px solid ${VIOLET}40`, color: VIOLET }}>
+            {parsedScenes.length} ta sahna (#01..#{String(parsedScenes.length).padStart(2, '0')})
           </span>
         </div>
 
-        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {SHOT_DENSITY_OPTIONS.map((value) => {
-            const active = shotsPerPart === value;
-            const label = value === 0 ? t.densityAuto : `${value} ${t.shotsPerPartLabel}`;
-            return (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setShotsPerPart(value)}
-                aria-pressed={active}
-                className="rounded-xl border p-3 text-left transition-all"
-                style={active ? { borderColor: `${VIOLET}55`, background: `${VIOLET}0f` } : { borderColor: 'rgba(255,255,255,0.06)', background: 'rgba(255,255,255,0.02)' }}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-semibold text-white">{label}</span>
-                  {active && <Check size={13} style={{ color: VIOLET }} />}
-                </div>
-                <p className="mt-1 text-[11px] leading-[1.45] text-[var(--text-tertiary)]">
-                  {value === 0 ? t.densityAutoHint : t.densityFixedHint}
-                </p>
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap gap-2">
+          {script && (
+            <button
+              type="button"
+              onClick={() => {
+                setUseCustomScenes(false);
+                setScenesText(buildScenesTextFromScript(script, shotsPerPart));
+                toast.success('Ssenariydan #01..#NN sahnalar tuzildi');
+              }}
+              className="btn btn-secondary btn-sm"
+            >
+              <Wand2 size={13} /> Ssenariydan (#01–#NN) tuzish
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setUseCustomScenes(true);
+              setTemplateHeader(DEFAULT_FLOW_HEADER);
+              setTemplateStyle(DEFAULT_FLOW_STYLE);
+              setTemplateBatchRule(DEFAULT_FLOW_BATCH_RULE);
+              setScenesText(HISTORY_EXPLAINER_SCENES_TEXT);
+              toast.success('Tarixiy Explainer (#01–#90) shabloni yuklandi');
+            }}
+            className="btn btn-secondary btn-sm"
+          >
+            📜 Tarixiy Explainer (#01–#90) namunasini yuklash
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(assembledMasterPrompt);
+                toast.success("To'liq Flow shabloni nusxalandi!");
+              } catch {
+                toast.error('Nusxalab bo‘lmadi');
+              }
+            }}
+            className="btn btn-ghost btn-sm ml-auto"
+          >
+            <Copy size={13} /> To&apos;liq shablonni nusxalash
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              1. Kirish ko&apos;rsatmasi (Header)
+            </label>
+            <input
+              type="text"
+              value={templateHeader}
+              onChange={(e) => setTemplateHeader(e.target.value)}
+              className="w-full rounded-xl border border-white/[0.08] bg-black/30 px-3 py-2 text-[12px] text-white outline-none focus:border-violet-500/50"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              2. Barcha rasmlar uchun yagona STYLE (STYLE for EVERY image)
+            </label>
+            <textarea
+              rows={3}
+              value={templateStyle}
+              onChange={(e) => setTemplateStyle(e.target.value)}
+              className="w-full rounded-xl border border-white/[0.08] bg-black/30 p-3 text-[12px] leading-[1.55] text-white outline-none focus:border-violet-500/50"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              3. Tartib va 6 talik Batch qoidasi (6 ta rasmdan keyin &quot;continue&quot; kutish)
+            </label>
+            <input
+              type="text"
+              value={templateBatchRule}
+              onChange={(e) => setTemplateBatchRule(e.target.value)}
+              className="w-full rounded-xl border border-white/[0.08] bg-black/30 px-3 py-2 text-[12px] text-white outline-none focus:border-violet-500/50"
+            />
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                4. Sahnalar ro&apos;yxati (#01, #02, #03 ...)
+              </label>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Har bir qatorni <code className="text-violet-300">#01 Sahna tavsifi</code> ko&apos;rinishida yozing
+              </span>
+            </div>
+            <textarea
+              rows={10}
+              value={scenesText}
+              onChange={(e) => {
+                setUseCustomScenes(true);
+                setScenesText(e.target.value);
+              }}
+              className="w-full rounded-xl border border-white/[0.08] bg-black/30 p-3 font-mono text-[11.5px] leading-[1.6] text-white outline-none focus:border-violet-500/50"
+            />
+          </div>
+        </div>
+
+        <div className="pt-1">
+          <button
+            type="button"
+            onClick={() => setShowFullPreview((v) => !v)}
+            className="btn btn-ghost btn-sm"
+          >
+            <ChevronDown size={14} className={`transition-transform ${showFullPreview ? 'rotate-180' : ''}`} />
+            Flow&apos;ga yuboriladigan to&apos;liq matnni ko&apos;rish
+          </button>
+          {showFullPreview && (
+            <pre className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap rounded-xl border border-white/[0.06] bg-black/40 p-3.5 font-mono text-[11px] leading-[1.6] text-[var(--text-secondary)]">
+              {assembledMasterPrompt}
+            </pre>
+          )}
         </div>
       </motion.div>
+
+      {/* Kadr rejasi (agar ssenariy bo'lsa) */}
+      {script && (
+        <div className="card">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="section-eyebrow mb-0">{t.plan}</p>
+              <p className="mt-1 text-[12px] text-[var(--text-tertiary)]">{t.planDesc}</p>
+            </div>
+            <span className="badge badge-neutral shrink-0 text-[10px]">{script.structure.length} {t.imagesCount}</span>
+          </div>
+
+          <div className="mt-4 space-y-3">
+            {script.structure.map((part, index) => (
+              <motion.div
+                key={part.part}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.05 + index * 0.04 }}
+                className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-4"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="step-num" style={{ background: `${VIOLET}1f`, color: VIOLET, border: `1px solid ${VIOLET}38` }}>
+                    {String(part.part).padStart(2, '0')}
+                  </span>
+                  <p className="text-[13px] font-semibold text-white">{labelFor(part.part, part)}</p>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">{part.timecode}</span>
+                  <Camera size={14} className="ml-auto shrink-0 text-[var(--text-muted)]" />
+                </div>
+                <p className="mt-2.5 text-[13px] leading-[1.6] text-[var(--text-secondary)]">{part.visual}</p>
+                <p className="mt-2.5 rounded-xl border border-white/[0.05] bg-black/20 p-3 font-mono text-[11px] leading-[1.6] text-[var(--text-tertiary)]">
+                  {buildPrompt(part.visual, index + 1)}
+                </p>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Kadr zichligi */}
+      {script && (
+        <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }} className="card">
+          <div className="flex items-center gap-2.5">
+            <Camera size={16} style={{ color: VIOLET }} />
+            <div>
+              <p className="section-eyebrow mb-0">{t.density}</p>
+              <p className="mt-1 text-[12px] text-[var(--text-tertiary)]">{t.densityDesc}</p>
+            </div>
+            <span className="badge ml-auto shrink-0 text-[10px]" style={{ background: `${VIOLET}14`, border: `1px solid ${VIOLET}33`, color: VIOLET }}>
+              {estimatedShots} {t.shotsCount}
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {SHOT_DENSITY_OPTIONS.map((value) => {
+              const active = shotsPerPart === value;
+              const label = value === 0 ? t.densityAuto : `${value} ${t.shotsPerPartLabel}`;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => {
+                    setShotsPerPart(value);
+                    setUseCustomScenes(false);
+                  }}
+                  aria-pressed={active}
+                  className="rounded-xl border p-3 text-left transition-all"
+                  style={active ? { borderColor: `${VIOLET}55`, background: `${VIOLET}0f` } : { borderColor: 'rgba(255,255,255,0.06)', background: 'rgba(255,255,255,0.02)' }}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] font-semibold text-white">{label}</span>
+                    {active && <Check size={13} style={{ color: VIOLET }} />}
+                  </div>
+                  <p className="mt-1 text-[11px] leading-[1.45] text-[var(--text-tertiary)]">
+                    {value === 0 ? t.densityAutoHint : t.densityFixedHint}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </motion.div>
+      )}
 
       {/* Boshlash */}
       <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.16 }} className="card card-gradient-border">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="section-eyebrow mb-1">{t.scriptReady}</p>
-            <h4 className="truncate text-[15px] font-semibold text-white">{script.title}</h4>
+            <h4 className="truncate text-[15px] font-semibold text-white">
+              {script?.title ?? `Flow Master Shablon (${parsedScenes.length} ta #01..#NN kadr)`}
+            </h4>
             <div className="mt-2.5 flex flex-wrap gap-2">
-              <span className="badge badge-neutral text-[10px]">{script.structure.length} {t.partsCount}</span>
-              <span className="badge badge-neutral text-[10px]">{t.duration}: {script.metadata.totalDuration}</span>
+              <span className="badge badge-neutral text-[10px]">{parsedScenes.length} ta sahna</span>
+              <span className="badge badge-neutral text-[10px]">Batch: 6 tadan (&quot;continue&quot;)</span>
               <span className="badge text-[10px]" style={{ background: `${VIOLET}14`, border: `1px solid ${VIOLET}33`, color: VIOLET }}>
                 <Wand2 size={11} /> {genMode === 'flow' ? 'Google Flow' : 'Gemini'}
               </span>
-              {genMode === 'flow' && enableVeo && (
-                <span className="badge text-[10px]" style={{ background: 'rgba(34,197,94,0.1)', border: '1px solid rgba(34,197,94,0.3)', color: '#22c55e' }}>
-                  <Video size={11} /> Veo ×{VEO_LEAD_COUNT}
-                </span>
-              )}
             </div>
           </div>
 
           <motion.button
             onClick={handleGenerate}
-            disabled={genMode === 'flow' && extStatus !== 'ready'}
+            disabled={generating}
             whileHover={{ scale: 1.01 }}
             whileTap={{ scale: 0.98 }}
             className="btn btn-primary min-h-[48px] w-full disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
@@ -982,7 +1266,7 @@ export default function ImageStudioPage() {
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-[var(--text-muted)]">
           <span>
             {genMode === 'flow'
-              ? 'Flow oynasi ochiladi, promptlar 20 talik batchda yuboriladi'
+              ? 'Flow oynasi ochiladi, #01..#NN shablon yuboriladi va har 6 ta rasmdan keyin avtomatik "continue" yoziladi'
               : t.generatingDesc}
           </span>
           <span className="inline-flex items-center gap-1.5"><ArrowRight size={11} /> {t.needData}</span>

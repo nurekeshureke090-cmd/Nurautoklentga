@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import { logger } from '../../utils/logger.js';
-import { getDatabase } from '../../database/index.js';
+import { getDatabaseSafe } from '../../database/resilient.js';
 import { getSetting, setSetting } from '../../database/settings.js';
 
 const ACTIVE_IMAGE_MODEL_KEY = 'active_image_model';
@@ -13,10 +13,16 @@ export const IMAGE_MODEL_FALLBACK_CHAIN = [
   'gemini-3-pro-image',
 ];
 
+/** DB mavjud bo'lmasa (serverless) — sozlamalar .env dan olinadi */
+function db() {
+  return getDatabaseSafe();
+}
+
 /** DB'da saqlangan aktiv model, bo'lmasa .env yoki default */
 export function getActiveImageModel(): string {
   try {
-    const stored = getSetting(getDatabase(), ACTIVE_IMAGE_MODEL_KEY);
+    const conn = db();
+    const stored = conn ? getSetting(conn, ACTIVE_IMAGE_MODEL_KEY) : null;
     if (stored) return stored;
   } catch (e) {
     logger.warn('Failed to read active image model from DB:', e);
@@ -25,7 +31,12 @@ export function getActiveImageModel(): string {
 }
 
 export function setActiveImageModel(model: string): void {
-  setSetting(getDatabase(), ACTIVE_IMAGE_MODEL_KEY, model);
+  const conn = db();
+  if (!conn) {
+    logger.warn('DB yo‘q — aktiv model faqat joriy jarayonda qo‘llanadi');
+    return;
+  }
+  setSetting(conn, ACTIVE_IMAGE_MODEL_KEY, model);
   logger.info(`Active image model set to: ${model}`);
 }
 
@@ -33,6 +44,89 @@ export function setActiveImageModel(model: string): void {
 export function isModelUnavailableError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error);
   return /\b404\b|NOT_FOUND|is not found for API version|is not supported/i.test(msg);
+}
+
+/**
+ * BEPUL rasm generatsiyasi — API kaliti ham, billing ham kerak emas.
+ *
+ * Pollinations (image.pollinations.ai) Flux modelini ochiq URL orqali beradi:
+ *   GET https://image.pollinations.ai/prompt/{prompt}?width=..&height=..&seed=..&model=flux
+ *
+ * Cheklovlar: anonim so'rovlar ~15 soniyada 1 ta, suv belgisi bo'lishi mumkin.
+ * Gemini kaliti bo'lsa u ustuvor (sifatliroq), bu esa zaxira — ya'ni ilova
+ * hech qachon "kalit yo'q" deb to'xtab qolmaydi.
+ */
+const POLLINATIONS_BASE = 'https://image.pollinations.ai/prompt';
+
+function imageSizeFromAspect(aspect?: string): { width: number; height: number } {
+  switch (aspect) {
+    case '16:9':
+      return { width: 1280, height: 720 };
+    case '9:16':
+      return { width: 720, height: 1280 };
+    case '4:3':
+      return { width: 1024, height: 768 };
+    case '3:4':
+      return { width: 768, height: 1024 };
+    default:
+      return { width: 1024, height: 1024 };
+  }
+}
+
+export async function generateImageFree(
+  prompt: string,
+  aspectRatio?: string,
+): Promise<{ imageData: string; mimeType: string; model: string }> {
+  const { width, height } = imageSizeFromAspect(aspectRatio);
+  const seed = Math.floor(Math.random() * 1_000_000);
+  const params = new URLSearchParams({
+    width: String(width),
+    height: String(height),
+    seed: String(seed),
+    model: process.env.FREE_IMAGE_MODEL || 'flux',
+    nologo: 'true',
+    referrer: 'nurauto',
+  });
+  const url = `${POLLINATIONS_BASE}/${encodeURIComponent(prompt.slice(0, 900))}?${params.toString()}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      // rasm generatsiyasi sekin bo'lishi mumkin
+      signal: AbortSignal.timeout(90_000),
+      headers: { accept: 'image/*' },
+    });
+  } catch (err) {
+    throw new Error(
+      `Bepul rasm xizmatiga ulanib bo'lmadi (${err instanceof Error ? err.message : String(err)})`,
+    );
+  }
+
+  if (!res.ok) {
+    throw new Error(`Bepul rasm xizmati ${res.status} qaytardi`);
+  }
+
+  const mimeType = res.headers.get('content-type')?.split(';')[0] || 'image/jpeg';
+  if (!mimeType.startsWith('image/')) {
+    throw new Error(`Bepul rasm xizmati rasm o'rniga "${mimeType}" qaytardi`);
+  }
+
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.byteLength < 1000) {
+    throw new Error('Bepul rasm xizmati bo\'sh javob qaytardi');
+  }
+
+  logger.info('Bepul rasm generatsiyasi (Pollinations)', {
+    model: params.get('model'),
+    size: `${width}x${height}`,
+    bytes: buf.byteLength,
+  });
+
+  return {
+    imageData: `data:${mimeType};base64,${buf.toString('base64')}`,
+    mimeType,
+    model: `pollinations/${params.get('model')}`,
+  };
 }
 
 /**

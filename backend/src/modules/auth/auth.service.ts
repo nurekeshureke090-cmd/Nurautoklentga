@@ -247,6 +247,21 @@ export class AuthService {
     return this.createSession(user.id);
   }
 
+  /**
+   * Bazasiz (serverless) mehmon sessiyasi.
+   * SQLite mavjud bo'lmaganda foydalanuvchini saqlash imkonsiz, lekin token kerak:
+   * JWT stateless bo'lgani uchun uni to'g'ridan-to'g'ri beramiz.
+   * Refresh token bazaga yozilmaydi — token muddati tugasa frontend qayta guest login qiladi.
+   */
+  createStatelessGuestSession(): { accessToken: string; refreshToken: string } {
+    const { accessToken } = generateTokens({
+      userId: 1,
+      email: 'guest@nurauto.local',
+      googleId: 'guest-user',
+    });
+    return { accessToken, refreshToken: generateSecureRefreshToken() };
+  }
+
   async deleteSession(refreshToken: string): Promise<void> {
     try {
       sessionQueries.delete.run(refreshToken);

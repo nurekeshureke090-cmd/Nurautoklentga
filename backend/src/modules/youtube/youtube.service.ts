@@ -6,6 +6,8 @@ import {
   type ResumableSessionResponse,
   type AnalyticsOptions,
   type AnalyticsResponse,
+  type ChannelAnalysisInput,
+  type ChannelAnalysisResult,
 } from "./youtube.types.js";
 import { logger } from "../../utils/logger.js";
 import { youtubeOAuth } from "./youtube.oauth.js";
@@ -553,5 +555,66 @@ export class YouTubeService {
         .padStart(2, "0")}`;
     }
     return `${minutes}:${seconds.toString().padStart(2, "0")}`;
+  }
+
+  /**
+   * Kanal videosi statistikasi asosida AI tahlil: qaysi yo'nalishlar ishlaydi,
+   * qaysi davomiylik optimal, keyingi qadamlar.
+   */
+  async analyzeChannel(
+    gemini: { generateJSON: <T>(system: string, user: string, options?: any) => Promise<T> },
+    input: ChannelAnalysisInput,
+  ): Promise<ChannelAnalysisResult> {
+    const videoLines = input.videos
+      .map((v, i) => {
+        const date = v.publishedAt ? new Date(v.publishedAt).toISOString().slice(0, 10) : '-';
+        return `${i + 1}. "${v.title}" | ${v.viewCount} ko'rish | ${v.likeCount} layk | ${v.commentCount} izoh | ${v.duration || '-'} | ${date}`;
+      })
+      .join('\n');
+
+    const systemPrompt = `Siz YouTube kanallarini tahlil qiluvchi professional konsultantsiz.
+Faqat JSON qaytaring, boshqa matn yozmang. Javob o'zbek tilida bo'lsin.
+Struktura:
+{
+  "summary": "kanal haqida 2-3 gap xulosa",
+  "bestTopics": [{"topic": "...", "reason": "...", "confidence": 0.0, "suggestedTitle": "...", "keywords": ["..."]}],
+  "workingPatterns": ["..."],
+  "weakSpots": ["..."],
+  "recommendedDuration": "masalan 5-7 daqiqa",
+  "audience": "auditoriya tavsifi",
+  "nextActions": ["..."]
+}`;
+
+    const userPrompt = `Kanal: ${input.channelName}
+Obunachilar: ${input.subscriberCount.toLocaleString('en-US')}
+Oxirgi videolar (sana, ko'rish, layk, izoh, davomiylik):
+${videoLines || "(video yo'q)"}
+
+Tanlash mumkin bo'lgan mavzu yo'nalishlari: ${input.topics.join(', ')}
+
+Vazifa: 1) kanal hozir nima qilayotganini tahlil qil; 2) berilgan yo'nalishlardan 3 tasini eng mos deb tanla va sababini yoz (confidence 0-1); 3) ishlayotgan uslublar va zaif joylar; 4) tavsiya etilgan video davomiyligi; 5) 3-5 aniq keyingi qadam.
+Har bir bestTopics elementi uchun kanal uslubiga mos video sarlavhasi (suggestedTitle) va 3-5 kalit so'z ber.`;
+
+    const raw = await gemini.generateJSON<ChannelAnalysisResult>(systemPrompt, userPrompt, {
+      temperature: 0.6,
+      maxOutputTokens: 4096,
+    });
+
+    const clamp = (n: number) => Math.max(0, Math.min(1, Number.isFinite(n) ? n : 0.5));
+    return {
+      summary: String(raw?.summary ?? '').slice(0, 1200),
+      bestTopics: (Array.isArray(raw?.bestTopics) ? raw.bestTopics : []).slice(0, 5).map((t) => ({
+        topic: String(t?.topic ?? '').slice(0, 120),
+        reason: String(t?.reason ?? '').slice(0, 600),
+        confidence: clamp(Number(t?.confidence ?? 0.5)),
+        suggestedTitle: String(t?.suggestedTitle ?? '').slice(0, 200),
+        keywords: (Array.isArray(t?.keywords) ? t.keywords : []).map((k) => String(k).slice(0, 60)).slice(0, 6),
+      })),
+      workingPatterns: (Array.isArray(raw?.workingPatterns) ? raw.workingPatterns : []).map(String).slice(0, 8),
+      weakSpots: (Array.isArray(raw?.weakSpots) ? raw.weakSpots : []).map(String).slice(0, 8),
+      recommendedDuration: String(raw?.recommendedDuration ?? '5-7 daqiqa').slice(0, 60),
+      audience: String(raw?.audience ?? '').slice(0, 600),
+      nextActions: (Array.isArray(raw?.nextActions) ? raw.nextActions : []).map(String).slice(0, 8),
+    };
   }
 }

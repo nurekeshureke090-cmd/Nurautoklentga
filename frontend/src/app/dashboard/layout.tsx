@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
+import LicenseGate from '@/components/dashboard/LicenseGate';
 import { PageLoader } from '@/components/animations/Loader';
 import { AnimatePresence } from 'framer-motion';
 
@@ -57,6 +58,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       </AnimatePresence>
       <div className="main-content">
         <Header onMenuToggle={() => setIsMenuOpen(true)} isMenuOpen={isMenuOpen} />
+        <LicenseGate />
         <div className="content-wrap dash-glow relative">
           <AnimatePresence mode="wait">
             <div key={pathname} className="relative">{children}</div>

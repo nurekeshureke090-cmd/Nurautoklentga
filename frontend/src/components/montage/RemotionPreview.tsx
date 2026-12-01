@@ -1,0 +1,317 @@
+'use client';
+
+/**
+ * Montaj preview — Remotion (github.com/remotion-dev/remotion) asosida.
+ *
+ * Har 6 sekundda keyingi kadrga o'tadi (FRAME_SECONDS). Video kompozitsiyasi
+ * `Sequence` bilan quriladi, shuning uchun preview aynan eksport bilan bir xil
+ * vaqtda ishlaydi. `@remotion/player` brauzerda real vaqtda ijro etadi.
+ */
+
+import { Player, type PlayerRef } from '@remotion/player';
+import { AbsoluteFill, Img, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { useCallback, useMemo, useRef } from 'react';
+
+export interface MontageFrameItem {
+  /** Global kadr raqami (#01, #02 ...) */
+  num: number;
+  /** Kadr matni (Flow prompti) — muqova sifatida ko'rsatiladi */
+  prompt: string;
+  /** Yuklangan rasm (bo'lsa) */
+  src?: string | null;
+  /** Kadr boshlanish sekundi */
+  startSec: number;
+  /** Kadr davomiyligi sekundi */
+  durationSec: number;
+  /** Qaysi sahnaga tegishli */
+  sceneNum: number;
+  act?: string;
+  /** Ovoz matni bo'lagi — huashu-motion filmida ekranga chiqadi */
+  voiceText?: string;
+}
+
+export interface MontageCompositionProps {
+  frames: MontageFrameItem[];
+  aspectRatio: '16:9' | '9:16' | '1:1' | '4:5';
+  voiceFileName?: string | null;
+  musicFileName?: string | null;
+  musicEnabled?: boolean;
+  subscribeReminder?: boolean;
+  /** Subscribe tugmasi chiqadigan kadr raqamlari (0-based) */
+  reminderFrameIndexes?: number[];
+  subtitles?: boolean;
+  title?: string;
+}
+
+export function aspectToSize(ratio: MontageCompositionProps['aspectRatio']): { width: number; height: number } {
+  if (ratio === '9:16') return { width: 720, height: 1280 };
+  if (ratio === '1:1') return { width: 1080, height: 1080 };
+  if (ratio === '4:5') return { width: 864, height: 1080 };
+  return { width: 1280, height: 720 };
+}
+
+/** Bitta kadr (6 sekund) — asta zoom + yumshoq fade */
+function FrameShot({
+  item,
+  index,
+  subscribeReminder,
+  isReminder,
+  subtitles,
+}: {
+  item: MontageFrameItem;
+  index: number;
+  subscribeReminder: boolean;
+  isReminder: boolean;
+  subtitles: boolean;
+}) {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+
+  const zoom = interpolate(frame, [0, durationInFrames], [1.04, 1.1], { extrapolateRight: 'clamp' });
+  const opacity = interpolate(frame, [0, 8, durationInFrames - 8, durationInFrames], [0, 1, 1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  const textIn = spring({ frame, fps, config: { damping: 200 } });
+  const badge = spring({ frame: frame - durationInFrames * 0.5, fps, config: { damping: 14 } });
+
+  return (
+    <AbsoluteFill
+      style={{
+        opacity,
+        backgroundColor: '#0c0c11',
+        transform: `scale(${zoom})`,
+      }}
+    >
+      {item.src ? (
+        <Img src={item.src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      ) : (
+        <AbsoluteFill
+          style={{
+            background: `linear-gradient(${120 + ((index * 37) % 180)}deg, #1a1603 0%, #0c0c11 70%)`,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <div
+            style={{
+              fontFamily: 'ui-monospace, monospace',
+              fontSize: 42,
+              fontWeight: 800,
+              color: '#facc15',
+              opacity: 0.85,
+            }}
+          >
+            #{String(item.num).padStart(2, '0')}
+          </div>
+        </AbsoluteFill>
+      )}
+
+      {/* Lower third — kadr matni */}
+      <AbsoluteFill style={{ justifyContent: 'flex-end', padding: 28 }}>
+        <div
+          style={{
+            transform: `translateY(${(1 - textIn) * 24}px)`,
+            opacity: textIn,
+            background: 'rgba(0,0,0,0.55)',
+            borderLeft: '3px solid #facc15',
+            borderRadius: 8,
+            padding: '8px 12px',
+            maxWidth: '78%',
+          }}
+        >
+          <div style={{ fontFamily: 'ui-sans-serif, system-ui', fontSize: 13, fontWeight: 700, color: '#facc15' }}>
+            Sahna {item.sceneNum} · kadr #{String(item.num).padStart(2, '0')}
+          </div>
+          {subtitles && (
+            <div
+              style={{
+                fontFamily: 'ui-sans-serif, system-ui',
+                fontSize: 15,
+                lineHeight: 1.35,
+                color: '#fff',
+                marginTop: 2,
+              }}
+            >
+              {item.prompt.length > 120 ? `${item.prompt.slice(0, 120)}…` : item.prompt}
+            </div>
+          )}
+        </div>
+      </AbsoluteFill>
+
+      {/* Subscribe eslatmasi */}
+      {subscribeReminder && isReminder && (
+        <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+          <div
+            style={{
+              transform: `scale(${badge}) rotate(${(1 - badge) * -6}deg)`,
+              background: '#dc2626',
+              color: '#fff',
+              fontFamily: 'ui-sans-serif, system-ui',
+              fontWeight: 900,
+              fontSize: 28,
+              padding: '14px 26px',
+              borderRadius: 14,
+              boxShadow: '0 18px 40px rgba(0,0,0,0.45)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            OBUNA BO&apos;LING 🔔
+          </div>
+        </AbsoluteFill>
+      )}
+    </AbsoluteFill>
+  );
+}
+
+export function MontageComposition({ frames, aspectRatio, subscribeReminder, reminderFrameIndexes, subtitles }: MontageCompositionProps) {
+  const { fps } = useVideoConfig();
+  const perFrame = Math.max(1, Math.round(6 * fps)); // har 6 sekund
+
+  return (
+    <AbsoluteFill style={{ backgroundColor: '#000' }}>
+      {frames.map((item, i) => (
+        <Sequence key={`${item.num}-${i}`} from={i * perFrame} durationInFrames={perFrame} premountFor={fps}>
+          <FrameShot
+            item={item}
+            index={i}
+            subscribeReminder={Boolean(subscribeReminder)}
+            isReminder={Boolean(reminderFrameIndexes?.includes(i))}
+            subtitles={Boolean(subtitles)}
+          />
+        </Sequence>
+      ))}
+    </AbsoluteFill>
+  );
+}
+
+/** Kompozitsiya uchun standart props (eksport va preview bir xil bo'lishi uchun) */
+export function buildCompositionProps({
+  frames,
+  aspectRatio,
+  musicFileName,
+  musicEnabled,
+  subscribeReminder,
+  subtitles = true,
+  title,
+}: {
+  frames: MontageFrameItem[];
+  aspectRatio: '16:9' | '9:16' | '1:1' | '4:5';
+  musicFileName?: string | null;
+  musicEnabled?: boolean;
+  subscribeReminder?: boolean;
+  subtitles?: boolean;
+  title?: string;
+}): MontageCompositionProps {
+  const reminderFrameIndexes =
+    subscribeReminder && frames.length >= 6
+      ? [Math.round(frames.length * 0.42), Math.round(frames.length * 0.68)]
+      : [];
+  return {
+    frames,
+    aspectRatio,
+    musicFileName: musicFileName ?? null,
+    musicEnabled: Boolean(musicEnabled),
+    subscribeReminder: Boolean(subscribeReminder),
+    reminderFrameIndexes,
+    subtitles: Boolean(subtitles),
+    title,
+  };
+}
+
+export interface RemotionPreviewHandle {
+  play: () => void;
+  pause: () => void;
+  seek: (frame: number) => void;
+}
+
+export default function RemotionPreview({
+  frames,
+  aspectRatio,
+  musicFileName,
+  musicEnabled,
+  subscribeReminder,
+  subtitles = true,
+  title,
+  onPlayerReady,
+  onTimeUpdate,
+}: {
+  frames: MontageFrameItem[];
+  aspectRatio: MontageCompositionProps['aspectRatio'];
+  musicFileName?: string | null;
+  musicEnabled?: boolean;
+  subscribeReminder?: boolean;
+  subtitles?: boolean;
+  title?: string;
+  onPlayerReady?: (handle: RemotionPreviewHandle) => void;
+  onTimeUpdate?: (sec: number) => void;
+}) {
+  const playerRef = useRef<PlayerRef>(null);
+  const { width, height } = aspectToSize(aspectRatio);
+  const fps = 30;
+  const perFrame = 6 * fps;
+  const totalFrames = Math.max(perFrame, frames.length * perFrame);
+
+  /** Subscribe eslatmasi — video o'rtasida ikki marta */
+  const reminderIndexes = useMemo(() => {
+    if (!subscribeReminder || frames.length < 6) return [];
+    return [Math.round(frames.length * 0.42), Math.round(frames.length * 0.68)];
+  }, [subscribeReminder, frames.length]);
+
+  const handleReady = useCallback(
+    (ref: PlayerRef) => {
+      playerRef.current = ref;
+      onPlayerReady?.({
+        play: () => ref.play(),
+        pause: () => ref.pause(),
+        seek: (frame: number) => ref.seekTo(frame),
+      });
+      ref.addEventListener('timeupdate', (e) => {
+        onTimeUpdate?.((e.detail as { frame?: number } | undefined)?.frame ? ((e.detail as { frame: number }).frame) / fps : 0);
+      });
+    },
+    [fps, onPlayerReady, onTimeUpdate],
+  );
+
+  if (frames.length === 0) {
+    return (
+      <div className="grid h-full w-full place-items-center rounded-xl border border-[#27272d] bg-[#0c0c11] text-center">
+        <div>
+          <p className="text-[12px] font-bold text-white">Kadrlar yo&apos;q</p>
+          <p className="mt-1 text-[11px] text-[var(--text-tertiary)]">Sahna rejasida kadrlar yarating</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[#27272d] bg-black">
+      <Player
+        ref={(ref: PlayerRef | null) => {
+          if (ref) handleReady(ref);
+        }}
+        component={MontageComposition}
+        inputProps={{
+          frames,
+          aspectRatio,
+          subscribeReminder,
+          reminderFrameIndexes: reminderIndexes,
+          subtitles,
+          musicFileName,
+          musicEnabled,
+          title,
+        }}
+        durationInFrames={totalFrames}
+        fps={fps}
+        compositionWidth={width}
+        compositionHeight={height}
+        style={{ width: '100%' }}
+        controls
+        loop
+        acknowledgeRemotionLicense
+      />
+    </div>
+  );
+}

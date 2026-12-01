@@ -41,14 +41,15 @@ const CYAN = ACCENTS.cyan;
 const EASE = [0.22, 1, 0.36, 1] as [number, number, number, number];
 
 const DEFAULT_SETTINGS: VoiceSettings = {
-  voice: 'en-US-EmmaMultilingualNeural',
-  language: 'en',
+  voice: 'uz-UZ-MadinaNeural',
+  language: 'uz',
   rate: 0,
   volume: 0,
   pitch: 0,
 };
 
 const LANGUAGE_TABS: Array<{ code: AudioLanguageCode; label: string; flag: string }> = [
+  { code: 'uz', label: "O'zbekcha", flag: '🇺🇿' },
   { code: 'en', label: 'English', flag: '🇺🇸' },
   { code: 'ru', label: 'Русский', flag: '🇷🇺' },
   { code: 'es', label: 'Español', flag: '🇪🇸' },
@@ -215,19 +216,35 @@ export default function AudioPage() {
     async (voice: AudioVoice) => {
       if (playingVoice === voice.id) {
         previewRef.current?.pause();
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
         setPlayingVoice(null);
         return;
       }
 
-      let url = previews[voice.id];
+      const cacheKey = `${voice.id}:${previewText.trim()}:${settings.rate}:${settings.pitch}`;
+      let url = previews[cacheKey];
       if (!url) {
         setPreviewLoading(voice.id);
         try {
-          const demo = await audioApi.generateDemo(voice.id, settings.language, previewText);
+          const demo = await audioApi.generateDemo(voice.id, settings.language, previewText, settings);
           const generatedUrl = audioFileUrl(demo.audioUrl);
-          setPreviews((prev) => ({ ...prev, [voice.id]: generatedUrl }));
+          setPreviews((prev) => ({ ...prev, [cacheKey]: generatedUrl }));
           url = generatedUrl;
         } catch (err) {
+          // Fallback to Web Speech API if browser supports it
+          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(
+              previewText.trim() || "Salom! Bu NurAuto studiyasining bepul ovoz generatori."
+            );
+            utter.lang = settings.language === 'uz' ? 'uz-UZ' : settings.language === 'ru' ? 'ru-RU' : settings.language === 'es' ? 'es-ES' : 'en-US';
+            utter.onend = () => setPlayingVoice(null);
+            setPlayingVoice(voice.id);
+            window.speechSynthesis.speak(utter);
+            return;
+          }
           toast.error(err instanceof Error ? err.message : uz.errors.demoFailed);
           return;
         } finally {
@@ -241,6 +258,8 @@ export default function AudioPage() {
       if (!audio) return;
       audio.src = url;
       audio.currentTime = 0;
+      audio.playbackRate = Math.max(0.5, Math.min(2.0, 1 + settings.rate / 100));
+      audio.volume = Math.max(0.1, Math.min(1.0, 1 + settings.volume / 100));
       setPlayingVoice(voice.id);
       try {
         await audio.play();
@@ -248,10 +267,10 @@ export default function AudioPage() {
         setPlayingVoice(null);
       }
     },
-    [playingVoice, previewText, previews, settings.language]
+    [playingVoice, previewText, previews, settings]
   );
 
-  // ── Voiceover generation ──
+  // ── Voiceover generation (Free Multi-Engine TTS via /api/tts) ──
   const handleGenerate = useCallback(async () => {
     if (!script) {
       setError(t.noScript);
@@ -261,18 +280,10 @@ export default function AudioPage() {
     setError('');
     const toastId = toast.loading(`${t.generating}...`);
     try {
-      // Job navbati orqali: Cloudflare 100s timeout (524) aylanib o'tiladi
-      const { id } = await jobsApi.start('audio', {
-        script,
-        voice: settings.voice,
-        language: settings.language,
-      });
-      const result = await waitForJob<VoiceoverResponse>(id, {
-        onJob: (job) => {
-          if (job.total > 0) {
-            toast.loading(`${job.message ?? t.generating} (${job.progress}/${job.total})`, { id: toastId });
-          }
-        },
+      const result = await audioApi.generateVoiceover(script, settings, (done, total) => {
+        if (total > 0) {
+          toast.loading(`${t.generating} (${done}/${total})`, { id: toastId });
+        }
       });
       setVoiceover(result);
       toast.success(`${result.totalParts} ${t.partsCount} · ${formatSize(result.totalSize)}`, { id: toastId });
@@ -447,7 +458,11 @@ export default function AudioPage() {
                   controls
                   preload="none"
                   src={audioFileUrl(part.audioUrl)}
-                  onPlay={() => setPlayingPart(part.part)}
+                  onPlay={(e) => {
+                    e.currentTarget.playbackRate = Math.max(0.5, Math.min(2.0, 1 + settings.rate / 100));
+                    e.currentTarget.volume = Math.max(0.1, Math.min(1.0, 1 + settings.volume / 100));
+                    setPlayingPart(part.part);
+                  }}
                   onPause={() => setPlayingPart(null)}
                   onEnded={() => setPlayingPart(null)}
                   className="mt-3 h-10 w-full"
@@ -561,7 +576,7 @@ export default function AudioPage() {
             <span className="badge badge-neutral text-[10px]">{voices.length} {t.voicesCount}</span>
           </div>
 
-          <div className="mb-5 grid grid-cols-3 gap-2">
+          <div className="mb-5 grid grid-cols-2 sm:grid-cols-4 gap-2">
             {LANGUAGE_TABS.map(({ code, label, flag }) => {
               const active = settings.language === code;
               return (

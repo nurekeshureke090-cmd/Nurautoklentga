@@ -1,7 +1,39 @@
-import { getDatabase } from './index.js';
+import { getDatabaseSafe } from './resilient.js';
 import type { Statement } from 'better-sqlite3';
 
-const db = getDatabase();
+/**
+ * Serverless muhitda SQLite bo'lmasligi mumkin. Bunda so'rovlar "no-op" bo'ladi:
+ * chaqiruv `.run()` → `{ changes: 0 }`, `.get()` → `undefined`, `.all()` → `[]`.
+ * Bu `auth` va `support` modullarini yiqilishdan saqlaydi (DB yo'q bo'lsa ham API tirik).
+ */
+function noopStatement(): Statement {
+  const run = () => ({ changes: 0, lastInsertRowid: 0 });
+  return {
+    run,
+    get: () => undefined,
+    all: () => [],
+    iterate: () => [][Symbol.iterator](),
+    pluck: () => noopStatement(),
+    expand: () => noopStatement(),
+    raw: () => noopStatement(),
+    columns: () => [],
+    bind: () => noopStatement(),
+    source: '',
+    reader: false,
+    readonly: true,
+    busy: false,
+  } as unknown as Statement;
+}
+
+const db = getDatabaseSafe();
+const stmt = (sql: string): Statement => {
+  if (!db) return noopStatement();
+  try {
+    return db.prepare(sql);
+  } catch {
+    return noopStatement();
+  }
+};
 
 // User queries
 export const userQueries: {
@@ -11,24 +43,24 @@ export const userQueries: {
   findById: Statement;
   update: Statement;
 } = {
-  create: db.prepare(`
+  create: stmt(`
     INSERT INTO users (google_id, email, name, avatar)
     VALUES (?, ?, ?, ?)
   `),
 
-  findByGoogleId: db.prepare(`
+  findByGoogleId: stmt(`
     SELECT * FROM users WHERE google_id = ?
   `),
 
-  findByEmail: db.prepare(`
+  findByEmail: stmt(`
     SELECT * FROM users WHERE email = ?
   `),
 
-  findById: db.prepare(`
+  findById: stmt(`
     SELECT * FROM users WHERE id = ?
   `),
 
-  update: db.prepare(`
+  update: stmt(`
     UPDATE users 
     SET name = ?, avatar = ?, updated_at = CURRENT_TIMESTAMP
     WHERE id = ?
@@ -44,28 +76,28 @@ export const sessionQueries: {
   deleteByUserId: Statement;
   deleteExpired: Statement;
 } = {
-  create: db.prepare(`
+  create: stmt(`
     INSERT INTO sessions (user_id, refresh_token, expires_at)
     VALUES (?, ?, ?)
   `),
 
-  findByRefreshToken: db.prepare(`
+  findByRefreshToken: stmt(`
     SELECT * FROM sessions WHERE refresh_token = ?
   `),
 
-  findByUserId: db.prepare(`
+  findByUserId: stmt(`
     SELECT * FROM sessions WHERE user_id = ?
   `),
 
-  delete: db.prepare(`
+  delete: stmt(`
     DELETE FROM sessions WHERE refresh_token = ?
   `),
 
-  deleteByUserId: db.prepare(`
+  deleteByUserId: stmt(`
     DELETE FROM sessions WHERE user_id = ?
   `),
 
-  deleteExpired: db.prepare(`
+  deleteExpired: stmt(`
     DELETE FROM sessions WHERE expires_at < CURRENT_TIMESTAMP
   `),
 };
@@ -80,35 +112,35 @@ export const youtubeQueries: {
   delete: Statement;
   deleteByUserId: Statement;
 } = {
-  create: db.prepare(`
+  create: stmt(`
     INSERT INTO youtube_accounts (
       user_id, channel_id, channel_name, channel_handle,
       thumbnail, subscriber_count, access_token, refresh_token, token_expiry
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `),
 
-  findByUserId: db.prepare(`
+  findByUserId: stmt(`
     SELECT * FROM youtube_accounts WHERE user_id = ?
   `),
 
-  findByChannelId: db.prepare(`
+  findByChannelId: stmt(`
     SELECT * FROM youtube_accounts WHERE channel_id = ?
   `),
 
-  update: db.prepare(`
+  update: stmt(`
     UPDATE youtube_accounts 
     SET channel_name = ?, channel_handle = ?, thumbnail = ?, subscriber_count = ?
     WHERE user_id = ?
   `),
 
-  updateTokens: db.prepare(`
+  updateTokens: stmt(`
     UPDATE youtube_accounts 
     SET access_token = ?, refresh_token = ?, token_expiry = ?
     WHERE user_id = ?
-  `),  delete: db.prepare(`
+  `),  delete: stmt(`
     DELETE FROM youtube_accounts WHERE user_id = ?`),
 
-  deleteByUserId: db.prepare(`
+  deleteByUserId: stmt(`
     DELETE FROM youtube_accounts WHERE user_id = ?`),
 };
 
@@ -120,24 +152,24 @@ export const supportQueries: {
   setStatus: Statement;
   delete: Statement;
 } = {
-  create: db.prepare(`
+  create: stmt(`
     INSERT INTO support_messages (user_id, email, category, subject, message)
     VALUES (?, ?, ?, ?, ?)
   `),
 
-  findAll: db.prepare(`
+  findAll: stmt(`
     SELECT * FROM support_messages ORDER BY created_at DESC LIMIT 200
   `),
 
-  findByStatus: db.prepare(`
+  findByStatus: stmt(`
     SELECT * FROM support_messages WHERE status = ? ORDER BY created_at DESC LIMIT 200
   `),
 
-  setStatus: db.prepare(`
+  setStatus: stmt(`
     UPDATE support_messages SET status = ? WHERE id = ?
   `),
 
-  delete: db.prepare(`
+  delete: stmt(`
     DELETE FROM support_messages WHERE id = ?
   `),
 };

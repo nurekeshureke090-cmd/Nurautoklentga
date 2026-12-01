@@ -10,6 +10,7 @@ import type {
   Niche,
   ResearchResult,
   AIAnalysisResponse,
+  VideoIdea,
   VideoIdeasResponse,
   ScoredIdea,
   Script,
@@ -123,7 +124,7 @@ export const demoAnalysis: AIAnalysisResponse = {
   metrics: { responseTime: 4300, totalTokens: 8700, model: 'gemini-3.6-flash' },
 };
 
-const rawIdeas = [
+const rawIdeas: VideoIdea[] = [
   {
     id: 1,
     title: 'Uyning tagida 20 yil yopiq qolgan eshik — bir kechada ochildi',
@@ -134,15 +135,15 @@ const rawIdeas = [
     viralScore: 92,
     estimatedCTR: '9.4%',
     estimatedRetention: '68%',
-    competition: 'Low' as const,
-    difficulty: 'Medium' as const,
+    competition: 'Low',
+    difficulty: 'Medium',
     estimatedDuration: '12-14 daqiqa',
-    thumbnailConcept: 'Yoritilmagan podval zinapoyasi, eshikdan tushayotgan yorug\'lik chizig\'i',
+    thumbnailConcept: 'Yoritilmagan podval zinapoyasi, og\'ir temir eshik tirqishidan tushayotgan sovuq ko\'k yorug\'lik va soya',
     thumbnailText: 'ESHIK ORQASIDA NIMA BOR?',
     searchKeywords: ['hidden door', 'basement mystery', 'house secrets'],
     targetAudience: 'Qo\'rqinchli hikoya va sirlarga qiziqan 16–34 yoshlar',
     seriesPotential: 8,
-    contentGapUsed: 'abandoned house',
+    contentGapUsed: 'horror',
     risks: ['Hikoya oxiri zaif bo\'lsa, tomoshabinlar norozi bo\'lishi mumkin'],
     nextPossibleVideos: ['Eshik ochilgach nima topildi?', 'Uyning avvalgi egalari qayerda?'],
   },
@@ -156,15 +157,15 @@ const rawIdeas = [
     viralScore: 95,
     estimatedCTR: '11.2%',
     estimatedRetention: '74%',
-    competition: 'Low' as const,
-    difficulty: 'Easy' as const,
+    competition: 'Low',
+    difficulty: 'Easy',
     estimatedDuration: '10-12 daqiqa',
     thumbnailConcept: 'Tungi xonada yorqin ekran yuzni yoritadi, soat 3:07 ko\'rinadi',
     thumbnailText: 'SOAT 3:07 DA QO\'NG\'IROQ',
     searchKeywords: ['3am call', 'phone call horror', 'dead friend call'],
     targetAudience: 'Paranormal hodisalarga ishonuvchi yosh auditoriya',
     seriesPotential: 9,
-    contentGapUsed: 'midnight knock',
+    contentGapUsed: 'horror',
     risks: ['Shunga o\'xshash hikoyalar ko\'p — ildimni kuchli qilish kerak'],
     nextPossibleVideos: ['Qo\'ng\'iroq yana keldi — bu safar taslim bo\'ldim'],
   },
@@ -178,15 +179,15 @@ const rawIdeas = [
     viralScore: 88,
     estimatedCTR: '8.9%',
     estimatedRetention: '71%',
-    competition: 'Medium' as const,
-    difficulty: 'Hard' as const,
+    competition: 'Medium',
+    difficulty: 'Hard',
     estimatedDuration: '14-16 daqiqa',
-    thumbnailConcept: 'Bir xil xona — ikki xil ko\'rinish, oynada aks boshqa',
+    thumbnailConcept: 'Bir xil xona — ikki xil ko\'rinish, oynada aks boshqa odam',
     thumbnailText: 'BU MENING UYIM EMAS',
     searchKeywords: ['wrong apartment', 'memory horror', 'parallel reality'],
     targetAudience: 'Ilmiy fantastika va psixologik triller muxlislari',
     seriesPotential: 7,
-    contentGapUsed: 'unexplained sounds',
+    contentGapUsed: 'horror',
     risks: ['Murakkab syujet — ssenariy juda puxta bo\'lishi kerak'],
     nextPossibleVideos: ['Oynadagi aks mening qo\'limni ko\'tarmadi'],
   },
@@ -197,18 +198,18 @@ const rawIdeas = [
     summary: 'Kuzatuvchi qishloq an\'analarini o\'rganib, har bir xonadonda takrorlanadigan marosimning ildizini topadi.',
     whyItWillWork: 'Mahalliy folklor + tadqiqot formati — hozir kuchli o\'sishda',
     targetEmotion: 'G\'alati tuyg\'u + qiziqish',
-    viralScore: 84,
-    estimatedCTR: '7.6%',
-    estimatedRetention: '63%',
-    competition: 'Low' as const,
-    difficulty: 'Easy' as const,
+    viralScore: 91,
+    estimatedCTR: '9.6%',
+    estimatedRetention: '69%',
+    competition: 'Low',
+    difficulty: 'Easy',
     estimatedDuration: '11-13 daqiqa',
-    thumbnailConcept: 'Tungi qishloq ko\'chasi, barcha oynalar yopiq, oydin tunda bitta ochiq oyna',
-    thumbnailText: 'TUN YARIMIDA OYNALAR',
+    thumbnailConcept: 'Tungi qishloq ko\'chasi, barcha oynalar yopiq, oydin tunda bitta ochiq oynadan qarayotgan siluet',
+    thumbnailText: 'OYNAGA QARAMA!',
     searchKeywords: ['village folklore', 'window at night', 'turkic legends'],
     targetAudience: 'Folklor va madaniyatga qiziqadigan keng auditoriya',
     seriesPotential: 8,
-    contentGapUsed: 'what happened next',
+    contentGapUsed: 'horror',
     risks: ['Folklor materiallari tekshirilmasa ishonchsiz ko\'rinishi mumkin'],
     nextPossibleVideos: ['Buvilarning taqiqlagan ikkinchi narsasi'],
   },
@@ -219,18 +220,18 @@ const rawIdeas = [
     summary: 'Haydovchi har kuni o\'tadigan yo\'lidagi sirli uyni kuzatadi va bir kuni to\'xtashga qaror qiladi.',
     whyItWillWork: '"Har kuni ko\'radigan joy" siri — tomoshabin ham o\'z hayotidan misol keltiradi',
     targetEmotion: 'Qo\'rquv + qiziqish',
-    viralScore: 86,
-    estimatedCTR: '8.1%',
-    estimatedRetention: '66%',
-    competition: 'Medium' as const,
-    difficulty: 'Medium' as const,
+    viralScore: 89,
+    estimatedCTR: '9.1%',
+    estimatedRetention: '67%',
+    competition: 'Medium',
+    difficulty: 'Medium',
     estimatedDuration: '12-15 daqiqa',
-    thumbnailConcept: 'Kechki yo\'l, chetda yorug\' derazali uy, oldinda mashina faralari',
-    thumbnailText: 'YO\'L CHETIDAGI UY',
+    thumbnailConcept: 'Kechki tumanli yo\'l, chetda yolg\'iz yorug\' derazali eski uy, oldinda mashina faralari',
+    thumbnailText: 'YO\'L CHETIDAGI UY SIRI',
     searchKeywords: ['roadside house', 'never seen owner', 'driving horror'],
     targetAudience: 'Uzun yo\'l va sayohat mavzulariga qiziqadiganlar',
     seriesPotential: 6,
-    contentGapUsed: 'silent forest',
+    contentGapUsed: 'horror',
     risks: ['Sekin rivojlanish — ildimga alohida e\'tibor'],
     nextPossibleVideos: ['Ichkarida meni kimdir kutib turardi'],
   },
@@ -241,154 +242,378 @@ const rawIdeas = [
     summary: 'Kemping paytida topilgan kassetadagi ovoz 3 kundan keyin sodir bo\'ladigan voqeani aytadi — va o\'sha kun keladi.',
     whyItWillWork: 'VHS/nostalgiya + vaqt paradoksi — hozirgi retro trend bilan mos',
     targetEmotion: 'Sovuq ter + hayrat',
-    viralScore: 90,
-    estimatedCTR: '10.1%',
-    estimatedRetention: '72%',
-    competition: 'Low' as const,
-    difficulty: 'Hard' as const,
+    viralScore: 94,
+    estimatedCTR: '10.8%',
+    estimatedRetention: '73%',
+    competition: 'Low',
+    difficulty: 'Hard',
     estimatedDuration: '13-16 daqiqa',
-    thumbnailConcept: 'Eski kasseta va magnitofon, qorong\'u chodir ichida chiroq yorug\'ida',
+    thumbnailConcept: 'Eski kasseta va magnitofon, qorong\'u o\'rmon chodiri ichida fonar yorug\'ida',
     thumbnailText: 'SEN ALLAQACHON KECHIKKAN',
     searchKeywords: ['old tape found', 'cassette message', 'time warning horror'],
     targetAudience: 'Retro va paranormal muxlislari',
     seriesPotential: 8,
-    contentGapUsed: 'what happened next',
+    contentGapUsed: 'horror',
     risks: ['Texnik jihatlar (kasseta ovozi) sifatli bo\'lishi shart'],
     nextPossibleVideos: ['Kasseta davomi — 3 kundan keyin yana'],
   },
+  {
+    id: 7,
+    title: 'Tungi smenadagi qorovul: "7-qavatda lift o\'zi to\'xtaydi — lekin bino 6 qavatli"',
+    hook: 'Men yangi ishga kirganimda menga bitta qoidani aytishdi: lift 7-raqamni ko\'rsatsa, eshikdan chiqma.',
+    summary: 'Kasalxona eski binosida tungi navbatchi bo\'lib ishlagan yigit liftning mavjud bo\'lmagan 7-qavatga ko\'tarilganini kameraga muhrlaydi.',
+    whyItWillWork: 'Tungi smena qoidalari ("Rules horror") YouTube\'da eng yuqori CTR beradigan format',
+    targetEmotion: 'Klaustrofobiya + hayajon',
+    viralScore: 96,
+    estimatedCTR: '11.8%',
+    estimatedRetention: '76%',
+    competition: 'Low',
+    difficulty: 'Easy',
+    estimatedDuration: '12-14 daqiqa',
+    thumbnailConcept: 'Eski lift ichidan ko\'rinish, qizil yonib turgan "7" raqami, yarim ochiq eshik ortida qorong\'u yo\'lak',
+    thumbnailText: '7-QAVATGA CHIQMA!',
+    searchKeywords: ['elevator horror', 'night shift rules', '7th floor mystery'],
+    targetAudience: 'Tungi smena va shahar afsonalari muxlislari',
+    seriesPotential: 9,
+    contentGapUsed: 'horror',
+    risks: ['Qoidalar ro\'yxati mantiqiy bog\'lanishi zarur'],
+    nextPossibleVideos: ['Qorovul daftaridagi 4-qoida nima edi?'],
+  },
+  {
+    id: 8,
+    title: 'O\'rmon markazidagi zina — u hech qayerga olib bormaydi, lekin tepada ovoz bor',
+    hook: 'Qidiruv-qutqaruv guruhida 8 yil ishladim. O\'rmonda yolg\'iz turgan zinani ko\'rsangiz, yaqinlashmang.',
+    summary: 'Tog\'li o\'rmonda yo\'qolgan sayyohni qidirayotgan qutqaruvchilar daraxtlar orasida beton zinapoyaga duch kelishadi.',
+    whyItWillWork: 'Qutqaruvchilar hikoyalari va o\'rmon sirlari doimiy ravishda millionlab ko\'rish yig\'adi',
+    targetEmotion: 'Sirli qo\'rquv + qiziqish',
+    viralScore: 93,
+    estimatedCTR: '10.4%',
+    estimatedRetention: '72%',
+    competition: 'Low',
+    difficulty: 'Medium',
+    estimatedDuration: '13-15 daqiqa',
+    thumbnailConcept: 'Qalin tumanli o\'rmon o\'rtasida hech qayerga ulanmagan eski tosh zina, tepasida qizil chiroq',
+    thumbnailText: 'ZINAGA QADAM BOSMA',
+    searchKeywords: ['stairs in the woods', 'search and rescue horror', 'forest mystery'],
+    targetAudience: 'Tabiat va mistik voqealar muxlislari',
+    seriesPotential: 9,
+    contentGapUsed: 'horror',
+    risks: ['Atmosferani ovoz dizayni bilan ushlab turish kerak'],
+    nextPossibleVideos: ['Ikkinchi qutqaruvchi nima uchun o\'rmondan qaytmadi?'],
+  },
+  {
+    id: 9,
+    title: '1943-yilgi okop kundaligi: "Tunda ikkala tomon ham o\'q uzishni to\'xtatdi"',
+    hook: 'Buvam urushdan qaytganida bitta medal va qora charm daftar olib kelgan. Uni o\'limidan oldin ochishga ruxsat bermadi.',
+    summary: 'Ikkinchi jahon urushida qamalda qolgan bo\'linma tuman ichida dushman emas, balki uchinchi noma\'lum kuchga duch kelgani haqida tarixiy-hujjatli hikoya.',
+    whyItWillWork: 'Urush tarixi + ochilmagan arxiv kundaligi katta yoshdagi va yosh auditoriyani birdek tortadi',
+    targetEmotion: 'Hayrat + tarixiy zo\'riqish',
+    viralScore: 94,
+    estimatedCTR: '10.6%',
+    estimatedRetention: '75%',
+    competition: 'Low',
+    difficulty: 'Medium',
+    estimatedDuration: '14-17 daqiqa',
+    thumbnailConcept: '1943-yilgi tungi okop, tuman ichida askar silueti va eski sariq chiroq yorug\'idagi kundalik',
+    thumbnailText: '1943: MAXFIY KUNDALIK',
+    searchKeywords: ['war stories', 'trench diary 1943', 'unexplained war history'],
+    targetAudience: 'Harbiy tarix va hujjatli hikoyalar muxlislari',
+    seriesPotential: 8,
+    contentGapUsed: 'war_stories',
+    risks: ['Tarixiy detallar aniq bo\'lishi kerak'],
+    nextPossibleVideos: ['Arxivdan topilgan 2-xat: Komandir buyrug\'i'],
+  },
+  {
+    id: 10,
+    title: 'Qadimgi Samarqand ostidagi yopiq tunnel — arxeologlar nima uchun qazishni to\'xtatdi?',
+    hook: '1978-yilgi ekspeditsiya hisobotining oxirgi 4 sahifasi haligacha maxfiy saqlanadi...',
+    summary: 'Qadimiy shahar ostidagi yerosti suv yo\'llarini o\'rgangan arxeologlar guruhi muhrlangan xonaga duch keladi va ekspeditsiya bir kechada yopiladi.',
+    whyItWillWork: 'Markaziy Osiyo tarixi va arxeologik sirlar — raqobatsiz va juda qiziqarli mavzu',
+    targetEmotion: 'Kashfiyot + sir',
+    viralScore: 95,
+    estimatedCTR: '11.4%',
+    estimatedRetention: '74%',
+    competition: 'Low',
+    difficulty: 'Easy',
+    estimatedDuration: '12-15 daqiqa',
+    thumbnailConcept: 'Qadimgi g\'ishtli yerosti tonneli, mash\'ala yorug\'ida ko\'ringan bronza muhrli darvoza',
+    thumbnailText: '1978: YOPILGAN QAZILMA',
+    searchKeywords: ['ancient samarkand', 'underground tunnel history', 'forbidden archaeology'],
+    targetAudience: 'Tarix, sivilizatsiyalar va arxeologiya muxlislari',
+    seriesPotential: 9,
+    contentGapUsed: 'history',
+    risks: ['Afsona va tarixiy faktni muvozanatda berish lozim'],
+    nextPossibleVideos: ['Buxoro arkining yerosti yo\'li qayerga olib boradi?'],
+  },
+  {
+    id: 11,
+    title: 'Kuzatuv kamerasi soat 02:14 da o\'z-o\'zidan burildi — uyda yolg\'iz edim',
+    hook: 'Yangi xavfsizlik kamerasini o\'rnatganimda telefonga bildirishnoma keldi: "Mehmonxonada harakat aniqlandi".',
+    summary: 'Aqlli uy tizimi tunda egasi uxlab yotganida uy ichida kimdir yurganini qayd etadi, ammo eshiklar ichkaridan qulflangan edi.',
+    whyItWillWork: 'Smart-home va kuzatuv kamerasi kadrlari zamonaviy tomoshabinda eng kuchli qo\'rquv uyg\'otadi',
+    targetEmotion: 'Xavotir + shok',
+    viralScore: 93,
+    estimatedCTR: '10.9%',
+    estimatedRetention: '71%',
+    competition: 'Low',
+    difficulty: 'Easy',
+    estimatedDuration: '10-13 daqiqa',
+    thumbnailConcept: 'Tungi yashil infraqizil kamera kadri (CCTV), koridorda turgan soya va "02:14 REC" yozuvi',
+    thumbnailText: 'KAMERA BUNI YOZIB OLDI',
+    searchKeywords: ['security camera horror', 'home alone at night', 'cctv caught'],
+    targetAudience: 'Zamonaviy triller va real voqealar auditoriyasi',
+    seriesPotential: 8,
+    contentGapUsed: 'horror',
+    risks: ['Kulminatsiyani 8-daqiqagacha ushlab turish kerak'],
+    nextPossibleVideos: ['Ikkinchi kamera chordoqda nimani ko\'rsatdi?'],
+  },
+  {
+    id: 12,
+    title: 'El Susurro del Sótano: La puerta que nadie abrió en 30 años',
+    hook: 'Mudarse a una casa antigua en las afueras parecía un sueño, hasta que escuchamos tres golpes desde abajo...',
+    summary: 'Una familia descubre una trampilla sellada con cadenas bajo la alfombra del comedor y grabaciones antiguas del propietario anterior.',
+    whyItWillWork: 'El formato de misterio doméstico tiene altísima retención en el mercado hispanohablante',
+    targetEmotion: 'Suspenso + escalofrío',
+    viralScore: 94,
+    estimatedCTR: '10.7%',
+    estimatedRetention: '73%',
+    competition: 'Low',
+    difficulty: 'Easy',
+    estimatedDuration: '12-14 daqiqa',
+    thumbnailConcept: 'Trampilla antigua con cadenas rotas en un sótano oscuro iluminada por una linterna roja',
+    thumbnailText: 'NO ABRAS EL SÓTANO',
+    searchKeywords: ['horror espanol', 'puerta secreta', 'historia real terror'],
+    targetAudience: 'Audiencia hispanohablante de historias de terror y misterio',
+    seriesPotential: 9,
+    contentGapUsed: 'horror_espanol',
+    risks: ['Mantener ritmo tenso desde el primer minuto'],
+    nextPossibleVideos: ['Las cintas encontradas en el sótano'],
+  },
 ];
 
-const scored = (raw: (typeof rawIdeas)[number], score: number): ScoredIdea => ({
+const scored = (raw: VideoIdea, score: number): ScoredIdea => ({
   ...raw,
   score,
   scoreBreakdown: {
-    viralPotential: score >= 92 ? 96 : score >= 88 ? 90 : 84,
-    competitionGap: score >= 92 ? 94 : score >= 88 ? 88 : 80,
-    audienceFit: 92,
-    originality: score >= 90 ? 95 : 86,
-    executionFeasibility: score >= 88 ? 90 : 84,
+    viralPotential: Math.min(99, score + 3),
+    competitionGap: Math.min(98, score + 1),
+    audienceFit: 93,
+    originality: Math.max(85, score - 1),
+    executionFeasibility: Math.max(86, score - 2),
   },
 });
 
-export const demoIdeas: VideoIdeasResponse = {
-  ideas: rawIdeas.map((r) => ({ ...r })),
-  topIdeas: [scored(rawIdeas[0]!, 92), scored(rawIdeas[1]!, 95), scored(rawIdeas[2]!, 88)],
-};
+let ideaCallCounter = 0;
 
-export const demoScript: Script = {
-  title: 'Kechasi soat 3:07 da telefonimga qo\'ng\'iroq keldi',
-  hook: 'Raqam mening 2 yil avval vafot etgan do\'stimnikiga tegishli edi...',
-  structure: [
-    {
-      part: 1,
-      timecode: '00:00',
-      type: 'intro',
-      content: 'Men bu hikoyani hech kimga aytmaganman. Sababi — menga hech kim ishonmaydi. Lekin kamera oldida gapirishga tayyorman.\n\nHammasi o\'sha payshanba kechasida boshlandi. Soat 23:47 edi, men ishdan qaytgan edim...',
-      visual: 'Tungi xona, yuz yoritilmagan, ekran aksi',
-      audio: 'Past qo\'ng\'iroq ohangi, yomg\'ir ovozi',
-      tone: 'Jim, sirli',
+export function generateDemoIdeas(niche?: string): VideoIdeasResponse {
+  ideaCallCounter += 1;
+  // Filter or prioritize by niche, then rotate by ideaCallCounter so every click gives fresh ideas
+  const preferred = niche
+    ? rawIdeas.filter((i) => i.contentGapUsed === niche)
+    : [];
+  const others = rawIdeas.filter((i) => !preferred.includes(i));
+  const combined = [...preferred, ...others];
+
+  const offset = ((ideaCallCounter - 1) * 3) % combined.length;
+  const rotated = [
+    ...combined.slice(offset),
+    ...combined.slice(0, offset),
+  ].slice(0, 6);
+
+  const ideas = rotated.map((item, idx) => ({
+    ...item,
+    id: idx + 1,
+  }));
+
+  const sortedForTop = [...ideas]
+    .sort((a, b) => b.viralScore - a.viralScore)
+    .slice(0, 3)
+    .map((idea) => scored(idea, idea.viralScore));
+
+  return {
+    ideas,
+    topIdeas: sortedForTop,
+  };
+}
+
+export const demoIdeas: VideoIdeasResponse = generateDemoIdeas('horror');
+
+const COLOR_PALETTES = [
+  { primary: '#0b1020', secondary: '#1b2440', accent: '#22d3ee', highlight: '#f0abfc' },
+  { primary: '#140b1c', secondary: '#2d1238', accent: '#f43f5e', highlight: '#fbbf24' },
+  { primary: '#081814', secondary: '#12352c', accent: '#10b981', highlight: '#a7f3d0' },
+  { primary: '#1a1108', secondary: '#362210', accent: '#f59e0b', highlight: '#fde68a' },
+];
+
+export function buildDemoThumbnail(idea?: Partial<VideoIdea>): Thumbnail {
+  const title = idea?.title?.trim() || 'Uyning tagida 20 yil yopiq qolgan eshik — bir kechada ochildi';
+  const conceptText =
+    idea?.thumbnailConcept?.trim() ||
+    `${title} — yuqori kontrastli kinematografik YouTube miniatyura sahnasi, kuchli soya va dramatik yorug'lik.`;
+  const primaryOverlay =
+    idea?.thumbnailText?.trim()?.toUpperCase() ||
+    title.split('—')[0]!.trim().slice(0, 28).toUpperCase();
+  const secondaryOverlay =
+    idea?.title?.includes('—')
+      ? idea.title.split('—')[1]!.trim().toUpperCase().slice(0, 36)
+      : (idea?.targetEmotion?.toUpperCase() || 'HAQIQIY VOQEA');
+
+  const paletteIdx = Math.abs((idea?.id ?? title.length) % COLOR_PALETTES.length);
+  const colors = COLOR_PALETTES[paletteIdx]!;
+
+  const prompt = `Cinematic 4K YouTube thumbnail, ${conceptText}. Topic: "${title}". Dramatic rim lighting, deep atmospheric shadows, ultra-detailed photorealistic textures, intense suspenseful mood, movie poster composition, high contrast color grading (${colors.accent} and ${colors.highlight} accents), 16:9 aspect ratio, no watermark`;
+
+  return {
+    concept: `${conceptText}. Mavzu: "${title}". Qorong'u fon va markaziy ob'ektda keskin yorug'lik kontrasti.`,
+    prompt,
+    visualElements: {
+      background: `Qorong'u va tumanli muhit — "${title}" atmosferasiga mos chuqur soyalar`,
+      foreground: conceptText,
+      focus: `Asosiy sirli detal va "${primaryOverlay}" yozuvi uchun bo'sh kontrast zona`,
+      hiddenDetails: [
+        'Orqa fonda zo\'rg\'a ko\'rinadigan sirli siluet',
+        'Yorug\'lik chizig\'ida chang zarralari va keskin soya',
+      ],
     },
-    {
-      part: 2,
-      timecode: '03:12',
-      type: 'story_1',
-      content: 'Telefon 3:07 da jiringladi. Ekranda do\'stim Azizning raqami ko\'rindi — u 2 yil oldin avtohalokatda vafot etgan edi.\n\nQo\'ng\'iroqni qabul qilganimda karnaydan avval sukunat, keyin... mening o\'z ovozim eshitildi: "Ertaga ertalab mashinaga o\'tirma."',
-      visual: 'Telefon ekrani yaqin plan, soat 3:07',
-      audio: 'Telefon jiringlashi, sukunat, nafas ovozi',
-      tone: 'Zo\'riqish, qo\'rquv',
+    colors,
+    textOverlay: {
+      primary: primaryOverlay,
+      secondary: secondaryOverlay,
     },
-    {
-      part: 3,
-      timecode: '06:48',
-      type: 'story_2',
-      content: 'Ertalab men qo\'ng\'iroqni tushimga yozdim. Ammo qo\'lim tebranib qoldi — mashinaga o\'tirmadim, piyoda ketdim.\n\nO\'sha kuni meni kutib turgan mashinaga boshqa birov o\'tirdi... va halokat aynan o\'sha mashinada sodir bo\'ldi.',
-      visual: 'Ertalabki ko\'cha, mashina ketayotgani, orqaga qaragan odam',
-      audio: 'Shahar shovqini, keskin tormoz ovozi',
-      tone: 'Hayajon, tushunmovchilik',
+    composition: {
+      rule: 'Rule of Thirds',
+      subjectPosition: 'Right third',
+      textPosition: 'Top left',
+      depthLayers: 3,
     },
-    {
-      part: 4,
-      timecode: '09:35',
-      type: 'story_3',
-      content: 'Men do\'stimning qabriga bordim. Qabr ustida — yangi gullar. Kimdir o\'sha kuni ertalab tashrif buyurgan edi.\n\nQorovul: "Kecha ham kelishgandi... o\'zingizga o\'xshagan yigit. Xuddi sizning ko\'rinishingizda edi", dedi.',
-      visual: 'Qabriston, tong yorug\'ida gullar, qorovul silueti',
-      audio: 'Shamol, qushlar ovozi',
-      tone: 'Jim, sovuq',
-    },
-    {
-      part: 5,
-      timecode: '12:20',
-      type: 'conclusion',
-      content: 'O\'shandan beri har payshanba soat 3:07 da telefonim jiringlaydi. Qo\'ng\'iroq qabul qilsam — mening ovozim keyingi haftadagi voqeani ogohlantiradi.\n\nMen endi bilaman: qo\'ng\'iroqni qabul qilmaslik — o\'sha kuni sodir bo\'ladigan halokatning sababi.',
-      visual: 'Tungi xona, jiringlayotgan telefon, qo\'l uzatilmaydi',
-      audio: 'Telefon jiringlashi — jim qoladi',
-      tone: 'Motamsaro, yakuniy',
-    },
-    {
-      part: 6,
-      timecode: '14:58',
-      type: 'outro',
-      content: 'Agar sizning telefoningizga ham noma\'lum raqamdan 3:07 da qo\'ng\'iroq kelgan bo\'lsa — izohda yozing. Faqat... qo\'ng\'iroqni qabul qilmang.\n\nObuna bo\'ling, keyingi hikoya sizniki bo\'lishi mumkin.',
-      visual: 'Qorong\'i kadr, kanal logotipi, obuna tugmasi',
-      audio: 'Sukunat, nafas, musiqa asta oshadi',
-      tone: 'Sirli, chaqiruv',
-    },
-  ],
-  metadata: {
-    totalDuration: '16:10',
-    wordCount: 2350,
-    estimatedWordsPerMinute: 145,
-    tone: 'Qorong\'u, jiddiy',
-    difficulty: 'Medium',
-    productionTips: [
-      'Birinchi 15 soniyada ildimni to\'liq aytib bering — shovqinli joyda ham kuzatiladi',
-      'Har bir sahna uchun alohida fon ovozi yozib oling — bir xil fon zeriktiradi',
-      'Hikoya qahramoni nomini o\'zgartirish imkoniyatini qoldiring',
-      'Video oxirida "keyingi hikoya" haqida 5 soniyalik tizer qo\'shing',
+    mood: idea?.targetEmotion || 'Qorong\'u, jiddiy, sirli',
+    style: 'Realistik, kinematografik 4K, YouTube yuqori CTR uslubi',
+  };
+}
+
+export const demoThumbnail: Thumbnail = buildDemoThumbnail(rawIdeas[0]);
+
+export function buildDemoScript(idea?: Partial<VideoIdea>): Script {
+  const title = idea?.title?.trim() || rawIdeas[0]!.title;
+  const hook = idea?.hook?.trim() || rawIdeas[0]!.hook;
+  const summary = idea?.summary?.trim() || rawIdeas[0]!.summary;
+  const concept = idea?.thumbnailConcept?.trim() || rawIdeas[0]!.thumbnailConcept;
+
+  return {
+    title,
+    hook,
+    structure: [
+      {
+        part: 1,
+        timecode: '00:00',
+        type: 'intro',
+        content: `${hook}\n\nMen bu voqeani uzoq vaqt hech kimga aytmadim. Lekin bugun barcha tafsilotlarni ochiq aytib bermoqchiman: ${summary}`,
+        visual: `Cinematic opening shot: ${concept}, dark moody lighting, slow camera push-in`,
+        audio: 'Past atmosfera shovqini, yurak urishi va sokin kirish ohangi',
+        tone: 'Jim, sirli',
+        durationSeconds: 30,
+      },
+      {
+        part: 2,
+        timecode: '02:45',
+        type: 'story_1',
+        content: `Hammasi oddiy kechada boshlandi. "${title}" haqida ilk belgilar paydo bo'lganida hech kim bunga jiddiy e'tibor bermagan edi.\n\nAmmo birinchi kechadayoq g'alati tovushlar va tushunarsiz izlar paydo bo'la boshladi.`,
+        visual: `First clue scene for "${title}", dim corridor with flickering warm light and deep blue shadows`,
+        audio: 'Sekin qadam tovushi, eshik g\'ichirlashi',
+        tone: 'Zo\'riqish, qiziqish',
+        durationSeconds: 35,
+      },
+      {
+        part: 3,
+        timecode: '06:10',
+        type: 'story_2',
+        content: `Ikkinchi kuni vaziyat butunlay o'zgardi. Biz topgan dalillar bu shunchaki tasodif emasligini ko'rsatdi.\n\nYaqinroq borib tekshirganimizda, u yerda yillar davomida yashirilgan haqiqat yuzaga chiqdi.`,
+        visual: `Close-up dramatic reveal of hidden object in shadows, flashlight beam cutting through dust, "${concept}"`,
+        audio: 'Keskin sukunat va past bas chastotali taranglik',
+        tone: 'Hayajon, qo\'rquv',
+        durationSeconds: 35,
+      },
+      {
+        part: 4,
+        timecode: '09:30',
+        type: 'story_3',
+        content: `Eng dahshatli qismi tun yarmidan keyin sodir bo'ldi. Biz kutmagan voqea barcha taxminlarimizni ostin-ustun qildi.\n\nO'sha lahzada orqaga yo'l yo'qligini tushundik.`,
+        visual: `Climax scene: high contrast silhouette standing at the threshold, dramatic rim lighting, "${title}"`,
+        audio: 'Shamol uvillashi, tez nafas olish ovozi',
+        tone: 'Kulminatsiya, sovuq',
+        durationSeconds: 40,
+      },
+      {
+        part: 5,
+        timecode: '12:15',
+        type: 'conclusion',
+        content: `Oradan vaqt o'tdi, lekin o'sha kechagi savollar haligacha ochiq qolmoqda.\n\nBa'zi sirlarni hech qachon ochmagan ma'qul ekanini endi aniq bilaman.`,
+        visual: `Aftermath wide shot at dawn, cold mist over the location, quiet eerie atmosphere`,
+        audio: 'Sekin pasayuvchi fortepiano ohangi',
+        tone: 'Motamsaro, yakuniy',
+        durationSeconds: 30,
+      },
+      {
+        part: 6,
+        timecode: '14:30',
+        type: 'outro',
+        content: `Agar sizda ham shunga o'xshash voqea sodir bo'lgan bo'lsa — izohlarda yozib qoldiring.\n\nKanalga obuna bo'ling va qo'ng'iroqchani bosing — keyingi hikoya yanada qorong'uroq bo'ladi.`,
+        visual: `Dark atmospheric end screen frame, subtle glowing particles, cinematic 16:9`,
+        audio: 'Sukunat va yakuniy akkord',
+        tone: 'Sirli, chaqiruv',
+        durationSeconds: 20,
+      },
     ],
-  },
-};
+    metadata: {
+      totalDuration: '15:20',
+      wordCount: 2240,
+      estimatedWordsPerMinute: 145,
+      tone: idea?.targetEmotion || 'Qorong\'u, jiddiy',
+      difficulty: idea?.difficulty || 'Medium',
+      productionTips: [
+        'Birinchi 15 soniyada ildimni (hook) to\'liq va aniq o\'qing',
+        'Har bir qism uchun Google Flow orqali 16:9 kinematografik kadrlar yarating',
+        'Kulminatsiya qismida ovozdan oldin 1.5 soniyalik sukunat qoldiring',
+      ],
+    },
+  };
+}
 
-export const demoThumbnail: Thumbnail = {
-  concept: 'Tungi xonada yuzi telefon ekrani bilan yoritilgan hikoyachi — soat 3:07 katta qilib yozilgan. Qorong\'u fon, izolyatsiya tuyg\'usi.',
-  prompt: "Cinematic dark thumbnail, young man's face lit only by phone screen glow at night, big digital clock reading 3:07, deep shadows, teal and magenta rim light, hyper-detailed, dramatic contrast, 16:9",
-  visualElements: {
-    background: 'To\'liq qora xona, derazadan tushayotgan ko\'k tun yorug\'i',
-    foreground: 'Yigitning yelkalari va qo\'lidagi telefon',
-    focus: 'Telefon ekranidagi "3:07" va yuzning aksi',
-    hiddenDetails: ['Ekran aksida derazada turgan siluet', 'Soatning sekundlari muzlab qolgan'],
-  },
-  colors: { primary: '#0b1020', secondary: '#1b2440', accent: '#22d3ee', highlight: '#f0abfc' },
-  textOverlay: { primary: 'SOAT 3:07', secondary: 'QO\'NG\'IROQNI QABUL QILMA' },
-  composition: { rule: 'Third', subjectPosition: 'Right third', textPosition: 'Bottom left', depthLayers: 3 },
-  mood: 'Qorong\'u, jiddiy',
-  style: 'Realistik, kinematografik',
-};
+export const demoScript: Script = buildDemoScript(rawIdeas[0]);
 
 // ── Audio (voiceover studio) ──
 export const demoAudioLanguages: AudioLanguages = {
+  uz: {
+    name: "O'zbekcha",
+    voices: [
+      { id: 'uz-UZ-MadinaNeural', name: 'Madina (Neural)', gender: 'Female', description: "O'zbekcha, tabiiy ayol ovozi" },
+      { id: 'uz-UZ-SardorNeural', name: 'Sardor (Neural)', gender: 'Male', description: "O'zbekcha, chuqur erkak ovozi" },
+    ],
+  },
   en: {
     name: 'English',
     voices: [
-      { id: 'en-US-EmmaMultilingualNeural', name: 'Emma', gender: 'Female', description: 'US, ayol, multilingual' },
-      { id: 'en-US-GuyNeural', name: 'Guy', gender: 'Male', description: 'US, erkak, iliq' },
-      { id: 'en-US-AriaNeural', name: 'Aria', gender: 'Female', description: 'US, ayol, professional' },
+      { id: 'en-US-ChristopherNeural', name: 'Christopher (Narrator)', gender: 'Male', description: 'US, erkak, hikoyachi / kino' },
+      { id: 'en-US-EmmaMultilingualNeural', name: 'Emma (Multilingual)', gender: 'Female', description: 'US, ayol, tabiiy multilingual' },
+      { id: 'en-US-GuyNeural', name: 'Guy (Deep)', gender: 'Male', description: 'US, erkak, iliq va jiddiy' },
+      { id: 'en-US-AriaNeural', name: 'Aria (Studio)', gender: 'Female', description: 'US, ayol, professional studiya' },
+      { id: 'en-GB-RyanNeural', name: 'Ryan (British)', gender: 'Male', description: 'UK, Britaniya erkak ovozi' },
     ],
   },
   ru: {
     name: 'Русский',
     voices: [
-      { id: 'ru-RU-SvetlanaNeural', name: 'Svetlana', gender: 'Female', description: 'RU, ayol' },
-      { id: 'ru-RU-DmitryNeural', name: 'Dmitry', gender: 'Male', description: 'RU, erkak' },
-      { id: 'ru-RU-DariyaNeural', name: 'Dariya', gender: 'Female', description: 'RU, ayol, yosh' },
+      { id: 'ru-RU-DmitryNeural', name: 'Dmitry (Диктор)', gender: 'Male', description: 'RU, erkak, chuqur hikoyachi' },
+      { id: 'ru-RU-SvetlanaNeural', name: 'Svetlana (Естественный)', gender: 'Female', description: 'RU, ayol, tabiiy' },
+      { id: 'ru-RU-DariyaNeural', name: 'Dariya (Студия)', gender: 'Female', description: 'RU, ayol, yosh va aniq' },
     ],
   },
   es: {
     name: 'Español',
     voices: [
-      { id: 'es-ES-ElviraNeural', name: 'Elvira', gender: 'Female', description: 'ES, ayol' },
-      { id: 'es-ES-AlvaroNeural', name: 'Alvaro', gender: 'Male', description: 'ES, erkak' },
-      { id: 'es-MX-DaliaNeural', name: 'Dalia', gender: 'Female', description: 'MX, ayol' },
+      { id: 'es-ES-AlvaroNeural', name: 'Alvaro (Narrador)', gender: 'Male', description: 'ES, erkak, chuqur ovoz' },
+      { id: 'es-ES-ElviraNeural', name: 'Elvira (Natural)', gender: 'Female', description: 'ES, ayol, tabiiy' },
+      { id: 'es-MX-DaliaNeural', name: 'Dalia (México)', gender: 'Female', description: 'MX, ayol, Lotin Amerikasi' },
     ],
   },
 };
@@ -446,9 +671,30 @@ function demoStill(label: string, hue: number): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
-/** Same prompt template the backend's ImageService.enhancePrompt() builds */
-function demoImagePrompt(visual: string): string {
-  return `Cinematic 4K, YouTube thumbnail quality, ${visual}, horror atmosphere, dramatic lighting, high contrast, photorealistic, movie poster style, 16:9 aspect ratio`;
+const SHOT_ANGLES = [
+  'wide establishing shot, full environment visible',
+  'medium shot, subject centered, shallow depth of field',
+  'close-up on the most frightening detail',
+  'low angle shot looking up, threatening atmosphere',
+  'shot from behind the subject, looking into the darkness',
+  'extreme close-up, partial shadow across the frame',
+  'distant silhouette in a long corridor, heavy fog',
+  'high angle shot looking down, subject small in the frame',
+];
+
+/** Clean scene description for #01, #02... Flow template (no repetitive style/continuity clutter) */
+function demoImagePrompt(visual: string, shotIndex = 0, _totalShots = 1): string {
+  const cleaned = visual
+    .replace(/^Cinematic opening shot:\s*/i, '')
+    .replace(/^First clue scene for\s*/i, 'Scene of ')
+    .replace(/^Close-up dramatic reveal of\s*/i, 'Close-up of ')
+    .replace(/^Climax scene:\s*/i, '')
+    .replace(/^Aftermath wide shot\s*/i, 'Wide shot ')
+    .replace(/,?\s*cinematic 16:9/gi, '')
+    .trim();
+  if (shotIndex === 0) return cleaned;
+  const angle = SHOT_ANGLES[shotIndex % SHOT_ANGLES.length];
+  return `${cleaned}, ${angle}`;
 }
 
 export const demoImages: ImageGenerationResponse = {
@@ -498,32 +744,299 @@ export function demoRespond(method: string, endpoint: string, body?: unknown): u
   if (key === 'GET /youtube/stats') return wait(600).then(() => demoStats);
   if (key.startsWith('GET /youtube/videos')) return wait(700).then(() => demoVideos);
   if (key === 'GET /youtube/connect') return { authUrl: '/dashboard/youtube?youtube=demo', state: 'demo' };
+  if (key === 'GET /youtube/disconnect' || key === 'POST /youtube/disconnect' || key === 'DELETE /youtube/disconnect')
+    return wait(300).then(() => ({}));
+  if (key === 'POST /youtube/insights') {
+    return wait(1400).then(() => {
+      const vid = (i: number) => `demo${i}`;
+      const views = [482000, 391000, 268000, 94000, 61000, 52000, 41000, 38000, 22000, 18000];
+      const videos = views.map((v, i) => ({
+        id: vid(i + 1),
+        title: demoVideos[i % demoVideos.length]!.title,
+        description: '',
+        thumbnail: '',
+        publishedAt: new Date(Date.now() - i * 7 * 86400_000).toISOString(),
+        durationSec: 600 + i * 30,
+        durationText: `${10 + Math.round(i / 2)}:${String((i * 7) % 60).padStart(2, '0')}`,
+        viewCount: v,
+        likeCount: Math.round(v * 0.06),
+        commentCount: Math.round(v * 0.006),
+        viewsPerDay: Math.round(v / (7 * (i + 1))),
+        viewsToSubs: Number(((v / 128400) * 100).toFixed(1)),
+        outlier: Number((v / 45000).toFixed(2)),
+        tags: ['tarix', 'sirlar', 'markaziy osiyo', 'hujjat'].slice(0, 4 - (i % 3)),
+        titleHooks: i % 2 === 0 ? ['savol', 'raqam'] : ['kuchli so\u2019z'],
+        flags: v / 45000 >= 3 ? ['outlier', 'yuqori engagement'] : [],
+        url: `https://youtube.com/watch?v=${vid(i + 1)}`,
+      }));
+      return {
+        channelId: 'UCnurauto_demo',
+        channelName: demoChannel.channelName,
+        handle: demoChannel.channelHandle,
+        thumbnail: null,
+        subscriberCount: demoChannel.subscriberCount,
+        videoCount: 87,
+        totalViews: 9432100,
+        averageViews: 147000,
+        medianViews: 56000,
+        uploadsPerMonth: 3.2,
+        bestWeekday: 'payshanba',
+        bestHour: 17,
+        topTags: [
+          { tag: 'tarix', count: 9 },
+          { tag: 'sirlar', count: 7 },
+          { tag: 'hujjat', count: 5 },
+          { tag: 'markaziy osiyo', count: 4 },
+        ],
+        keywordIdeas: [
+          { keyword: 'ipak yo\u2019li', demand: 82, competition: 41, score: 66 },
+          { keyword: 'amur temir', demand: 71, competition: 28, score: 72 },
+          { keyword: 'sirli hujjat', demand: 64, competition: 35, score: 60 },
+          { keyword: 'qadimiy shahar', demand: 58, competition: 22, score: 68 },
+        ],
+        health: {
+          score: 68,
+          notes: [
+            'Yuklash ritmi past: ~3.2 video/oy',
+            '2 ta outlier video (medianadan 3x+)',
+            'Ko\u2019p videolarda tag kam (8 tadan kam)',
+            'Sarlavhalarda hook patternlar bor',
+          ],
+        },
+        videos,
+        source: 'api-key',
+      };
+    });
+  }
+
+  if (key.startsWith('GET /youtube/transcript/')) {
+    return wait(900).then(() => ({
+      videoId: key.split('/').pop() ?? 'demo',
+      language: 'uz',
+      available: true,
+      lines: [
+        { startSec: 0, text: "Bu video tarixiy voqea haqida. Hammasi o'tgan asrning boshlarida boshlangan." },
+        { startSec: 6, text: "Shahar darvozasi oldida bir savdogar turardi va u hech kimga aytmagan siri bor edi." },
+        { startSec: 12, text: 'Keyingi kunlarda voqealar tezlasha bordi va hujjatlar yopildi.' },
+        { startSec: 18, text: "Yillar o'tib arxivdan bitta varaq topildi — bu butun hikoyani o'zgartirdi." },
+      ],
+      text:
+        "Bu video tarixiy voqea haqida. Hammasi o'tgan asrning boshlarida boshlangan. Shahar darvozasi oldida bir savdogar turardi va u hech kimga aytmagan siri bor edi. Keyingi kunlarda voqealar tezlashdi.",
+      srt: '1\n00:00:00,000 --> 00:00:06,000\nBu video tarixiy voqea haqida.\n',
+      source: 'captions',
+    }));
+  }
+
+  if (key === 'POST /youtube/analyze-transcript') {
+    return wait(1500).then(() => ({
+      summary:
+        "Video an'anaviy tarixiy hikoya strukturasida: hook → kontekst → burilish → ochilish → CTA. Birinchi 15 sekund savol bilan boshlanadi, bu retention uchun yaxshi ishlaydi. Kamchilik: o'rtada 2 daqiqa statik tushuntirish bor.",
+      hook: {
+        quote: "Hammasi o'tgan asrning boshlarida boshlangan — va hech kim bu tafsilotni aytmagan.",
+        type: 'sir/va\u2019da',
+        verdict: "kuchli — savol va sir birga ishlatilgan, lekin aniq raqam yo'q",
+      },
+      structure: [
+        { atSec: 0, label: 'Hook', note: 'sir + va\u2019da, kadrda shahar darvozasi' },
+        { atSec: 15, label: 'Kontekst', note: 'joy, vaqt va qahramon tanishtiriladi' },
+        { atSec: 95, label: 'Burilish', note: "hujjat topiladi — eng yuqori retention nuqtasi" },
+        { atSec: 190, label: 'Ochilish', note: 'sabab tushuntiriladi' },
+        { atSec: 240, label: 'CTA', note: 'obuna + keyingi video ishorasi' },
+      ],
+      patterns: [
+        'Har bob oxirida savol qoldirish',
+        'Raqam va sanadan foydalanish (1920, 700 yil)',
+        'Kadrda doim bitta detalga yaqinlashish',
+      ],
+      weakSpots: [
+        "1:30–2:30 orasida 60 sekund statik tushuntirish — bu yerda 15-20% tomoshabin ketadi",
+        "CTA faqat oxirida — o'rtada ham eslatma kerak",
+      ],
+      reusablePhrases: [
+        'hech kim bu tafsilotni aytmagan',
+        'arxivdan bitta varaq topildi',
+        'bu butun hikoyani o\u2019zgartirdi',
+      ],
+      whyItWorked: [
+        "Hook aniq sir va\u2019da qiladi",
+        'Har 40 sekundda yangi fakt beriladi',
+        'Vizual har 6 sekundda almashadi',
+      ],
+      nextVideoIdea: {
+        title: "Shu shaharning ikkinchi siri: 1972-yilgi yo'qolgan ro'yxat",
+        outline: [
+          'Hook: bitta ism ro\u2019yxatdan o\u2019chirilgan',
+          'Kontekst: o\u2019sha yilgi voqealar',
+          'Burilish: guvohning xati topiladi',
+          'CTA: obuna + keyingi qism',
+        ],
+      },
+      stats: { words: 1240, minutes: 5, wordsPerMinute: 248, questions: 7, numbers: 18 },
+    }));
+  }
+
+  if (key === 'POST /youtube/analyze-channel') {
+    return wait(1800).then(() => ({
+      channel: {
+        channelName: demoChannel.channelName,
+        subscriberCount: demoChannel.subscriberCount,
+        videoCount: demoVideos.length,
+        averageViews: Math.round(
+          demoVideos.reduce((a, v) => a + v.viewCount, 0) / Math.max(demoVideos.length, 1),
+        ),
+      },
+      analysis: {
+        summary:
+          "Kanalingiz sirli-tarixiy hikoyalar va true crime oralig'ida ishlayapti. Eng ko'p ko'rish olgan videolar aniq bir voqea + kuchli hook bilan boshlanadi, lekin yuklash davriy emas va videolar 8-12 daqiqada tugaydi — bu retention uchun yetarli emas.",
+        bestTopics: [
+          {
+            topic: 'tarixiy hujjatli film',
+            reason: "Sizning eng yuqori ko'rishli videolaringiz aynan shu yo'nalishda; auditoriya Markaziy Osiyo tarixiga qiziqadi.",
+            confidence: 0.88,
+            suggestedTitle: "Amur Temir va Buyuk Ipak yo'lining yo'qolgan shahri",
+            keywords: ["ipak yo'li", 'amur temir', 'tarix', 'shahar'],
+          },
+          {
+            topic: 'sirlar va afsonalar',
+            reason: "Afsona + tarixiy fakt aralashmasi izohlar sonini ikki barobar oshiradi.",
+            confidence: 0.74,
+            suggestedTitle: "Seyf ochilyapti: hech kim ko'rmagan 3 hujjat",
+            keywords: ['sir', 'afsona', 'hujjat', 'seyf'],
+          },
+          {
+            topic: 'true crime',
+            reason: "Janr yuqori retention beradi, lekin raqobat kuchli — hikoyani tarixiy kontekst bilan ajratish kerak.",
+            confidence: 0.61,
+            suggestedTitle: "Markaziy Osiyodagi eng mashhur tergov: 1972-yil",
+            keywords: ['tergov', 'jinoyat', '1972'],
+          },
+        ],
+        workingPatterns: [
+          "Birinchi 15 sekundda savol berish",
+          "Kadrda yuz va harakat — statik suratlar emas",
+          "Ism, sana va joy bilan aniqlik",
+        ],
+        weakSpots: [
+          "Videolar 8-12 daqiqa — 15+ daqiqali hikoyalar ko'proq reklama beradi",
+          "Yuklash tartibsiz (oyiga 2-4 video)",
+          "Sarlavhalarda raqam kam ishlatilgan",
+        ],
+        recommendedDuration: '12-16 daqiqa',
+        audience: "25-45 yosh, Markaziy Osiyo tarixi va sirlariga qiziquvchi o'zbek tilidagi auditoriya",
+        nextActions: [
+          "Keyingi 4 hafta uchun 8 ta mavzu rejasini tuzing",
+          "Har videoda birinchi 15 sekundga alohida hook yozing",
+          "Sarlavhaga raqam yoki savol qo'shing",
+          "Subtitr qo'shing — ko'rish vaqti 10-15% oshadi",
+        ],
+      },
+    }));
+  }
 
   // Research
   if (key === 'GET /research/niches') return wait(600).then(() => demoNiches);
   if (key === 'POST /research/analyze') {
     const niche = ((body as { niche?: string } | undefined)?.niche) ?? 'horror';
-    return wait(1200).then(() => demoResearch(niche));
+    return wait(1000).then(() => demoResearch(niche));
   }
 
   // AI
-  if (key === 'POST /ai/analyze') return wait(1400).then(() => demoAnalysis);
+  if (key === 'POST /ai/analyze') return wait(1000).then(() => demoAnalysis);
 
-  // Ideas
-  if (key === 'POST /video-ideas/generate') return wait(1500).then(() => demoIdeas);
+  // Ideas — dynamic per call & niche so it never repeats the exact same 3 topics
+  if (key === 'POST /video-ideas/generate') {
+    const niche = (body as { research?: { niche?: string } } | undefined)?.research?.niche;
+    return wait(1100).then(() => generateDemoIdeas(niche));
+  }
 
-  // Script / Thumbnail
-  if (key === 'POST /script/generate') return wait(1600).then(() => ({ script: demoScript }));
-  if (key === 'POST /thumbnail/generate') return wait(1600).then(() => ({ thumbnail: demoThumbnail }));
+  // Script / Thumbnail — dynamically tailored to the selected idea
+  if (key === 'POST /script/wizard') {
+    const params = (body ?? {}) as { topic?: string; durationMinutes?: number; genre?: string; language?: string };
+    const minutes = params.durationMinutes ?? 10;
+    const topic = params.topic ?? 'Yangi mavzu';
+    return wait(1400).then(() => {
+      const charTarget = minutes * 840;
+      const para = `Bu videoda ${topic} haqida gapiramiz. `;
+      const scriptText = para.repeat(Math.max(6, Math.ceil(charTarget / para.length))).slice(0, charTarget);
+      return {
+        title: `${topic} — hujjatli hikoya`,
+        hook: `Agar ${topic} haqida hamma bilgan narsa yolg'on bo'lsa-chi?`,
+        scriptText,
+        outline: [
+          { label: 'Hook', summary: 'Savol bilan ochilish', approxSeconds: 15 },
+          { label: 'Akt 1', summary: 'Kontekst va qahramon', approxSeconds: Math.round(minutes * 20) },
+          { label: 'Akt 2', summary: 'Ziddiyat kuchayadi', approxSeconds: Math.round(minutes * 30) },
+          { label: 'Akt 3', summary: 'Yechim va burilish', approxSeconds: Math.round(minutes * 32) },
+          { label: 'Yakun', summary: 'Chaqiriq', approxSeconds: 15 },
+        ],
+        visuals: Array.from({ length: Math.max(4, Math.round(minutes * 2)) }, (_, i) => `cinematic shot ${i + 1} of ${topic}`),
+        language: params.language ?? 'uz',
+        wordCount: Math.round(scriptText.split(/\s+/).length),
+        estimatedMinutes: minutes,
+        channelNotes: ['Hookni birinchi 3 sekundda savol bilan boshlang', 'Har 40 sekundda vizual almashinuv'],
+      };
+    });
+  }
+  if (key === 'POST /script/generate') {
+    const idea = (body as { idea?: Partial<VideoIdea> } | undefined)?.idea;
+    return wait(1100).then(() => ({ script: buildDemoScript(idea) }));
+  }
+  if (key === 'POST /thumbnail/generate') {
+    const idea = (body as { idea?: Partial<VideoIdea> } | undefined)?.idea;
+    return wait(1000).then(() => ({ thumbnail: buildDemoThumbnail(idea) }));
+  }
 
   // Audio (voiceover studio)
   if (key === 'GET /audio/languages') return wait(500).then(() => demoAudioLanguages);
   if (key.startsWith('GET /audio/voices')) return wait(600).then(() => demoEdgeVoices);
   if (key === 'POST /audio/demo') return wait(1600).then(() => demoAudio);
-  if (key === 'POST /audio/generate') return wait(3000).then(() => demoVoiceover);
+  if (key === 'POST /audio/generate') return wait(2500).then(() => demoVoiceover);
 
-  // Image (visual studio)
-  if (key === 'POST /image/generate') return wait(2600).then(() => demoImages);
+  // Image (visual studio — including Google Flow prompt planner & base64 media receiver)
+  if (key === 'POST /image/prompts') {
+    const req = (body as { script?: Script; shotsPerPart?: number } | undefined) ?? {};
+    const structure = req.script?.structure ?? demoScript.structure;
+    const prompts: Array<{ partNumber: number; shotIndex: number; prompt: string; visual: string }> = [];
+    const plan: Array<{ partNumber: number; shotCount: number }> = [];
+
+    for (const part of structure) {
+      const shotCount = req.shotsPerPart && req.shotsPerPart > 0
+        ? Math.min(Math.max(Math.round(req.shotsPerPart), 1), 12)
+        : 2;
+      plan.push({ partNumber: part.part, shotCount });
+      for (let s = 0; s < shotCount; s++) {
+        prompts.push({
+          partNumber: part.part,
+          shotIndex: s,
+          prompt: demoImagePrompt(part.visual, s, shotCount),
+          visual: part.visual,
+        });
+      }
+    }
+    return wait(300).then(() => ({ prompts, plan }));
+  }
+
+  if (key === 'POST /image/upload') {
+    const req = (body as { images?: Array<{ partNumber: number; shotIndex: number; mimeType: string; data: string }> } | undefined) ?? {};
+    const uploaded = (req.images ?? []).map((img) => ({
+      partNumber: img.partNumber,
+      shotIndex: img.shotIndex,
+      url: img.data.startsWith('data:') ? img.data : `data:${img.mimeType || 'image/png'};base64,${img.data}`,
+    }));
+    return wait(150).then(() => ({ uploaded }));
+  }
+
+  if (key === 'POST /image/upload-video') {
+    const req = (body as { videos?: Array<{ partNumber: number; shotIndex: number; data: string }> } | undefined) ?? {};
+    const uploaded = (req.videos ?? []).map((vid) => ({
+      partNumber: vid.partNumber,
+      shotIndex: vid.shotIndex,
+      url: vid.data.startsWith('data:') ? vid.data : `data:video/mp4;base64,${vid.data}`,
+    }));
+    return wait(150).then(() => ({ uploaded }));
+  }
+
+  if (key === 'POST /image/generate') return wait(2200).then(() => demoImages);
 
   // Video (final assembly)
   if (key === 'POST /video/generate') return wait(3200).then(() => demoVideo);

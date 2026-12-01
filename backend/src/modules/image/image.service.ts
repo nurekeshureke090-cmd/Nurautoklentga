@@ -75,13 +75,15 @@ export class ImageService {
     return Math.min(Math.max(byDuration, MIN_SHOTS_PER_PART), MAX_SHOTS_PER_PART);
   }
 
-  /** Asosiy promptni rakurs varianti bilan kengaytirish */
-  private buildShotPrompt(baseVisual: string, shotIndex: number, totalShots: number): string {
+  /** Asosiy promptni rakurs varianti bilan kengaytirish (toza sahna tavsifi, #01..#NN shablon uchun) */
+  private buildShotPrompt(baseVisual: string, shotIndex: number, _totalShots: number): string {
+    const cleaned = baseVisual
+      .replace(/^Cinematic 4K,\s*YouTube thumbnail quality,\s*/i, '')
+      .replace(/Same scene,.*$/i, '')
+      .trim();
+    if (shotIndex === 0) return cleaned;
     const angle = SHOT_ANGLES[shotIndex % SHOT_ANGLES.length];
-    const continuity =
-      totalShots > 1 ? ` Same scene, same location, same characters, shot ${shotIndex + 1} of ${totalShots}.` : '';
-
-    return `Cinematic 4K, YouTube thumbnail quality, ${baseVisual}, horror atmosphere, dramatic lighting, high contrast, photorealistic, movie poster style, 16:9 aspect ratio, ${angle}.${continuity}`;
+    return `${cleaned}, ${angle}`;
   }
 
   /** Cheklangan parallellik bilan bajarish (rate limit uchun) */

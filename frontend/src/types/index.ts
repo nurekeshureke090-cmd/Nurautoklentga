@@ -51,6 +51,35 @@ export interface YouTubeVideo {
   duration: string;
 }
 
+// Kanal tahlili (AI) — yo'nalish tavsiyasi
+export interface ChannelTopicSuggestion {
+  topic: string;
+  reason: string;
+  confidence: number;
+  suggestedTitle: string;
+  keywords: string[];
+}
+
+export interface ChannelAnalysisResult {
+  summary: string;
+  bestTopics: ChannelTopicSuggestion[];
+  workingPatterns: string[];
+  weakSpots: string[];
+  recommendedDuration: string;
+  audience: string;
+  nextActions: string[];
+}
+
+export interface ChannelAnalysisResponse {
+  channel: {
+    channelName: string;
+    subscriberCount: number;
+    videoCount: number;
+    averageViews: number;
+  };
+  analysis: ChannelAnalysisResult;
+}
+
 // Research
 export interface Niche {
   id: string;
@@ -200,6 +229,7 @@ export interface ThumbnailText {
 export interface Thumbnail {
   concept: string;
   prompt: string;
+  imageUrl?: string;
   visualElements: {
     background: string;
     foreground: string;
@@ -218,8 +248,8 @@ export interface Thumbnail {
   style: string;
 }
 
-// Audio (Edge TTS — voiceover module)
-export type AudioLanguageCode = 'en' | 'ru' | 'es';
+// Audio (Free Multi-Engine TTS — voiceover module)
+export type AudioLanguageCode = 'uz' | 'en' | 'ru' | 'es';
 
 export interface AudioVoice {
   id: string;
@@ -387,3 +417,85 @@ export const PIPELINE_STEPS = [
   { id: 'script', label: 'Script', icon: 'scroll' },
   { id: 'thumbnail', label: 'Thumbnail', icon: 'image' },
 ] as const;
+
+// ===== YouTube Insights (vidIQ uslubi) =====
+export interface VideoInsight {
+  id: string;
+  title: string;
+  description: string;
+  thumbnail: string;
+  publishedAt: string;
+  durationSec: number;
+  durationText: string;
+  viewCount: number;
+  likeCount: number;
+  commentCount: number;
+  viewsPerDay: number;
+  viewsToSubs: number | null;
+  outlier: number;
+  tags: string[];
+  titleHooks: string[];
+  flags: string[];
+  url: string;
+}
+
+export interface ChannelInsight {
+  channelId: string;
+  channelName: string;
+  handle: string | null;
+  thumbnail: string | null;
+  subscriberCount: number;
+  videoCount: number;
+  totalViews: number;
+  averageViews: number;
+  medianViews: number;
+  uploadsPerMonth: number;
+  bestWeekday: string | null;
+  bestHour: number | null;
+  topTags: Array<{ tag: string; count: number }>;
+  keywordIdeas: Array<{ keyword: string; demand: number; competition: number; score: number }>;
+  health: { score: number; notes: string[] };
+  videos: VideoInsight[];
+  source: 'api-key' | 'oauth' | 'scrape';
+}
+
+export interface TranscriptLine {
+  startSec: number;
+  text: string;
+}
+
+export interface TranscriptResult {
+  videoId: string;
+  language: string | null;
+  available: boolean;
+  lines: TranscriptLine[];
+  text: string;
+  srt: string;
+  source: 'captions' | 'unavailable';
+}
+
+// Transkript AI tahlili
+export interface TranscriptAnalysis {
+  summary: string;
+  hook: { quote: string; type: string; verdict: string };
+  structure: Array<{ atSec: number; label: string; note: string }>;
+  patterns: string[];
+  weakSpots: string[];
+  reusablePhrases: string[];
+  whyItWorked: string[];
+  nextVideoIdea: { title: string; outline: string[] };
+  stats: { words: number; minutes: number; wordsPerMinute: number; questions: number; numbers: number };
+}
+
+// Loyiha ustasi: AI yozgan to'liq ovoz matni
+export interface WizardScript {
+  title: string;
+  hook: string;
+  scriptText: string;
+  outline: Array<{ label: string; summary: string; approxSeconds: number }>;
+  visuals: string[];
+  language: string;
+  wordCount: number;
+  estimatedMinutes: number;
+  channelNotes: string[];
+}

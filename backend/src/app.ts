@@ -14,16 +14,17 @@ import imageRoutes from "./modules/image/image.routes.js";
 import audioRoutes from "./modules/audio/audio.routes.js";
 import videoRoutes from "./modules/video/video.routes.js";
 import modelSettingsRoutes from "./modules/model-settings/model-settings.routes.js";
+import settingsRoutes from "./modules/settings/settings.routes.js";
 import { JobsService } from "./modules/jobs/jobs.service.js";
 import { createJobsRouter } from "./modules/jobs/jobs.routes.js";
 import { AudioService } from "./modules/audio/audio.service.js";
 import { ImageService } from "./modules/image/image.service.js";
 import { VideoService } from "./modules/video/video.service.js";
-import { GeminiClient } from "./modules/ai/gemini.client.js";
+import { GeminiClient, aiProviders } from "./modules/ai/gemini.client.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import { setupSwagger } from "./swagger/swagger.js";
 import { logger } from "./utils/logger.js";
-import { getDatabase } from "./database/index.js";
+import { getDatabaseSafe } from "./database/resilient.js";
 
 export function createApp(): Express {
   const app: Express = express();
@@ -101,7 +102,9 @@ export function createApp(): Express {
   app.use("/storage", express.static("storage"));
 
   // ── Fon navbati: uzun generatsiyalar (Cloudflare 100s timeout chetlab o'tiladi) ──
-  const jobsService = new JobsService(getDatabase());
+  // Serverless muhitda SQLite bo'lmasligi mumkin — u holda navbat o'chadi, qolgan API ishlaydi.
+  const jobsDb = getDatabaseSafe();
+  const jobsService = jobsDb ? new JobsService(jobsDb) : null;
 
   const jobGemini = new GeminiClient({
     apiKey: process.env.GEMINI_API_KEY || "",
@@ -112,6 +115,7 @@ export function createApp(): Express {
   const jobImage = new ImageService(jobGemini);
   const jobVideo = new VideoService();
 
+  if (jobsService) {
   jobsService.registerRunner("audio", async (payload, onProgress) => {
     const p = payload as { script: any; voice?: string; language?: any; rate?: string; volume?: string; pitch?: string };
     if (!p.script?.structure) throw new Error("Script structure is required");
@@ -137,6 +141,36 @@ export function createApp(): Express {
   });
 
   app.use("/jobs", createJobsRouter(jobsService));
+  }
+
+  /**
+   * Diagnostika: qaysi env kalitlari serverda bor (qiymatlari KO'RSATILMAYDI).
+   * Frontend shu orqali "server oqimi tayyormi" ni biladi.
+   */
+  app.get("/capabilities", (_req: Request, res: Response): void => {
+    const has = (k: string) => Boolean(process.env[k] && process.env[k]!.trim());
+    res.status(200).json({
+      success: true,
+      data: {
+        runtime: process.env.VERCEL ? "serverless" : "node",
+        database: Boolean(getDatabaseSafe()),
+        googleOAuth: has("GOOGLE_CLIENT_ID") && has("GOOGLE_CLIENT_SECRET"),
+        googleClientId: has("GOOGLE_CLIENT_ID"),
+        gemini: has("GEMINI_API_KEY"),
+        geminiKeys: aiProviders().geminiKeys,
+        freeAiUrl: has("FREE_AI_URL"),
+        freeAiPreset: aiProviders().freeAiPreset,
+        aiText: has("GEMINI_API_KEY") || has("GROQ_API_KEY") || process.env.FREE_TEXT_FALLBACK !== "false",
+        imageFree: true,
+        groq: has("GROQ_API_KEY"),
+        youtubeApiKey: has("YOUTUBE_API_KEY"),
+        guestMode: process.env.GUEST_MODE === "true",
+        ffmpeg: false,
+        tmpOnly: true,
+        version: "1.0.0",
+      },
+    });
+  });
 
   // Swagger
   setupSwagger(app);
@@ -213,6 +247,7 @@ export function createApp(): Express {
   app.use("/script", scriptRoutes);
   app.use("/thumbnail", thumbnailRoutes);
   app.use("/support", supportRoutes);
+  app.use("/settings", settingsRoutes);
   app.use("/image", imageRoutes);
   app.use("/audio", audioRoutes);
   app.use("/video", videoRoutes);

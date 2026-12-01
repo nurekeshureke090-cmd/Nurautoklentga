@@ -1,21 +1,22 @@
 // Per-module accent colors used across the NurAuto Studio dashboard
+// Sariq/Oltin — ShumTube uslubi (yagona brend rangi)
 export const ACCENTS = {
-  red: '#fb7185',
-  cyan: '#22d3ee',
-  violet: '#a78bfa',
-  amber: '#fbbf24',
-  emerald: '#34d399',
-  pink: '#f472b6',
+  red: '#facc15',
+  cyan: '#facc15',
+  violet: '#facc15',
+  amber: '#facc15',
+  emerald: '#facc15',
+  pink: '#facc15',
 } as const;
 
 export type AccentKey = keyof typeof ACCENTS;
 
 export const ACCENT_DEFAULT = ACCENTS.violet;
 
-// Quick-stat tile colors — qizil, ko'k, sariq, yashil glow
+// Quick-stat tile colors — sariq brend
 export const STAT_COLORS = {
-  red: '#ef4444',
-  blue: '#3b82f6',
-  yellow: '#eab308',
-  green: '#22c55e',
+  red: '#facc15',
+  blue: '#facc15',
+  yellow: '#facc15',
+  green: '#facc15',
 } as const;

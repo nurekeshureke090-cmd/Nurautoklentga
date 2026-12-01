@@ -117,3 +117,52 @@ export const AnalyticsSchema = z.object({
 
 export type VideoUploadInput = z.infer<typeof VideoUploadSchema>;
 export type AnalyticsInput = z.infer<typeof AnalyticsSchema>;
+// Channel analysis (AI) — kanal statistikasi asosida yo'nalish tavsiyasi
+export const CHANNEL_ANALYSIS_TOPICS = [
+  'tarixiy hujjatli film',
+  'true crime',
+  "qahramonlar hikoyasi",
+  'ilmiy ommabop',
+  'biografiya',
+  'shorts',
+  'sirlar va afsonalar',
+] as const;
+
+export interface ChannelAnalysisInput {
+  channelName: string;
+  subscriberCount: number;
+  videos: Array<{
+    title: string;
+    viewCount: number;
+    likeCount: number;
+    commentCount: number;
+    duration: string;
+    publishedAt: string;
+  }>;
+  topics: string[];
+}
+
+export interface ChannelAnalysisResult {
+  summary: string;
+  bestTopics: Array<{
+    topic: string;
+    reason: string;
+    confidence: number;
+    suggestedTitle: string;
+    keywords: string[];
+  }>;
+  workingPatterns: string[];
+  weakSpots: string[];
+  recommendedDuration: string;
+  audience: string;
+  nextActions: string[];
+}
+
+// Transkript tahlili request
+export const TranscriptAnalysisSchema = z.object({
+  videoId: z.string().min(5),
+  title: z.string().min(1).optional(),
+  text: z.string().min(20).optional(),
+  durationSec: z.number().min(0).optional(),
+  lang: z.string().max(12).optional(),
+});

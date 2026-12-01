@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { AuthService } from './auth.service.js';
 import { logger } from '../../utils/logger.js';
 import { config } from '../../config/index.js';
+import { getDatabaseSafe } from '../../database/resilient.js';
 
 export class AuthController {
   private authService: AuthService;
@@ -127,17 +128,32 @@ export class AuthController {
 
     const GUEST_GOOGLE_ID = 'guest-user';
 
-    this.authService.findUserByGoogleId(GUEST_GOOGLE_ID)
-      .then((existing) =>
-        existing ??
-        this.authService.createUser({
-          googleId: GUEST_GOOGLE_ID,
-          email: 'guest@nurauto.local',
-          name: 'Mehmon',
-          avatar: null,
-        })
-      )
-      .then((user) => this.authService.createSession(user.id))
+    const run = async (): Promise<{ accessToken: string; refreshToken: string }> => {
+      // SQLite bo'lmasa (Vercel serverless) — stateless JWT beramiz, API ishlashda davom etadi.
+      if (!getDatabaseSafe()) {
+        logger.warn('GUEST_MODE: baza yo\'q — stateless mehmon tokeni berildi');
+        return this.authService.createStatelessGuestSession();
+      }
+      try {
+        const existing = await this.authService.findUserByGoogleId(GUEST_GOOGLE_ID);
+        const user =
+          existing ??
+          (await this.authService.createUser({
+            googleId: GUEST_GOOGLE_ID,
+            email: 'guest@nurauto.local',
+            name: 'Mehmon',
+            avatar: null,
+          }));
+        return await this.authService.createSession(user.id);
+      } catch (error) {
+        logger.warn('GUEST_MODE: baza xatosi — stateless mehmon tokeni berildi', {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return this.authService.createStatelessGuestSession();
+      }
+    };
+
+    run()
       .then(({ accessToken, refreshToken }) => {
         res.cookie('refreshToken', refreshToken, {
           httpOnly: true,

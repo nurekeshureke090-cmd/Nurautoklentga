@@ -42,7 +42,6 @@
   },
   "dependencies": {
     "@google/genai": "^2.15.0",
-    "better-sqlite3": "^13.0.2",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
@@ -83,5 +82,8 @@
     "ts-node": "^10.9.2",
     "tsx": "^4.19.3",
     "typescript": "^7.0.2"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^13.0.2"
   }
 }

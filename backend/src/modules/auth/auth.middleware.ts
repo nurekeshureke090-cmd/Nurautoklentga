@@ -2,6 +2,7 @@ import { type Request, type Response, type NextFunction, type RequestHandler } f
 import { verifyAccessToken } from './jwt.js';
 import { AuthService } from './auth.service.js';
 import { logger } from '../../utils/logger.js';
+import { getDatabaseSafe } from '../../database/resilient.js';
 
 const authService = new AuthService();
 
@@ -38,6 +39,20 @@ export const authenticate: RequestHandler = (
       success: false,
       message: 'Invalid or expired token',
     });
+    return;
+  }
+
+  // Bazasiz (serverless) rejim: foydalanuvchi jadvali yo'q — JWT payload'dan foydalanamiz.
+  const dbAvailable = Boolean(getDatabaseSafe());
+  if (!dbAvailable) {
+    (req as AuthenticatedRequest).user = {
+      id: payload.userId,
+      email: payload.email,
+      googleId: payload.googleId ?? '',
+      name: (payload.email ?? '').split('@')[0] ?? 'Mehmon',
+      avatar: null,
+    };
+    next();
     return;
   }
 

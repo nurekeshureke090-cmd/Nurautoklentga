@@ -88,3 +88,15 @@ export const ScriptSchema = z.object({
 export type ScriptPartInput = z.infer<typeof ScriptPartSchema>;
 export type ScriptMetadataInput = z.infer<typeof ScriptMetadataSchema>;
 export type ScriptInput = z.infer<typeof ScriptSchema>;
+/** POST /script/wizard — loyiha ustasi uchun to'liq ovoz matni */
+export const WizardScriptSchema = z.object({
+  topic: z.string().min(2).max(300),
+  genre: z.string().max(80).optional(),
+  durationMinutes: z.number().min(1).max(120).optional(),
+  language: z.string().max(16).optional(),
+  styles: z.array(z.string()).max(10).optional(),
+  format: z.string().max(16).optional(),
+  channelSummary: z.string().max(4000).nullish(),
+  bestTopics: z.array(z.string()).max(20).optional(),
+  mode: z.enum(['analyze', 'auto']).optional(),
+});

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { PipelineProvider } from '@/context/PipelineContext';
+import { SettingsProvider } from '@/context/SettingsContext';
 import ToastProvider from '@/components/providers/ToastProvider';
 import ErrorBoundary from '@/components/providers/ErrorBoundary';
 import GlobalErrorLogging from '@/components/providers/GlobalErrorLogging';
@@ -38,8 +39,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ErrorBoundary>
           <AuthProvider>
             <PipelineProvider>
-              <ToastProvider />
-              {children}
+              <SettingsProvider>
+                <ToastProvider />
+                {children}
+              </SettingsProvider>
             </PipelineProvider>
           </AuthProvider>
         </ErrorBoundary>

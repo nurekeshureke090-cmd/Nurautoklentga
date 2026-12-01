@@ -1,0 +1,279 @@
+'use client';
+
+/**
+ * MP4 eksport — `@remotion/web-renderer` (github.com/remotion-dev/remotion).
+ *
+ * Video brauzerda (WebCodecs + mediabunny) real MP4 sifatida kodlanadi, keyin
+ * foydalanuvchiga yuklab olinadi yoki ishchi papkaga (File System Access API)
+ * saqlanadi. Server kerak emas — hech qanday fayl tashqariga chiqmaydi.
+ */
+
+import { useCallback, useRef, useState, type ComponentType } from 'react';
+import { canRenderMediaOnWeb, renderMediaOnWeb } from '@remotion/web-renderer';
+import {
+  MontageComposition,
+  aspectToSize,
+  buildCompositionProps,
+  type MontageFrameItem,
+} from '@/components/montage/RemotionPreview';
+
+export type ExportStage = 'idle' | 'checking' | 'rendering' | 'encoding' | 'saving' | 'done' | 'error';
+
+export interface ExportProgress {
+  stage: ExportStage;
+  /** 0..1 */
+  progress: number;
+  renderedFrames: number;
+  totalFrames: number;
+  /** Taxminiy qolgan vaqt (sekund) */
+  etaSec: number | null;
+  message?: string;
+}
+
+export interface ExportInput {
+  frames: MontageFrameItem[];
+  aspectRatio: '16:9' | '9:16' | '1:1' | '4:5';
+  subscribeReminder?: boolean;
+  subtitles?: boolean;
+  title?: string;
+  fps?: number;
+  /** Ishchi papka (File System Access API uchun ma'lumot sifatida) */
+  workingFolder?: string;
+}
+
+export const FPS = 30;
+export const PER_FRAME_SECONDS = 6;
+
+/** Remotion `<Composition>` komponenti render vaqtida props'ni o'zi uzatadi */
+const ExportComponent = MontageComposition as unknown as ComponentType<Record<string, unknown>>;
+
+const INITIAL: ExportProgress = {
+  stage: 'idle',
+  progress: 0,
+  renderedFrames: 0,
+  totalFrames: 0,
+  etaSec: null,
+};
+
+function safeName(title?: string): string {
+  const base = (title ?? 'nurauto-video')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0400-\u04ff]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return `${base || 'nurauto-video'}-${new Date().toISOString().slice(0, 10)}.mp4`;
+}
+
+export function useMp4Export() {
+  const [state, setState] = useState<ExportProgress>(INITIAL);
+  const [url, setUrl] = useState<string | null>(null);
+  const [fileName, setFileName] = useState<string>('');
+  const [sizeBytes, setSizeBytes] = useState<number>(0);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const cancel = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setState((s) => ({ ...s, stage: 'idle', message: 'Bekor qilindi' }));
+  }, []);
+
+  const reset = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setSizeBytes(0);
+    setFileName('');
+    setState(INITIAL);
+  }, []);
+
+  const start = useCallback(
+    async (input: ExportInput): Promise<{ blob: Blob; fileName: string } | null> => {
+      const frames = input.frames.filter(Boolean);
+      if (frames.length === 0) {
+        setState({ ...INITIAL, stage: 'error', message: 'Kadrlar yo\u2018q — sahnalarni yarating' });
+        return null;
+      }
+
+      setUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      setSizeBytes(0);
+
+      const fps = input.fps ?? FPS;
+      const perFrame = PER_FRAME_SECONDS * fps;
+      const totalFrames = frames.length * perFrame;
+      const { width, height } = aspectToSize(input.aspectRatio);
+
+      setState({
+        stage: 'checking',
+        progress: 0,
+        renderedFrames: 0,
+        totalFrames,
+        etaSec: null,
+        message: 'Brauzer imkoniyatlari tekshirilmoqda…',
+      });
+
+      try {
+        const check = await canRenderMediaOnWeb({
+          container: 'mp4',
+          videoCodec: 'h264',
+          audioCodec: 'aac',
+          width,
+          height,
+        });
+
+        if (!check.canRender) {
+          const reason =
+            check.issues.find((i) => i.severity === 'error')?.message ??
+            'Bu brauzer WebCodecs orqali MP4 kodlashni qo\u2018llab-quvvatlamaydi';
+          setState({
+            stage: 'error',
+            progress: 0,
+            renderedFrames: 0,
+            totalFrames,
+            etaSec: null,
+            message: `MP4 eksport mumkin emas: ${reason}. Chrome yoki Edge (eng yangi versiya) da ochib ko\u2018ring.`,
+          });
+          return null;
+        }
+
+        const controller = new AbortController();
+        abortRef.current = controller;
+        setState({
+          stage: 'rendering',
+          progress: 0,
+          renderedFrames: 0,
+          totalFrames,
+          etaSec: null,
+          message: 'Kadrlar render qilinmoqda…',
+        });
+
+        const startedAt = Date.now();
+        const result = await renderMediaOnWeb({
+          composition: {
+            id: 'NurAutoMontage',
+            component: ExportComponent,
+            width,
+            height,
+            fps,
+            durationInFrames: totalFrames,
+            defaultProps: buildCompositionProps({
+              frames,
+              aspectRatio: input.aspectRatio,
+              subscribeReminder: input.subscribeReminder,
+              subtitles: input.subtitles ?? true,
+              title: input.title,
+            }) as unknown as Record<string, unknown>,
+          },
+          container: 'mp4',
+          videoCodec: 'h264',
+          audioCodec: 'aac',
+          videoBitrate: 'high',
+          audioBitrate: 'high',
+          muted: true, // ovoz keyingi bosqichda (voice.track) qo'shiladi
+          licenseKey: process.env.NEXT_PUBLIC_REMOTION_LICENSE_KEY ?? null,
+          signal: controller.signal,
+          onProgress: (p) => {
+            const elapsed = (Date.now() - startedAt) / 1000;
+            const done = Math.max(p.renderedFrames ?? 0, Math.round((p.progress ?? 0) * totalFrames));
+            const speed = done > 0 ? done / Math.max(elapsed, 0.001) : 0;
+            const remaining = speed > 0 ? Math.max(totalFrames - done, 0) / speed : null;
+            setState({
+              stage: (p.progress ?? 0) >= 0.999 ? 'encoding' : 'rendering',
+              progress: Math.min(Math.max(p.progress ?? 0, 0), 1),
+              renderedFrames: done,
+              totalFrames,
+              etaSec: remaining != null ? Math.round(remaining) : null,
+              message: (p.progress ?? 0) >= 0.999 ? 'MP4 kodlanmoqda…' : 'Kadrlar render qilinmoqda…',
+            });
+          },
+        });
+
+        const blob = await result.getBlob();
+        abortRef.current = null;
+        const name = safeName(input.title);
+        const objectUrl = URL.createObjectURL(blob);
+
+        setUrl(objectUrl);
+        setFileName(name);
+        setSizeBytes(blob.size);
+        setState((s) => ({
+          ...s,
+          stage: 'done',
+          progress: 1,
+          renderedFrames: totalFrames,
+          etaSec: 0,
+          message: 'Video tayyor — yuklab oling',
+        }));
+
+        return { blob, fileName: name };
+      } catch (err) {
+        abortRef.current = null;
+        const aborted = err instanceof DOMException && err.name === 'AbortError';
+        setState({
+          stage: aborted ? 'idle' : 'error',
+          progress: 0,
+          renderedFrames: 0,
+          totalFrames,
+          etaSec: null,
+          message: aborted
+            ? 'Bekor qilindi'
+            : `Eksport xatosi: ${err instanceof Error ? err.message : String(err)}`,
+        });
+        return null;
+      }
+    },
+    [],
+  );
+
+  return { state, url, fileName, sizeBytes, start, cancel, reset };
+}
+
+/** Blob'ni ishchi papkaga (foydalanuvchi tanlagan) saqlaydi */
+export async function saveBlobToFolder(blob: Blob, fileName: string): Promise<'saved' | 'downloaded'> {
+  type PickerWindow = Window & {
+    showSaveFilePicker?: (opts: {
+      suggestedName?: string;
+      types?: Array<{ description: string; accept: Record<string, string[]> }>;
+    }) => Promise<{ createWritable: () => Promise<{ write: (d: Blob) => Promise<void>; close: () => Promise<void> }> }>;
+  };
+  const w = window as PickerWindow;
+  if (typeof w.showSaveFilePicker === 'function') {
+    try {
+      const handle = await w.showSaveFilePicker({
+        suggestedName: fileName,
+        types: [{ description: 'MP4 video', accept: { 'video/mp4': ['.mp4'] } }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return 'saved';
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return 'downloaded';
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return 'downloaded';
+}
+
+export function formatBytes(bytes: number): string {
+  if (!bytes) return '0 MB';
+  const mb = bytes / (1024 * 1024);
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
+}
+
+export function formatEta(sec: number | null): string {
+  if (sec == null) return '—';
+  if (sec < 60) return `${Math.max(Math.round(sec), 1)} s`;
+  const m = Math.floor(sec / 60);
+  const s = Math.round(sec % 60);
+  return `${m} daq ${String(s).padStart(2, '0')} s`;
+}
