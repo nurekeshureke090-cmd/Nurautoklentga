@@ -174,47 +174,47 @@ export class VideoService {
     ].join(',');
   }
 
+  /** Segmentlar uchun umumiy video kodek parametrlari */
+  private videoCodecOptions(fps: number): string[] {
+    return [
+      '-an', // ovozsiz: audio alohida, uzluksiz treyk sifatida qo'shiladi
+      '-c:v libx264',
+      '-preset fast',
+      '-crf 19',
+      '-profile:v high',
+      '-level 4.1',
+      '-pix_fmt yuv420p',
+      `-r ${fps}`,
+    ];
+  }
+
+  /**
+   * Rasmdan ovozsiz video segment.
+   *
+   * Davomiylik = audio bo'lagi + crossfade. Qo'shimcha crossfade ulushi
+   * keyingi segment bilan ustma-ust tushadi, shuning uchun zanjir
+   * yig'ilgach umumiy uzunlik audio bilan mos keladi.
+   */
   private async createImageSegment(
     imagePath: string,
-    audioPath: string,
     outputPath: string,
     resolution: string,
     fps: number,
-    slice: { start: number; duration: number },
+    durationSeconds: number,
     style: MotionStyle,
     shotIndex: number,
   ): Promise<void> {
     return new Promise((resolve, reject) => {
       const [width, height] = resolution.split('x').map(Number);
-      const audioSeconds = slice.duration > 0 ? slice.duration : 5;
-      const frames = Math.max(1, Math.round(audioSeconds * fps));
+      const frames = Math.max(1, Math.round(durationSeconds * fps));
       const maxZoom = MAX_ZOOM_BASE + (shotIndex % 4) * MAX_ZOOM_STEP;
 
-      const command = ffmpeg()
+      ffmpeg()
         .input(imagePath)
-        .input(audioPath);
-
-      if (slice.duration > 0) {
-        command.inputOptions([
-          `-ss ${slice.start.toFixed(3)}`,
-          `-t ${slice.duration.toFixed(3)}`,
-        ]);
-      }
-
-      command
         .outputOptions([
-          '-c:v libx264',
-          '-preset fast',
-          '-crf 19',
-          '-profile:v high',
-          '-level 4.1',
-          '-c:a aac',
-          '-b:a 192k',
-          '-ar 44100',
-          '-ac 2',
-          '-shortest',
+          ...this.videoCodecOptions(fps),
+          `-t ${durationSeconds.toFixed(3)}`,
           `-vf ${this.buildMotionFilter(width, height, fps, frames, style, maxZoom)}`,
-          `-r ${fps}`,
         ])
         .output(outputPath)
         .on('end', () => resolve())
@@ -223,41 +223,80 @@ export class VideoService {
     });
   }
 
+  /** Veo klipidan ovozsiz video segment (zoompan qo'llanmaydi) */
   private async createVideoSegment(
     videoPath: string,
-    audioPath: string,
     outputPath: string,
     resolution: string,
     fps: number,
-    slice: { start: number; duration: number },
+    durationSeconds: number,
   ): Promise<void> {
     return new Promise((resolve, reject) => {
       const [width, height] = resolution.split('x').map(Number);
 
-      const command = ffmpeg()
+      ffmpeg()
         .input(videoPath)
-        .input(audioPath);
+        .inputOptions(['-stream_loop -1']) // klip kalta bo'lsa takrorlanadi
+        .outputOptions([
+          ...this.videoCodecOptions(fps),
+          `-t ${durationSeconds.toFixed(3)}`,
+          `-vf ${this.buildVideoClipFilter(width, height)}`,
+        ])
+        .output(outputPath)
+        .on('end', () => resolve())
+        .on('error', (err) => reject(err))
+        .run();
+    });
+  }
 
-      if (slice.duration > 0) {
-        command.inputOptions([
-          `-ss ${slice.start.toFixed(3)}`,
-          `-t ${slice.duration.toFixed(3)}`,
-        ]);
-      }
+  /**
+   * Barcha segmentlarni BIR filter zanjirida crossfade bilan ulaydi.
+   *
+   * Avvalgi amalga oshirish segmentlarni juftlab birlashtirardi, natijada
+   * o'tishlar navbatma-navbat silliq va keskin bo'lib chiqardi. Endi
+   * xfade ketma-ket zanjirlanadi — hamma o'tish bir xil.
+   */
+  private async chainCrossfade(
+    segments: string[],
+    durations: number[],
+    outputPath: string,
+    crossfade: number,
+    fps: number,
+  ): Promise<void> {
+    if (segments.length === 1) {
+      await fs.copyFile(segments[0]!, outputPath);
+      return;
+    }
+
+    const filters: string[] = [];
+    let label = '0:v';
+    let acc = durations[0]!;
+
+    for (let i = 1; i < segments.length; i++) {
+      const offset = Math.max(0, acc - crossfade);
+      const out = i === segments.length - 1 ? 'vout' : `x${i}`;
+      filters.push(
+        `[${label}][${i}:v]xfade=transition=fade:duration=${fmt(crossfade)}:offset=${fmt(offset)}[${out}]`
+      );
+      label = out;
+      acc = acc + durations[i]! - crossfade;
+    }
+
+    return new Promise((resolve, reject) => {
+      const command = ffmpeg();
+      for (const seg of segments) command.input(seg);
 
       command
+        .complexFilter(filters.join(';'))
         .outputOptions([
+          '-map [vout]',
+          '-an',
           '-c:v libx264',
           '-preset fast',
           '-crf 19',
           '-profile:v high',
           '-level 4.1',
-          '-c:a aac',
-          '-b:a 192k',
-          '-ar 44100',
-          '-ac 2',
-          '-shortest',
-          `-vf ${this.buildVideoClipFilter(width, height)}`,
+          '-pix_fmt yuv420p',
           `-r ${fps}`,
         ])
         .output(outputPath)
@@ -267,96 +306,54 @@ export class VideoService {
     });
   }
 
-  private async crossfadeSegments(
-    segments: string[],
-    outputPath: string,
-    crossfadeDuration: number,
-    resolution: string,
-    fps: number,
-  ): Promise<void> {
-    if (segments.length === 0) return;
-
-    if (segments.length === 1) {
-      await fs.copyFile(segments[0], outputPath);
-      return;
+  /** Qismlar audiosini bitta uzluksiz treykka ulaydi (nutq kesilmaydi) */
+  private async buildAudioTrack(audioPaths: string[], outputPath: string): Promise<void> {
+    if (audioPaths.length === 1) {
+      return new Promise((resolve, reject) => {
+        ffmpeg()
+          .input(audioPaths[0]!)
+          .outputOptions(['-c:a aac', '-b:a 192k', '-ar 44100', '-ac 2'])
+          .output(outputPath)
+          .on('end', () => resolve())
+          .on('error', (err) => reject(err))
+          .run();
+      });
     }
-
-    // For 2+ segments, use xfade filter for smooth crossfade transitions
-    // Build in pairs to avoid ffmpeg filter complexity limits
-    if (segments.length === 2) {
-      await this.xfadePair(segments[0], segments[1], outputPath, crossfadeDuration, resolution, fps);
-      return;
-    }
-
-    // For many segments: chain crossfades in pairs, then concat results
-    // Split into small groups and crossfade within each, then concat groups
-    const tempOutputs: string[] = [];
-    try {
-      // Process pairs with crossfade
-      let i = 0;
-      while (i < segments.length) {
-        if (i + 1 < segments.length) {
-          const pairOutput = path.join(TEMP_DIR, `xfade-pair-${Date.now()}-${i}.mp4`);
-          await this.xfadePair(segments[i], segments[i + 1], pairOutput, crossfadeDuration, resolution, fps);
-          tempOutputs.push(pairOutput);
-          i += 2;
-        } else {
-          tempOutputs.push(segments[i]);
-          i += 1;
-        }
-      }
-
-      // If we have multiple pairs, concat them (stream copy since they share params)
-      if (tempOutputs.length === 1) {
-        if (tempOutputs[0] !== segments[segments.length - 1]) {
-          await fs.rename(tempOutputs[0], outputPath);
-        } else {
-          await fs.copyFile(tempOutputs[0], outputPath);
-        }
-      } else {
-        await this.concatSegments(tempOutputs, outputPath);
-      }
-    } finally {
-      for (const tmp of tempOutputs) {
-        if (!segments.includes(tmp)) {
-          await fs.unlink(tmp).catch(() => {});
-        }
-      }
-    }
-  }
-
-  private async xfadePair(
-    input1: string,
-    input2: string,
-    outputPath: string,
-    crossfadeDuration: number,
-    _resolution: string,
-    fps: number,
-  ): Promise<void> {
-    const dur1 = await this.probeDuration(input1);
-    const offset = Math.max(0, dur1 - crossfadeDuration);
 
     return new Promise((resolve, reject) => {
+      const command = ffmpeg();
+      for (const p of audioPaths) command.input(p);
+
+      const inputs = audioPaths.map((_, i) => `[${i}:a]`).join('');
+      command
+        .complexFilter(`${inputs}concat=n=${audioPaths.length}:v=0:a=1[aout]`)
+        .outputOptions(['-map [aout]', '-c:a aac', '-b:a 192k', '-ar 44100', '-ac 2'])
+        .output(outputPath)
+        .on('end', () => resolve())
+        .on('error', (err) => reject(err))
+        .run();
+    });
+  }
+
+  /** Video va audio treyklarini birlashtirish */
+  private async muxAudioVideo(
+    videoPath: string,
+    audioPath: string,
+    outputPath: string,
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
       ffmpeg()
-        .input(input1)
-        .input(input2)
-        .complexFilter([
-          `[0:v][1:v]xfade=transition=fade:duration=${fmt(crossfadeDuration)}:offset=${fmt(offset)},format=yuv420p[vout]`,
-          `[0:a][1:a]acrossfade=d=${fmt(crossfadeDuration)}:c1=tri:c2=tri[aout]`,
-        ])
+        .input(videoPath)
+        .input(audioPath)
         .outputOptions([
-          '-map [vout]',
-          '-map [aout]',
-          '-c:v libx264',
-          '-preset fast',
-          '-crf 19',
-          '-profile:v high',
-          '-level 4.1',
+          '-map 0:v:0',
+          '-map 1:a:0',
+          '-c:v copy',
           '-c:a aac',
           '-b:a 192k',
           '-ar 44100',
           '-ac 2',
-          `-r ${fps}`,
+          '-shortest',
           '-movflags +faststart',
         ])
         .output(outputPath)
@@ -552,8 +549,14 @@ export class VideoService {
 
       onProgress?.(0, jobs.length + 1, `${jobs.length} segment render qilinadi`);
 
-      // ── 4) Render segments ──
+      // ── 4) Render ovozsiz video segmentlari ──
       const segments: string[] = [];
+      const durations: number[] = [];
+      const scratch: string[] = [];
+
+      const useCrossfade = transition === 'fade' && jobs.length > 1;
+      // Crossfade ulushi keyingi segment bilan ustma-ust tushadi
+      const overlap = useCrossfade ? CROSSFADE_SECONDS : 0;
 
       try {
         for (let i = 0; i < jobs.length; i++) {
@@ -563,58 +566,60 @@ export class VideoService {
             `segment-${job.part}-${job.shotIndex + 1}-${Date.now()}-${i}.mp4`
           );
 
+          // Oxirgi segmentga qo'shimcha ulush kerak emas
+          const isLast = i === jobs.length - 1;
+          const segDuration = job.duration + (isLast ? 0 : overlap);
+
           logger.info(`Creating segment ${i + 1}/${jobs.length}`, {
             part: job.part,
             shot: `${job.shotIndex + 1}/${job.shotCount}`,
             motion: job.style,
             isVideo: job.isVideo,
+            seconds: Math.round(segDuration * 100) / 100,
           });
 
           if (job.isVideo) {
-            await this.createVideoSegment(
-              job.mediaPath,
-              job.audioPath,
-              segmentPath,
-              resolution,
-              fps,
-              job.slice ?? { start: 0, duration: job.duration },
-            );
+            await this.createVideoSegment(job.mediaPath, segmentPath, resolution, fps, segDuration);
           } else {
             await this.createImageSegment(
-              job.mediaPath,
-              job.audioPath,
-              segmentPath,
-              resolution,
-              fps,
-              job.slice ?? { start: 0, duration: job.duration },
-              job.style,
-              job.shotIndex,
+              job.mediaPath, segmentPath, resolution, fps,
+              segDuration, job.style, job.shotIndex,
             );
           }
 
-          onProgress?.(i + 1, jobs.length + 1, `Segment ${i + 1}/${jobs.length} tayyor`);
+          onProgress?.(i + 1, jobs.length + 3, `Segment ${i + 1}/${jobs.length} tayyor`);
           segments.push(segmentPath);
+          durations.push(segDuration);
         }
 
-        // ── 5) Combine with crossfade transitions ──
         const safeTitle = title.replace(/[^a-zA-Z0-9-_]/g, '_').substring(0, 50) || 'video';
         const fileName = `${safeTitle}-${Date.now()}.mp4`;
         const videoPath = path.join(VIDEO_DIR, fileName);
+        const stamp = Date.now();
 
-        logger.info('Combining segments', {
-          totalSegments: segments.length,
-          transition,
-        });
+        // ── 5) Video zanjiri ──
+        logger.info('Combining segments', { totalSegments: segments.length, transition });
+        onProgress?.(jobs.length, jobs.length + 3, 'Kadrlar birlashtirilmoqda...');
 
-        onProgress?.(jobs.length, jobs.length + 1, 'Segmentlar birlashtirilmoqda...');
-
-        const useCrossfade = transition === 'fade' && segments.length > 1;
+        const silentVideo = path.join(TEMP_DIR, `video-${stamp}.mp4`);
+        scratch.push(silentVideo);
 
         if (useCrossfade) {
-          await this.crossfadeSegments(segments, videoPath, CROSSFADE_SECONDS, resolution, fps);
+          await this.chainCrossfade(segments, durations, silentVideo, CROSSFADE_SECONDS, fps);
         } else {
-          await this.concatSegments(segments, videoPath);
+          await this.concatSegments(segments, silentVideo);
         }
+
+        // ── 6) Uzluksiz audio treyk ──
+        onProgress?.(jobs.length + 1, jobs.length + 3, 'Ovoz tayyorlanmoqda...');
+
+        const audioTrack = path.join(TEMP_DIR, `audio-${stamp}.m4a`);
+        scratch.push(audioTrack);
+        await this.buildAudioTrack(prepared.map((p) => p.audioPath), audioTrack);
+
+        // ── 7) Birlashtirish ──
+        onProgress?.(jobs.length + 2, jobs.length + 3, 'Yakuniy fayl yig\'ilmoqda...');
+        await this.muxAudioVideo(silentVideo, audioTrack, videoPath);
 
         const stats = await fs.stat(videoPath);
         const duration = await this.probeDuration(videoPath);
@@ -640,8 +645,8 @@ export class VideoService {
           generatedAt: new Date().toISOString(),
         };
       } finally {
-        for (const segment of segments) {
-          await fs.unlink(segment).catch(() => {});
+        for (const file of [...segments, ...scratch]) {
+          await fs.unlink(file).catch(() => {});
         }
       }
     } catch (error) {
