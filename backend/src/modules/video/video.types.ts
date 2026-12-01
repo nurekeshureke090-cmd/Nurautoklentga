@@ -18,7 +18,8 @@ export interface VideoGenerationRequest {
   parts: VideoPart[];
   resolution?: '1920x1080' | '1280x720' | '1080x1920';
   fps?: number;
-  transition?: 'none' | 'fade' | 'slide';
+  /** O'tish uslubi. cinematic — yumshoq kino o'tishlari (standart) */
+  transition?: 'none' | 'fade' | 'slide' | 'cinematic' | 'dynamic';
   backgroundMusic?: string;
 }
 
@@ -53,7 +54,7 @@ export const VideoGenerationSchema = z.object({
   parts: z.array(VideoPartSchema).min(1).max(50),
   resolution: z.enum(['1920x1080', '1280x720', '1080x1920']).optional().default('1920x1080'),
   fps: z.number().min(24).max(60).optional().default(30),
-  transition: z.enum(['none', 'fade', 'slide']).optional().default('none'),
+  transition: z.enum(['none', 'fade', 'slide', 'cinematic', 'dynamic']).optional().default('cinematic'),
   backgroundMusic: z.string().optional(),
 });
 

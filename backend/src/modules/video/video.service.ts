@@ -16,6 +16,29 @@ const CROSSFADE_SECONDS = 0.6;
 const MAX_ZOOM_BASE = 1.18;
 const MAX_ZOOM_STEP = 0.04;
 
+/**
+ * O'tish uslublari. FFmpeg xfade 56 ta turni biladi; bu yerda kinematografik
+ * ko'rinadiganlari tanlangan va ketma-ket kadrlarda aylantiriladi, shunda
+ * montaj bir xil fade'dan iborat bo'lib qolmaydi.
+ */
+const TRANSITION_SETS = {
+  // Hujjatli / hikoya uslubi — yumshoq, bosiq
+  cinematic: [
+    'fade', 'smoothleft', 'fadeblack', 'circleopen',
+    'dissolve', 'smoothup', 'radial', 'smoothright',
+  ],
+  // Tezroq, dinamik — qisqa videolar uchun
+  dynamic: [
+    'slideleft', 'zoomin', 'wiperight', 'squeezeh',
+    'slideup', 'diagtl', 'coverleft', 'zoomin',
+  ],
+  // Faqat fade (eski xatti-harakat)
+  fade: ['fade'],
+  slide: ['slideleft', 'slideright', 'slideup', 'slidedown'],
+} as const;
+
+type TransitionStyle = keyof typeof TRANSITION_SETS;
+
 const MOTION_STYLES = [
   'push-in',
   'pull-out',
@@ -146,15 +169,22 @@ export class VideoService {
     }
 
     const chain: string[] = [
-      `scale=${width}:${height}:force_original_aspect_ratio=increase`,
-      `crop=${width}:${height}`,
-      `zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${width}x${height}:fps=${fps}`,
+      // Zoompan pikselga yaxlitlaydi va sekin harakatda "sakrash" beradi.
+      // Ikki barobar kattaroqda ishlab, keyin kichraytirsak — harakat silliq.
+      `scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase`,
+      `crop=${width * 2}:${height * 2}`,
+      `zoompan=z='${z}':x='${x}':y='${y}':d=${frames}:s=${width * 2}x${height * 2}:fps=${fps}`,
+      `scale=${width}:${height}:flags=lanczos`,
       'setsar=1',
-      // Cinematic color grade
-      'eq=contrast=1.05:saturation=1.08:brightness=0.01:gamma=0.97',
+
+      // Kino rang gradatsiyasi: soyalar ko'kroq, yorug'lik iliqroq
+      // (teal-orange) — kinoda keng ishlatiladigan ko'rinish.
+      'colorbalance=rs=-0.05:gs=-0.02:bs=0.08:rm=0.02:bm=-0.02:rh=0.07:gh=0.02:bh=-0.05',
+      'eq=contrast=1.08:saturation=1.10:brightness=0.008:gamma=0.96',
       'vignette=PI/4.5',
-      'unsharp=5:5:0.5:5:5:0.0',
-      // Very subtle film grain
+      'unsharp=5:5:0.6:5:5:0.0',
+
+      // Juda yengil plyonka donasi
       'noise=alls=2:allf=t',
       'format=yuv420p',
     ];
@@ -254,7 +284,10 @@ export class VideoService {
    *
    * Avvalgi amalga oshirish segmentlarni juftlab birlashtirardi, natijada
    * o'tishlar navbatma-navbat silliq va keskin bo'lib chiqardi. Endi
-   * xfade ketma-ket zanjirlanadi — hamma o'tish bir xil.
+   * xfade ketma-ket zanjirlanadi.
+   *
+   * O'tish turi har kadrda aylanadi (TRANSITION_SETS) — bitta fade'dan
+   * iborat monoton montaj o'rniga jonli ritm beradi.
    */
   private async chainCrossfade(
     segments: string[],
@@ -262,25 +295,33 @@ export class VideoService {
     outputPath: string,
     crossfade: number,
     fps: number,
+    style: TransitionStyle = 'cinematic',
   ): Promise<void> {
     if (segments.length === 1) {
       await fs.copyFile(segments[0]!, outputPath);
       return;
     }
 
+    const set = TRANSITION_SETS[style] ?? TRANSITION_SETS.cinematic;
     const filters: string[] = [];
+    const used: string[] = [];
     let label = '0:v';
     let acc = durations[0]!;
 
     for (let i = 1; i < segments.length; i++) {
       const offset = Math.max(0, acc - crossfade);
       const out = i === segments.length - 1 ? 'vout' : `x${i}`;
+      const kind = set[(i - 1) % set.length]!;
+      used.push(kind);
+
       filters.push(
-        `[${label}][${i}:v]xfade=transition=fade:duration=${fmt(crossfade)}:offset=${fmt(offset)}[${out}]`
+        `[${label}][${i}:v]xfade=transition=${kind}:duration=${fmt(crossfade)}:offset=${fmt(offset)}[${out}]`
       );
       label = out;
       acc = acc + durations[i]! - crossfade;
     }
+
+    logger.info('O\'tishlar', { uslub: style, turlar: used.join(', ') });
 
     return new Promise((resolve, reject) => {
       const command = ffmpeg();
@@ -435,7 +476,7 @@ export class VideoService {
       await fs.mkdir(VIDEO_DIR, { recursive: true });
       await fs.mkdir(TEMP_DIR, { recursive: true });
 
-      const { title, parts, resolution = '1920x1080', fps = 30, transition = 'fade' } = request;
+      const { title, parts, resolution = '1920x1080', fps = 30, transition = 'cinematic' } = request;
 
       logger.info('Starting video generation', {
         title,
@@ -554,7 +595,7 @@ export class VideoService {
       const durations: number[] = [];
       const scratch: string[] = [];
 
-      const useCrossfade = transition === 'fade' && jobs.length > 1;
+      const useCrossfade = transition !== 'none' && jobs.length > 1;
       // Crossfade ulushi keyingi segment bilan ustma-ust tushadi
       const overlap = useCrossfade ? CROSSFADE_SECONDS : 0;
 
@@ -605,7 +646,10 @@ export class VideoService {
         scratch.push(silentVideo);
 
         if (useCrossfade) {
-          await this.chainCrossfade(segments, durations, silentVideo, CROSSFADE_SECONDS, fps);
+          await this.chainCrossfade(
+            segments, durations, silentVideo, CROSSFADE_SECONDS, fps,
+            transition as TransitionStyle,
+          );
         } else {
           await this.concatSegments(segments, silentVideo);
         }
