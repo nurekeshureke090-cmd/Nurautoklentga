@@ -499,3 +499,37 @@ export interface WizardScript {
   estimatedMinutes: number;
   channelNotes: string[];
 }
+
+/** Nisha radari — qizib turgan mavzular */
+export interface RadarVideo {
+  videoId: string;
+  title: string;
+  channelId: string;
+  channelTitle: string;
+  publishedAt: string;
+  ageHours: number;
+  viewCount: number;
+  likeCount: number;
+  commentCount: number;
+  viewsPerHour: number;
+  subscriberCount: number;
+  reachRatio: number;
+  /** 0..100 — qancha yuqori bo'lsa, kirish shunchalik foydali */
+  opportunity: number;
+  url: string;
+}
+
+export interface RadarTopic {
+  keyword: string;
+  videos: RadarVideo[];
+  score: number;
+  smallChannelHits: number;
+}
+
+export interface RadarResult {
+  seeds: string[];
+  checkedVideos: number;
+  topics: RadarTopic[];
+  verdict: string | null;
+  ideas: Array<{ keyword: string; title: string; angle: string }>;
+}

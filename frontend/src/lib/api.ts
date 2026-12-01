@@ -45,6 +45,7 @@ import type {
   StoredVideo,
   PrivacyStatus,
   VideoUploadResponse,
+  RadarResult,
 } from '@/types';
 
 /**
@@ -432,6 +433,21 @@ export const youtubeApi = {
    * Kalit bo'lsa — brauzerdan to'g'ridan-to'g'ri YouTube Data API v3 (backend shart emas),
    * aks holda backend `/youtube/insights` (server kaliti bilan).
    */
+  /**
+   * Nisha radari — qizib turgan, raqobati kam mavzularni topadi.
+   * seeds berilmasa kanalning o'z kalit so'zlaridan olinadi.
+   */
+  async radar(
+    params: { seeds?: string[]; channel?: string; days?: number },
+  ): Promise<RadarResult> {
+    return apiFetch<RadarResult>(
+      '/youtube/radar',
+      { method: 'POST', body: JSON.stringify(params) },
+      API_BASE,
+      180_000,
+    );
+  },
+
   async insights(channel: string, limit = 20): Promise<ChannelInsight> {
     const localKey = getStoredYouTubeKey();
     if (localKey) return fetchChannelInsight(channel, limit, localKey);

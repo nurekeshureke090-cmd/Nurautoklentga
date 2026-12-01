@@ -15,6 +15,7 @@ import { VideoUploadSchema, AnalyticsSchema, CHANNEL_ANALYSIS_TOPICS, Transcript
 import { GeminiClient } from "../ai/gemini.client.js";
 import { YouTubeInsightsService } from "./youtube-insights.service.js";
 import { retentionService } from "./retention.service.js";
+import { RadarService } from "./radar.service.js";
 import { analyzeTranscript, logAnalysisFailure } from "./transcript-analysis.service.js";
 import { settingsService } from "../settings/settings.service.js";
 import { isYouTubeSessionUrl } from "./youtube.session-url.js";
@@ -825,6 +826,72 @@ export class YouTubeController {
     } catch (error) {
       logger.error("Set thumbnail error:", error);
       const message = error instanceof Error ? error.message : "Oblojka qo'yilmadi";
+      res.status(400).json({ success: false, message });
+    }
+  };
+
+  /**
+   * POST /youtube/radar  { seeds?: string[], days?: number }
+   *
+   * Qizib turgan mavzularni qidiradi. seeds berilmasa ulangan kanalning
+   * so'nggi videolari sarlavhalaridan kalit so'zlar olinadi.
+   */
+  nicheRadar: RequestHandler = async (
+    req: Request,
+    res: Response,
+    _next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const user = (req as any).user;
+      if (!user) {
+        res.status(401).json({ success: false, message: "Authentication required" });
+        return;
+      }
+
+      const userId = (user as any).id ?? (user as any).userId;
+      const body = req.body as { seeds?: unknown; days?: unknown; channel?: unknown };
+
+      let seeds = Array.isArray(body?.seeds)
+        ? body.seeds.filter((s): s is string => typeof s === "string")
+        : [];
+
+      // Seed berilmasa — kanalning o'z mavzularidan olamiz
+      if (seeds.length === 0) {
+        const channelInput = typeof body?.channel === "string" ? body.channel : "";
+        if (channelInput) {
+          try {
+            const insight = await insightsService.withUser(userId).channelInsight(channelInput, 15);
+            // Kanalning kuchli kalit so'zlari va eng ko'p teglari
+            const fromKeywords = (insight.keywordIdeas ?? [])
+              .map((k) => String(k.keyword ?? "").trim())
+              .filter(Boolean);
+            const fromTags = (insight.topTags ?? [])
+              .map((t) => String(t.tag ?? "").trim())
+              .filter(Boolean);
+            seeds = [...new Set([...fromKeywords, ...fromTags])].slice(0, 5);
+          } catch {
+            // kanal o'qilmadi — quyida xabar beriladi
+          }
+        }
+      }
+
+      if (seeds.length === 0) {
+        res.status(400).json({
+          success: false,
+          message: "Qidiruv uchun yo'nalish kiriting (yoki kanal ulang)",
+        });
+        return;
+      }
+
+      const days = Math.max(3, Math.min(60, Number(body?.days ?? 14)));
+      const insights = insightsService.withUser(userId);
+      const radar = new RadarService((path, params, token) => insights.apiGet(path, params, token));
+
+      const result = await radar.scan(seeds, { days });
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      logger.error("Radar error:", error);
+      const message = error instanceof Error ? error.message : "Radar ishlamadi";
       res.status(400).json({ success: false, message });
     }
   };

@@ -112,6 +112,17 @@ router.post('/thumbnail', authenticate, youtubeController.setVideoThumbnail);
 
 /**
  * @swagger
+ * /youtube/radar:
+ *   post:
+ *     summary: Qizib turgan nishalarni topish (raqobat kam, tezlik yuqori)
+ *     tags: [YouTube]
+ *     security:
+ *       - bearerAuth: []
+ */
+router.post('/radar', authenticate, youtubeController.nicheRadar);
+
+/**
+ * @swagger
  * /youtube/callback:
  *   get:
  *     summary: YouTube OAuth callback

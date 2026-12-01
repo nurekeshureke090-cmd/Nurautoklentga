@@ -132,7 +132,7 @@ export class YouTubeInsightsService {
   }
 
   /** Data API bilan GET (kalit orqali) */
-  private async apiGet<T>(path: string, params: Record<string, string>, token?: string): Promise<T> {
+  async apiGet<T>(path: string, params: Record<string, string>, token?: string): Promise<T> {
     const qs = new URLSearchParams(params).toString();
     const headers: Record<string, string> = {};
     if (token) headers.Authorization = `Bearer ${token}`;
