@@ -414,6 +414,18 @@ export default function ImageStudioPage() {
         }
       };
 
+      // Yuklashlar ketma-ket bajarilsin: onMedia bir vaqtda bir necha marta
+      // chaqirilishi mumkin, navbatsiz bo'lsa bitta rasm ikki marta ketardi.
+      let uploadChain: Promise<void> = Promise.resolve();
+      const queueFlush = () => {
+        uploadChain = uploadChain
+          .then(() => flushVideos())
+          .then(() => flushImages())
+          .catch(() => {
+            // bitta bo'lak yuklanmadi — qolganini to'xtatmaymiz
+          });
+      };
+
       const { promise, cancel } = runFlow(items, {
         masterPrompt: finalMasterPrompt,
         onProgress: (p) => {
@@ -423,29 +435,42 @@ export default function ImageStudioPage() {
         onMedia: (m) => {
           if (m.isVideo) pendingVideos.push(m);
           else pendingImages.push(m);
+          // Tayyor bo'lgani darhol serverga ketadi: uzoq generatsiya
+          // o'rtasida xato chiqsa ham qilingan ish yo'qolmaydi.
+          queueFlush();
         },
       });
 
       cancelRef.current = cancel;
 
-      const result = await promise;
-      cancelRef.current = null;
+      // Xato bo'lsa ham qo'lda bor narsani saqlab qolamiz
+      let flowErrors: Array<{ id: string; error: string }> = [];
+      let flowFailure: string | null = null;
 
-      // Qolgan hammasini yuklaymiz
+      try {
+        const result = await promise;
+        flowErrors = result.errors;
+      } catch (err) {
+        flowFailure = err instanceof Error ? err.message : 'Flow uzildi';
+      } finally {
+        cancelRef.current = null;
+      }
+
       setFlowProgress({
         phase: 'uploading',
-        current: 0,
-        total: result.media.length,
+        current: uploadedImages.length,
+        total: uploadedImages.length + pendingImages.length,
         batchSize: UPLOAD_BATCH,
         message: 'Natijalar serverga yuklanmoqda...',
       });
       toast.loading('Natijalar serverga yuklanmoqda...', { id: 'image-gen' });
 
+      await uploadChain;
       await flushVideos(true);
       await flushImages(true);
 
       if (uploadedImages.length === 0 && uploadedVideos.length === 0) {
-        const first = result.errors[0]?.error;
+        const first = flowFailure ?? flowErrors[0]?.error;
         throw new Error(
           first
             ? `Hech narsa yaratilmadi: ${first}`
@@ -503,13 +528,22 @@ export default function ImageStudioPage() {
       setImage({ images: imageParts, totalImages: totalShots });
       setActiveShot({});
 
-      const failed = result.errors.length;
-      toast.success(
+      const failed = flowErrors.length;
+      const summary =
         `${imageParts.length} ${t.partsCount} · ${totalShots} ${t.shotsCount}` +
-          (uploadedVideos.length > 0 ? ` · ${uploadedVideos.length} Veo video` : '') +
-          (failed > 0 ? ` · ${failed} xato` : ''),
-        { id: 'image-gen' }
-      );
+        (uploadedVideos.length > 0 ? ` · ${uploadedVideos.length} Veo video` : '') +
+        (failed > 0 ? ` · ${failed} xato` : '');
+
+      if (flowFailure) {
+        // Generatsiya yarmida uzildi, lekin tayyor bo'lganlari saqlandi
+        setError(
+          `Generatsiya tugamadi (${flowFailure}). ${totalShots} kadr saqlandi — ` +
+          'qolganini qayta generatsiya qilishingiz mumkin.'
+        );
+        toast.success(`${summary} · qisman`, { id: 'image-gen' });
+      } else {
+        toast.success(summary, { id: 'image-gen' });
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : uz.errors.imageFailed;
       setError(message);
