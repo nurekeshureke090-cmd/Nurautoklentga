@@ -10,6 +10,7 @@ import { ArrowRight, ArrowLeft } from 'lucide-react';
 import StepHeader from '@/components/dashboard/StepHeader';
 import { ACCENTS } from '@/components/dashboard/accents';
 import { usePipeline } from '@/context/PipelineContext';
+import { researchMatchesNiche, researchNicheId } from '@/lib/research-niche';
 import { uz } from '@/lib/translations';
 
 const t = uz.ideas;
@@ -33,18 +34,19 @@ export default function IdeasPage() {
   const [step, setStep] = useState<'select' | 'generating' | 'result'>('select');
   const [error, setError] = useState('');
   const [generatingPhase, setGeneratingPhase] = useState('');
-  const { research: pipelineResearch, analysis: pipelineAnalysis, setIdeas: setPipelineIdeas, selectIdea: setPipelineIdea } = usePipeline();
+  const { research: pipelineResearch, analysis: pipelineAnalysis, setResearch: setPipelineResearch, setAnalysis: setPipelineAnalysis, setIdeas: setPipelineIdeas, selectIdea: setPipelineIdea } = usePipeline();
 
   const handleGenerate = useCallback(async (nicheId: string) => {
     setStep('generating');
     setError('');
     try {
-      let research = pipelineResearch && pipelineResearch.niche === nicheId ? pipelineResearch : null;
-      let analysis = pipelineAnalysis?.analysis ?? null;
+      let research = researchMatchesNiche(pipelineResearch, nicheId) ? pipelineResearch : null;
+      let analysis = research ? pipelineAnalysis?.analysis ?? null : null;
 
       if (!research) {
         setGeneratingPhase('research');
         research = await researchApi.analyzeNiche(nicheId);
+        setPipelineResearch(research);
       } else {
         setGeneratingPhase('research');
         await new Promise(r => setTimeout(r, 500));
@@ -54,6 +56,7 @@ export default function IdeasPage() {
         setGeneratingPhase('ai');
         const aiResult = await aiApi.analyze(research);
         analysis = aiResult.analysis;
+        setPipelineAnalysis(aiResult);
       } else {
         setGeneratingPhase('ai');
         await new Promise(r => setTimeout(r, 500));
@@ -71,7 +74,7 @@ export default function IdeasPage() {
       setStep('select');
       toast.error(msg);
     }
-  }, [pipelineResearch, pipelineAnalysis, setPipelineIdeas]);
+  }, [pipelineResearch, pipelineAnalysis, setPipelineResearch, setPipelineAnalysis, setPipelineIdeas]);
 
   const selectIdea = (idea: VideoIdea) => {
     setSelected(idea);
@@ -122,7 +125,7 @@ export default function IdeasPage() {
           <div className="flex-1">
             <p className="text-[13px] font-medium text-white">{t.researchReady}</p>
             <p className="text-[11px] text-[var(--text-tertiary)]">
-              {uz.research.nicheNames[pipelineResearch.niche as keyof typeof uz.research.nicheNames] ?? pipelineResearch.niche} · {pipelineResearch.videoCount} video
+              {uz.research.nicheNames[researchNicheId(pipelineResearch.niche) as keyof typeof uz.research.nicheNames] ?? pipelineResearch.niche} · {pipelineResearch.videoCount} video
             </p>
           </div>
           <span className="badge badge-success text-[10px]">{t.cached3}</span>
@@ -137,7 +140,7 @@ export default function IdeasPage() {
             <div className="flex-1">
               <h3 className="text-[14px] font-semibold text-white">{n.name}</h3>
               <p className="text-[12px] text-[var(--text-tertiary)]">
-                {pipelineResearch?.niche === n.id ? t.cached3 : t.fullPipeline}
+                {researchMatchesNiche(pipelineResearch, n.id) ? t.cached3 : t.fullPipeline}
               </p>
             </div>
             <ArrowRight size={16} className="text-[var(--text-muted)] shrink-0" />

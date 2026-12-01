@@ -11,6 +11,7 @@ import StepHeader from '@/components/dashboard/StepHeader';
 import NextStepCard from '@/components/dashboard/NextStepCard';
 import { ACCENTS } from '@/components/dashboard/accents';
 import { usePipeline } from '@/context/PipelineContext';
+import { researchMatchesNiche, researchNicheId } from '@/lib/research-niche';
 import { uz } from '@/lib/translations';
 
 const t = uz.analysis;
@@ -48,7 +49,7 @@ export default function AnalysisPage() {
   const [progress, setProgress] = useState<'research' | 'ai'>('research');
   const [error, setError] = useState('');
   const [selectedNiche, setSelectedNiche] = useState('');
-  const { research: pipelineResearch, setAnalysis: setPipelineAnalysis } = usePipeline();
+  const { research: pipelineResearch, setResearch: setPipelineResearch, setAnalysis: setPipelineAnalysis } = usePipeline();
 
   const handleStart = useCallback(async (nicheId: string) => {
     setSelectedNiche(nicheId);
@@ -56,9 +57,10 @@ export default function AnalysisPage() {
     setStep('processing');
     setProgress('research');
     try {
-      let research = pipelineResearch && pipelineResearch.niche === nicheId ? pipelineResearch : null;
+      let research = researchMatchesNiche(pipelineResearch, nicheId) ? pipelineResearch : null;
       if (!research) {
         research = await researchApi.analyzeNiche(nicheId);
+        setPipelineResearch(research);
       }
       setProgress('ai');
       const result = await aiApi.analyze(research);
@@ -72,7 +74,7 @@ export default function AnalysisPage() {
       setStep('select');
       toast.error(msg);
     }
-  }, [pipelineResearch, setPipelineAnalysis]);
+  }, [pipelineResearch, setPipelineResearch, setPipelineAnalysis]);
 
   if (step === 'processing') {
     return (
@@ -116,7 +118,7 @@ export default function AnalysisPage() {
           <div className="card border-emerald-500/[0.12] bg-emerald-500/[0.03] flex items-center gap-4">
             <span className="text-lg">📊</span>
             <div className="flex-1">
-              <p className="text-[13px] font-medium text-white">Oldingi tadqiqot mavjud: <span className="text-emerald-300 capitalize">{nicheNamesUz[pipelineResearch.niche] ?? pipelineResearch.niche}</span></p>
+              <p className="text-[13px] font-medium text-white">Oldingi tadqiqot mavjud: <span className="text-emerald-300 capitalize">{nicheNamesUz[researchNicheId(pipelineResearch.niche)] ?? pipelineResearch.niche}</span></p>
               <p className="text-[11px] text-[var(--text-tertiary)]">{pipelineResearch.videoCount} video tahlil qilindi</p>
             </div>
             <span className="badge badge-success text-[10px]">{t.cached2}</span>
@@ -133,7 +135,7 @@ export default function AnalysisPage() {
               <div className="flex-1">
                 <h3 className="text-[14px] font-semibold text-white">{nicheNamesUz[n.id] ?? n.name}</h3>
                 <p className="text-[12px] text-[var(--text-tertiary)]">
-                  {pipelineResearch && pipelineResearch.niche === n.id ? t.researchCached : 'Tadqiqot + AI Tahlil'}
+                  {researchMatchesNiche(pipelineResearch, n.id) ? t.researchCached : 'Tadqiqot + AI Tahlil'}
                 </p>
               </div>
               <ArrowRight size={16} className="text-[var(--text-muted)] shrink-0" />

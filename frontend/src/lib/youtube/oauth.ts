@@ -70,12 +70,14 @@ export function saveToken(accessToken: string, expiresInSec: number, scope: stri
       TOKEN_KEY,
       JSON.stringify({ accessToken, expiresAt: Date.now() + (expiresInSec - 60) * 1000, scope } satisfies StoredToken),
     );
+    window.dispatchEvent?.(new Event('nurauto-youtube-change'));
   } catch {}
 }
 
 export function clearToken() {
   try {
     window.localStorage.removeItem(TOKEN_KEY);
+    window.dispatchEvent?.(new Event('nurauto-youtube-change'));
   } catch {}
 }
 

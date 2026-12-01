@@ -4,6 +4,7 @@ import { createContext, useContext, useState, useCallback, useEffect, type React
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, isYouTubeConnected } from '@/lib/api';
 import { getConnectedYouTubeChannel } from '@/lib/youtube/connection';
+import { loadToken } from '@/lib/youtube/oauth';
 import type {
   YouTubeChannel,
   YouTubeVideo,
@@ -117,19 +118,25 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (isLoading || !isAuthenticated) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const syncChannel = async () => {
+      if (timer) clearTimeout(timer);
       if (!isYouTubeConnected()) {
         setYoutubeChannel(null);
         return;
       }
       // Google callbackini YouTube sahifasi o'qib bo'lguncha kutamiz.
       if (window.location.hash.includes('access_token=') || window.location.hash.includes('error=')) return;
+      const token = loadToken();
+      if (token) {
+        timer = setTimeout(() => void syncChannel(), Math.max(0, token.expiresAt - Date.now()) + 100);
+      }
       try {
         const channel = await getConnectedYouTubeChannel();
-        if (!cancelled && isYouTubeConnected()) setYoutubeChannel(channel);
+        if (!cancelled && isYouTubeConnected() && loadToken()?.accessToken === token?.accessToken) setYoutubeChannel(channel);
       } catch (error) {
-        // Vaqtinchalik tarmoq xatosida avvalgi holatni o'chirmaymiz.
-        if (!cancelled && error instanceof ApiError && error.status === 404) setYoutubeChannel(null);
+        // Do not erase a newly connected browser token because an earlier server lookup failed.
+        if (!cancelled && error instanceof ApiError && error.status === 404 && !loadToken()) setYoutubeChannel(null);
       }
     };
     void syncChannel();
@@ -137,7 +144,13 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
       if (event.key === 'nurauto_youtube_connected' || event.key === 'nurauto_yt_token') void syncChannel();
     };
     window.addEventListener('storage', onStorage);
-    return () => { cancelled = true; window.removeEventListener('storage', onStorage); };
+    window.addEventListener('nurauto-youtube-change', syncChannel);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('nurauto-youtube-change', syncChannel);
+    };
   }, [isAuthenticated, isLoading, setYoutubeChannel]);
 
   const setYoutubeVideos = useCallback((vids: YouTubeVideo[]) => {
@@ -148,6 +161,11 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
   const setResearch = useCallback((data: ResearchResult | null) => {
     setResearchState(data);
     saveToStorage('research', data);
+    // A new research result invalidates analysis/ideas based on the previous one.
+    setAnalysisState(null);
+    saveToStorage('analysis', null);
+    setIdeasState(null);
+    saveToStorage('ideas', null);
   }, []);
 
   const setAnalysis = useCallback((data: AIAnalysisResponse | null) => {
