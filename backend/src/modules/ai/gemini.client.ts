@@ -317,7 +317,7 @@ export function freeAiPresets(): Array<{ key: string; model: string; note: strin
  * Uchinchi (oxirgi) zaxira: Pollinations matn API — kalitsiz va bepul.
  * Faqat Gemini ham, Groq ham bo'lmaganda ishlatiladi (sifat pastroq).
  */
-async function pollinationsText(
+export async function pollinationsText(
   systemPrompt: string,
   userPrompt: string,
   options: { temperature?: number; maxOutputTokens?: number } = {},

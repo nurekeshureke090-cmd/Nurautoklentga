@@ -1,6 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
-import { GeminiClient } from '../ai/gemini.client.js';
+import { GeminiClient, pollinationsText } from '../ai/gemini.client.js';
 import { type ImageGenerationRequest, type ImageGenerationResponse, type ImagePart } from './image.types.js';
 import { logger } from '../../utils/logger.js';
 
@@ -107,27 +107,117 @@ export class ImageService {
   }
 
   /**
-   * Faqat promptlarni generatsiya qilish — rasm yaratmasdan.
-   * Frontend Google AI Flow orqali mijozning o'z API kaliti bilan ishlaydi.
+   * Har bir kadr uchun kinematografik prompt yozdirish (bepul Pollinations).
+   *
+   * Butun skript uchun BITTA so'rov yuboriladi: Pollinations'da so'rovlar
+   * orasida kutish bor, shuning uchun qismlab so'rash sekin bo'lardi, va
+   * bitta so'rov kadrlar o'rtasida izchillikni ham yaxshilaydi.
+   *
+   * Qaytgan natija tekshiriladi; biror qism tushib qolsa yoki javob
+   * buzuq bo'lsa — o'sha qism shablon bilan to'ldiriladi.
    */
-  generatePrompts(request: ImageGenerationRequest): {
+  private async writePromptsWithAI(
+    parts: Array<{ part: number; visual: string; shotCount: number }>,
+  ): Promise<Map<number, string[]>> {
+    const result = new Map<number, string[]>();
+
+    if (process.env.AI_SHOT_PROMPTS === 'false') return result;
+
+    const system = [
+      'You are a cinematographer writing prompts for an AI image generator.',
+      'For each scene you receive a visual description and how many shots are needed.',
+      'Write one prompt per shot. Each shot must show the SAME scene from a different',
+      'angle, distance or focus — never a different place or moment.',
+      '',
+      'Each prompt: one line, English, 25-45 words. Name the camera framing, the',
+      'lighting, the mood and the key detail in frame. Be concrete and visual.',
+      'No camera brands, no lens model numbers, no text or letters in the image,',
+      'no watermarks, no numbering, no commentary.',
+      '',
+      'Reply with ONLY a JSON object: keys are the scene numbers as strings,',
+      'values are arrays of prompt strings. Nothing before or after the JSON.',
+    ].join('\n');
+
+    const user = JSON.stringify(
+      { scenes: parts.map((p) => ({ scene: p.part, visual: p.visual, shots: p.shotCount })) },
+      null,
+      1,
+    );
+
+    try {
+      const res = await pollinationsText(system, user, {
+        temperature: 0.85,
+        maxOutputTokens: 8000,
+      });
+
+      // Javob ```json ... ``` ichida kelishi mumkin
+      const raw = res.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+      const start = raw.indexOf('{');
+      const end = raw.lastIndexOf('}');
+      if (start < 0 || end <= start) throw new Error('JSON topilmadi');
+
+      const parsed = JSON.parse(raw.slice(start, end + 1)) as Record<string, unknown>;
+
+      for (const p of parts) {
+        const list = parsed[String(p.part)];
+        if (!Array.isArray(list)) continue;
+
+        const clean = list
+          .filter((x): x is string => typeof x === 'string' && x.trim().length > 15)
+          .map((x) => x.trim().replace(/^\s*\d+[.)]\s*/, ''));
+
+        // Kerakli sondan kam bo'lsa ishlatmaymiz — qolgani shablondan to'ladi
+        if (clean.length >= p.shotCount) {
+          result.set(p.part, clean.slice(0, p.shotCount));
+        }
+      }
+
+      logger.info('Kadr promptlari AI bilan yozildi', {
+        qismlar: parts.length,
+        aiBilan: result.size,
+        shablonBilan: parts.length - result.size,
+      });
+    } catch (error) {
+      logger.warn('AI prompt yozish ishlamadi — shablon ishlatiladi', {
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
+
+    return result;
+  }
+
+  /**
+   * Faqat promptlarni generatsiya qilish — rasm yaratmasdan.
+   * Frontend Flow orqali mijozning o'z hisobida rasm yaratadi.
+   */
+  async generatePrompts(request: ImageGenerationRequest): Promise<{
     prompts: Array<{ partNumber: number; shotIndex: number; prompt: string; visual: string }>;
     plan: Array<{ partNumber: number; shotCount: number }>;
-  } {
+  }> {
     const structure = request.script?.structure ?? [];
     const prompts: Array<{ partNumber: number; shotIndex: number; prompt: string; visual: string }> = [];
     const plan: Array<{ partNumber: number; shotCount: number }> = [];
 
+    const planned = structure.map((part) => ({
+      part: part.part,
+      visual: part.visual,
+      shotCount: this.planShotCount(part.durationSeconds ?? 30, request.shotsPerPart),
+    }));
+
+    const aiPrompts = await this.writePromptsWithAI(planned);
+
     for (const part of structure) {
-      const duration = part.durationSeconds ?? 30;
-      const shotCount = this.planShotCount(duration, request.shotsPerPart);
+      const entry = planned.find((p) => p.part === part.part);
+      const shotCount = entry?.shotCount ?? 1;
       plan.push({ partNumber: part.part, shotCount });
+
+      const written = aiPrompts.get(part.part);
 
       for (let i = 0; i < shotCount; i++) {
         prompts.push({
           partNumber: part.part,
           shotIndex: i,
-          prompt: this.buildShotPrompt(part.visual, i, shotCount),
+          prompt: written?.[i] ?? this.buildShotPrompt(part.visual, i, shotCount),
           visual: part.visual,
         });
       }
