@@ -190,7 +190,25 @@ export class AudioService {
   ): Promise<Buffer> {
     let lastError: unknown;
 
+    // Edge TTS WebSocket orqali ishlaydi va javob kelmasa cheksiz osilib
+    // qolishi mumkin (masalan tarmoq WebSocket'ni o'tkazmasa). Timeout
+    // bo'lmasa butun ovoz ishi muzlab qolardi — shuning uchun vaqt chegarasi
+    // qo'yamiz va zaxira provayderlarga o'tishga imkon beramiz.
+    const timeoutMs = Number(process.env.EDGE_TTS_TIMEOUT_MS ?? 60_000);
+
+    const readStream = async (communicate: InstanceType<typeof Communicate>): Promise<Buffer[]> => {
+      const buffers: Buffer[] = [];
+      for await (const c of communicate.stream()) {
+        if (c.type === 'audio' && c.data) {
+          buffers.push(c.data);
+        }
+      }
+      return buffers;
+    };
+
     for (let attempt = 1; attempt <= retries; attempt++) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
       try {
         const communicate = new Communicate(chunk, {
           voice,
@@ -199,13 +217,15 @@ export class AudioService {
           pitch: options.pitch || '+0Hz',
         });
 
-        const chunkBuffers: Buffer[] = [];
-
-        for await (const c of communicate.stream()) {
-          if (c.type === 'audio' && c.data) {
-            chunkBuffers.push(c.data);
-          }
-        }
+        const chunkBuffers = await Promise.race([
+          readStream(communicate),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`Edge TTS ${Math.round(timeoutMs / 1000)}s ichida javob bermadi`)),
+              timeoutMs,
+            );
+          }),
+        ]);
 
         if (chunkBuffers.length === 0) {
           throw new Error('No audio was received.');
@@ -217,6 +237,8 @@ export class AudioService {
         if (attempt < retries) {
           await this.sleep(1000 * attempt);
         }
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
 

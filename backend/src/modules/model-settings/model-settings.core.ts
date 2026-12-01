@@ -73,6 +73,60 @@ function imageSizeFromAspect(aspect?: string): { width: number; height: number }
   }
 }
 
+/** Javobdan kutish vaqtini olish: Retry-After sarlavhasi yoki tanadagi "Retry after 37s" */
+async function retryDelayMs(res: Response): Promise<number> {
+  const header = res.headers.get('retry-after');
+  if (header) {
+    const secs = Number(header);
+    if (Number.isFinite(secs) && secs > 0) return Math.min(secs, 90) * 1000;
+  }
+
+  try {
+    const body = await res.clone().text();
+    const m = /retry\s+after\s+(\d+)\s*s/i.exec(body);
+    if (m) return Math.min(Number(m[1]), 90) * 1000;
+  } catch {
+    // tana o'qilmadi — standart kutish
+  }
+
+  return 45_000;
+}
+
+/**
+ * Pollinations rasm so'rovi, bepul tarif limitini hisobga olgan holda.
+ * 402/429 kelsa server aytgan vaqtni kutib qayta urinadi.
+ */
+async function fetchImageWithRateLimit(url: string, attempts = 3): Promise<Response> {
+  let last: Response | null = null;
+
+  for (let i = 0; i < attempts; i++) {
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        // rasm generatsiyasi sekin bo'lishi mumkin
+        signal: AbortSignal.timeout(180_000),
+        headers: { accept: 'image/*' },
+      });
+    } catch (err) {
+      throw new Error(
+        `Bepul rasm xizmatiga ulanib bo'lmadi (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+
+    if (res.ok) return res;
+    if (res.status !== 402 && res.status !== 429) return res;
+
+    last = res;
+    if (i === attempts - 1) break;
+
+    const wait = await retryDelayMs(res);
+    logger.info('Bepul rasm limiti — kutilmoqda', { soniya: Math.round(wait / 1000), urinish: i + 1 });
+    await new Promise((r) => setTimeout(r, wait));
+  }
+
+  return last as Response;
+}
+
 export async function generateImageFree(
   prompt: string,
   aspectRatio?: string,
@@ -89,18 +143,10 @@ export async function generateImageFree(
   });
   const url = `${POLLINATIONS_BASE}/${encodeURIComponent(prompt.slice(0, 900))}?${params.toString()}`;
 
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      // rasm generatsiyasi sekin bo'lishi mumkin
-      signal: AbortSignal.timeout(90_000),
-      headers: { accept: 'image/*' },
-    });
-  } catch (err) {
-    throw new Error(
-      `Bepul rasm xizmatiga ulanib bo'lmadi (${err instanceof Error ? err.message : String(err)})`,
-    );
-  }
+  // Pollinations bepul tarifida IP boshiga ~45 soniyada 1 so'rov (402/429).
+  // Bitta rasmdan ko'pini yaratish uchun limitni kutib qayta urinamiz,
+  // aks holda ikkinchi kadrdayoq butun generatsiya to'xtab qolardi.
+  const res = await fetchImageWithRateLimit(url);
 
   if (!res.ok) {
     throw new Error(`Bepul rasm xizmati ${res.status} qaytardi`);

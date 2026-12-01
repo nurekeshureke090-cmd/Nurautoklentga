@@ -349,6 +349,40 @@ export async function pollinationsText(
     );
   }
 
+  // Bepul tarifda IP boshiga ~45 soniyada 1 so'rov. Limit kelsa server
+  // aytgan vaqtni kutib bir marta qayta urinamiz — shoshilinch emas, lekin
+  // aks holda ketma-ket chaqiruvlarning ikkinchisi doim yiqilardi.
+  if (res.status === 402 || res.status === 429) {
+    const body = await res.clone().text().catch(() => '');
+    const m = /retry\s+after\s+(\d+)\s*s/i.exec(body);
+    const wait = Math.min(m ? Number(m[1]) : 45, 90) * 1000;
+
+    logger.info('Bepul matn limiti — kutilmoqda', { soniya: Math.round(wait / 1000) });
+    await new Promise((r) => setTimeout(r, wait + 1500));
+
+    try {
+      res = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(120_000),
+        body: JSON.stringify({
+          model: process.env.FREE_TEXT_MODEL || 'openai',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+          temperature: options.temperature ?? 0.7,
+          max_tokens: options.maxOutputTokens ?? 4096,
+          referrer: 'nurauto',
+        }),
+      });
+    } catch (err) {
+      throw new Error(
+        `Bepul matn xizmatiga ulanib bo'lmadi (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+  }
+
   if (!res.ok) {
     const body = await res.text().catch(() => '');
     throw new Error(`Bepul matn xizmati ${res.status}: ${body.slice(0, 160)}`);
