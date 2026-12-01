@@ -298,6 +298,24 @@ export const authApi = {
   },
 
   /**
+   * Server imkoniyatlari: qaysi kirish usullari yoqilgan, qaysi kalitlar bor.
+   * Login sahifasi shunga qarab Google tugmasini ko'rsatadi yoki yashiradi.
+   */
+  async capabilities(): Promise<{ guestMode: boolean; googleLogin: boolean } | null> {
+    try {
+      const res = await fetch(`${EXPRESS_BASE}/capabilities`, { credentials: 'include' });
+      if (!res.ok) return null;
+      const json = await res.json();
+      return {
+        guestMode: Boolean(json?.data?.guestMode),
+        googleLogin: Boolean(json?.data?.googleLogin ?? json?.data?.googleOAuth),
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  /**
    * Mehmon sessiyasi. Server GUEST_MODE=true bo'lsa token qaytaradi,
    * aks holda 404 — u holda oddiy Google login oqimi ishlatiladi.
    * Rejim yoqilganini faqat server biladi, frontendda sozlama kerak emas.

@@ -20,6 +20,15 @@ let attempts = 0;
  * Bazani "yumshoq" ochish. `better-sqlite3` native modul bo'lgani uchun uni dinamik
  * yuklaymiz: mavjud bo'lmasa (Vercel) modul umuman chaqirilmaydi va ilova ishlashda davom etadi.
  */
+/**
+ * Baza mavjudmi? Serverless muhitda (Vercel) SQLite o'rnatilmaydi va
+ * bazaga yozib bo'lmaydi — mehmon kirishi kabi oqimlar bunga qarab
+ * bazasiz yo'lga o'tishi kerak.
+ */
+export function isDatabaseAvailable(): boolean {
+  return getDatabaseSafe() !== null;
+}
+
 export function getDatabaseSafe(): DatabaseHandle | null {
   if (attempts > 0) return null;
   attempts += 1;

@@ -24,6 +24,7 @@ import { GeminiClient, aiProviders } from "./modules/ai/gemini.client.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import { setupSwagger } from "./swagger/swagger.js";
 import { logger } from "./utils/logger.js";
+import { isGuestModeEnabled, isGoogleLoginEnabled } from "./modules/auth/guest-mode.js";
 import { getDatabaseSafe } from "./database/resilient.js";
 
 export function createApp(): Express {
@@ -164,7 +165,8 @@ export function createApp(): Express {
         imageFree: true,
         groq: has("GROQ_API_KEY"),
         youtubeApiKey: has("YOUTUBE_API_KEY"),
-        guestMode: process.env.GUEST_MODE === "true",
+        guestMode: isGuestModeEnabled(),
+        googleLogin: isGoogleLoginEnabled(),
         ffmpeg: false,
         tmpOnly: true,
         version: "1.0.0",

@@ -7,7 +7,8 @@ import { useAuth } from '@/context/AuthContext';
 import { motion } from 'framer-motion';
 import { Play, ShieldCheck, ArrowLeft, AlertTriangle, LifeBuoy } from 'lucide-react';
 import { uz } from '@/lib/translations';
-import { setRememberPreference } from '@/lib/security';
+import { setRememberPreference, setAccessToken } from '@/lib/security';
+import { authApi } from '@/lib/api';
 import { logClientError } from '@/lib/clientErrorLogger';
 
 const LOGIN_ERRORS: Record<string, string> = {
@@ -22,6 +23,9 @@ export default function LoginPage() {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [remember, setRemember] = useState(true);
   const [loginError, setLoginError] = useState('');
+  // Server qaysi kirish usullarini qo'llab-quvvatlaydi
+  const [caps, setCaps] = useState<{ guestMode: boolean; googleLogin: boolean } | null>(null);
+  const [guestLoading, setGuestLoading] = useState(false);
 
   // Mehmon rejimida sessiya avtomatik ochiladi — bu sahifa ko'rsatilmaydi
   useEffect(() => {
@@ -29,6 +33,26 @@ export default function LoginPage() {
       router.replace('/dashboard');
     }
   }, [isLoading, isAuthenticated, router]);
+
+  useEffect(() => {
+    authApi.capabilities().then(setCaps);
+  }, []);
+
+  /** Mehmon sifatida kirish — Google sozlanmagan bo'lsa yagona yo'l */
+  const enterAsGuest = async () => {
+    setGuestLoading(true);
+    try {
+      const token = await authApi.guestLogin();
+      if (token) {
+        setAccessToken(token);
+        window.location.href = '/dashboard';
+        return;
+      }
+      setLoginError("Mehmon rejimi o'chirilgan. Serverda GUEST_MODE=true qiling.");
+    } finally {
+      setGuestLoading(false);
+    }
+  };
 
   useEffect(() => {
     try {
@@ -135,6 +159,18 @@ export default function LoginPage() {
               </p>
 
               {/* Google button */}
+              {caps && !caps.googleLogin ? (
+                /* Google sozlanmagan — mehmon sifatida kirish */
+                <motion.button
+                  onClick={enterAsGuest}
+                  disabled={guestLoading}
+                  whileHover={guestLoading ? {} : { scale: 1.02, y: -1 }}
+                  whileTap={guestLoading ? {} : { scale: 0.98 }}
+                  className="mt-8 flex w-full cursor-pointer items-center justify-center gap-3 rounded-xl border-0 bg-white px-6 py-4 text-[15px] font-semibold text-[#191919] shadow-[0_10px_30px_rgba(255,255,255,0.10)] transition-shadow hover:shadow-[0_14px_36px_rgba(255,255,255,0.16)] disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {guestLoading ? uz.common.loading : 'Kirish →'}
+                </motion.button>
+              ) : (
               <motion.button
                 onClick={() => { setIsLoggingIn(true); login(); }}
                 disabled={isLoggingIn}
@@ -159,6 +195,7 @@ export default function LoginPage() {
                   </>
                 )}
               </motion.button>
+              )}
 
               {/* Remember me — login saqlashga ruxsat */}
               <label className="mt-6 flex cursor-pointer items-start gap-3 rounded-xl border border-white/[0.04] bg-white/[0.02] px-4 py-3.5 transition-colors hover:border-white/[0.09]">

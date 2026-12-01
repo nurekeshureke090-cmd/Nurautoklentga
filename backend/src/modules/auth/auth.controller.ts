@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { AuthService } from './auth.service.js';
 import { logger } from '../../utils/logger.js';
 import { config } from '../../config/index.js';
+import { isGuestModeEnabled } from './guest-mode.js';
 import { getDatabaseSafe } from '../../database/resilient.js';
 
 export class AuthController {
@@ -121,7 +122,7 @@ export class AuthController {
    * huquqiga ega bo'ladi. Faqat localhost yoki yopiq serverda yoqing.
    */
   guestLogin = (_req: Request, res: Response): void => {
-    if (process.env.GUEST_MODE !== 'true') {
+    if (!isGuestModeEnabled()) {
       res.status(404).json({ success: false, message: 'Not found' });
       return;
     }
