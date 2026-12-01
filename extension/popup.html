@@ -54,10 +54,17 @@
     <label class="f">Batch (limitdan keyin) <input type="number" id="fallbackBatchSize" min="1" max="50" /></label>
     <label class="f">Parallel oyna <input type="number" id="concurrency" min="1" max="5" /></label>
     <label class="f">Kadr kutish (sek) <input type="number" id="itemTimeoutSec" min="30" max="600" /></label>
+    <label class="f" style="flex-direction:column;align-items:stretch;gap:4px">
+      <span>Flow modeli <small style="color:#6f6b80">(kredit yemaydigani)</small></span>
+      <input type="text" id="flowModel" placeholder="nano banana lite"
+             style="width:100%;text-align:left;padding:5px 7px;border-radius:7px;border:1px solid #ffffff1f;background:#ffffff0a;color:#fff;font:inherit" />
+    </label>
+    <label class="f">Bir promptdan rasm <input type="number" id="outputsPerPrompt" min="1" max="50" /></label>
     <button id="save">Saqlash</button>
     <div class="saved" id="saved"></div>
   </fieldset>
 
+  <button class="ghost" id="configure">Flow sozlamasini qo'llash</button>
   <button class="ghost" id="open">Flow'ni ochish</button>
 
   <script src="popup.js"></script>

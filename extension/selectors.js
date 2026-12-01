@@ -6,6 +6,18 @@
  * avtomatik topib bosadi.
  */
 
+/**
+ * Flow sozlamalari — kengaytma generatsiyadan oldin shularni qo'yadi.
+ *
+ * modelMatch: model nomi matn bo'yicha qidiriladi (obfuscated class
+ * nomlaridan ancha barqaror). Birinchi mos kelgani tanlanadi, shuning
+ * uchun "lite" avvalroq turadi — u kredit yemaydi.
+ */
+const FLOW_CONFIG = {
+  modelMatch: ['nano banana lite', 'nano banana'],
+  outputsPerPrompt: 20,
+};
+
 const FLOW_SELECTORS = {
   /** Bosh sahifadagi "+ Новый проект" / "+ New project" tugmasi */
   newProjectButton: [
@@ -75,6 +87,35 @@ const FLOW_SELECTORS = {
     '[class*="spinner" i]',
   ],
 
+  /**
+   * Generatsiya sozlamalari tugmasi (model va chiqish soni shu yerda).
+   * Flow'da bu odatda prompt maydoni yonidagi sozlama/tishli tugma.
+   */
+  settingsButton: [
+    'button[aria-label*="setting" i]',
+    'button[aria-label*="option" i]',
+    'button[aria-label*="model" i]',
+    'button[aria-label*="sozlama" i]',
+    '[role="button"][aria-haspopup="true"]',
+  ],
+
+  /** Model tanlash ro'yxati ochilgandan keyingi variantlar */
+  menuOption: [
+    '[role="option"]',
+    '[role="menuitem"]',
+    '[role="menuitemradio"]',
+    'li[tabindex]',
+    'button[role="radio"]',
+  ],
+
+  /** Chiqish soni (nechta rasm) boshqaruvi */
+  outputsControl: [
+    'input[type="number"]',
+    '[role="spinbutton"]',
+    'select',
+    '[role="combobox"]',
+  ],
+
   /** Model / rejim tanlash (image vs video) */
   modeSelector: [
     'button[aria-label*="model" i]',
@@ -142,7 +183,21 @@ const FAILURE_PHRASES = [
 ];
 
 if (typeof self !== 'undefined') {
+  // flow-agent.js shu nom ostidan o'qiydi — alohida qiymatlar emas,
+  // bitta obyekt. Ilgari faqat alohida qiymatlar berilgani uchun agent
+  // yuklanishdayoq yiqilardi.
+  self.__nurautoFlow = {
+    FLOW_SELECTORS,
+    FLOW_CONFIG,
+    NEW_PROJECT_PHRASES,
+    SUBMIT_BUTTON_PHRASES,
+    RATE_LIMIT_PHRASES,
+    FAILURE_PHRASES,
+  };
+
+  // Orqaga moslik
   self.FLOW_SELECTORS = FLOW_SELECTORS;
+  self.FLOW_CONFIG = FLOW_CONFIG;
   self.NEW_PROJECT_PHRASES = NEW_PROJECT_PHRASES;
   self.SUBMIT_BUTTON_PHRASES = SUBMIT_BUTTON_PHRASES;
   self.RATE_LIMIT_PHRASES = RATE_LIMIT_PHRASES;

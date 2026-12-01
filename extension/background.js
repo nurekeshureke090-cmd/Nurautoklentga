@@ -152,6 +152,16 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     return;
   }
 
+  // Flow sozlamalari: model (kredit yemaydigan Nano Banana Lite) va
+  // bir promptdan nechta rasm. Popup orqali o'zgartiriladi.
+  const stored = await chrome.storage.local.get('settings');
+  const flowConfig = {
+    modelMatch: (stored.settings?.flowModel
+      ? [String(stored.settings.flowModel).toLowerCase()]
+      : ['nano banana lite', 'nano banana']),
+    outputsPerPrompt: Number(stored.settings?.outputsPerPrompt ?? 20),
+  };
+
   // Snapshot baseline URLs before sending master prompt
   const snapRes = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
   const baselineSet = new Set(snapRes?.urls || []);
@@ -161,7 +171,7 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   // Send 1 combined Master Template (#01..#NN + "After every 6 images, stop and wait until I write 'continue'")
   const masterPrompt = buildMasterBatchPrompt(items, customMasterPrompt);
   const sendRes = await chrome.tabs
-    .sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: masterPrompt })
+    .sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: masterPrompt, flowConfig })
     .catch((err) => ({ ok: false, error: err?.message }));
 
   if (!sendRes?.ok) {

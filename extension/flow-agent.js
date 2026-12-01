@@ -11,6 +11,7 @@
 
   const {
     FLOW_SELECTORS,
+    FLOW_CONFIG,
     NEW_PROJECT_PHRASES,
     SUBMIT_BUTTON_PHRASES,
   } = window.__nurautoFlow;
@@ -120,6 +121,117 @@
       input: finalInput,
       clickedNewProject: clicked,
     };
+  }
+
+  /**
+   * Ko'rinadigan matni berilgan satrlardan birini o'z ichiga olgan element.
+   *
+   * Ibora tartibi ustun: avval BIRINCHI ibora butun sahifadan qidiriladi,
+   * topilmasagina keyingisiga o'tiladi. Aks holda "Nano Banana Lite"
+   * so'ralganda DOM'da oldinroq turgan "Nano Banana" tanlanib qolardi —
+   * ya'ni kredit yemaydigani o'rniga kredit yeydigani.
+   */
+  function findByText(selectorGroup, phrases) {
+    const wanted = phrases.map((p) => p.toLowerCase());
+    const candidates = [];
+
+    for (const sel of FLOW_SELECTORS[selectorGroup] || []) {
+      let nodes;
+      try {
+        nodes = document.querySelectorAll(sel);
+      } catch {
+        continue;
+      }
+      for (const el of nodes) {
+        if (!isVisible(el)) continue;
+        const text = (el.innerText || el.textContent || '').trim().toLowerCase();
+        if (!text || text.length > 120) continue;
+        candidates.push({ el, text });
+      }
+    }
+
+    for (const phrase of wanted) {
+      // Aniq mos kelgani avval, keyin ichida saqlagani
+      const exact = candidates.find((c) => c.text === phrase);
+      if (exact) return { el: exact.el, text: exact.text, phrase };
+
+      const partial = candidates.find((c) => c.text.includes(phrase));
+      if (partial) return { el: partial.el, text: partial.text, phrase };
+    }
+
+    return { el: null, seen: candidates.map((c) => c.text) };
+  }
+
+  /**
+   * Generatsiya sozlamalarini qo'yish: model va bir promptdan nechta rasm.
+   *
+   * Flow'da model tanlovi kreditga ta'sir qiladi — "Nano Banana Lite"
+   * kredit yemaydi, shuning uchun uzoq generatsiyalar uchun shu kerak.
+   *
+   * Sozlash bo'lmasa generatsiya baribir davom etadi: faqat ogohlantirish
+   * yuboriladi, chunki interfeys o'zgargan bo'lishi mumkin.
+   */
+  async function configureFlow(cfg) {
+    const want = cfg || FLOW_CONFIG;
+    const report = { model: null, outputs: null, notes: [] };
+
+    // ── Model ──
+    // Avval sozlamalar panelini ochamiz (ochilmasa ham variantlar
+    // sahifada turgan bo'lishi mumkin)
+    const settings = findOne('settingsButton');
+    if (settings) {
+      simulateClick(settings);
+      await sleep(900);
+    } else {
+      report.notes.push('sozlamalar tugmasi topilmadi');
+    }
+
+    const model = findByText('menuOption', want.modelMatch);
+    if (model.el) {
+      simulateClick(model.el);
+      report.model = model.text;
+      await sleep(700);
+    } else {
+      report.notes.push(
+        `model "${want.modelMatch[0]}" topilmadi` +
+        (model.seen?.length ? ` (ko'ringanlari: ${model.seen.slice(0, 6).join(' | ')})` : '')
+      );
+    }
+
+    // ── Bir promptdan nechta rasm ──
+    const outputs = findOne('outputsControl');
+    if (outputs) {
+      const target = String(want.outputsPerPrompt);
+      try {
+        if (outputs.tagName === 'SELECT') {
+          const opt = [...outputs.options].find((o) => o.value === target || o.text.trim() === target);
+          if (opt) {
+            outputs.value = opt.value;
+            outputs.dispatchEvent(new Event('change', { bubbles: true }));
+            report.outputs = target;
+          } else {
+            report.notes.push(`${target} varianti ro'yxatda yo'q`);
+          }
+        } else {
+          setInputValue(outputs, target);
+          report.outputs = target;
+        }
+      } catch (err) {
+        report.notes.push(`chiqish soni qo'yilmadi: ${err?.message || err}`);
+      }
+      await sleep(400);
+    } else {
+      report.notes.push('chiqish soni boshqaruvi topilmadi');
+    }
+
+    // Panelni yopamiz — prompt maydonini to'smasin
+    try {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    } catch {}
+    await sleep(300);
+
+    console.log('[NurAuto] Flow sozlandi:', report);
+    return report;
   }
 
   function isFlowGenerating() {
@@ -297,11 +409,25 @@
     };
   }
 
-  async function sendChatPrompt(text) {
+  /** Sozlash har loyihada bir marta bajariladi */
+  let configuredWorkspace = null;
+
+  async function sendChatPrompt(text, cfg) {
     const ensured = await ensureProjectWorkspace(20000);
     const input = ensured.input;
     if (!input) {
       return { ok: false, error: 'Prompt maydoni topilmadi' };
+    }
+
+    // Yangi loyiha ochilgan bo'lsa model va chiqish sonini qayta qo'yamiz
+    const mark = location.pathname + location.search;
+    if (configuredWorkspace !== mark) {
+      configuredWorkspace = mark;
+      try {
+        await configureFlow(cfg);
+      } catch (err) {
+        console.warn('[NurAuto] Flow sozlanmadi:', err?.message || err);
+      }
     }
     if (isFlowGenerating()) {
       return { ok: false, busy: true, error: 'Flow band' };
@@ -352,8 +478,17 @@
     }
 
     if (msg?.type === 'FLOW_SEND_TEXT') {
-      sendChatPrompt(msg.text)
+      sendChatPrompt(msg.text, msg.flowConfig)
         .then(respond)
+        .catch((err) => respond({ ok: false, error: err?.message || String(err) }));
+      return true;
+    }
+
+    // Sozlamalarni qo'lda qayta qo'yish (popup'dan tekshirish uchun)
+    if (msg?.type === 'FLOW_CONFIGURE') {
+      configuredWorkspace = null;
+      configureFlow(msg.flowConfig)
+        .then((report) => respond({ ok: true, report }))
         .catch((err) => respond({ ok: false, error: err?.message || String(err) }));
       return true;
     }
