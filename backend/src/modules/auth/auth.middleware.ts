@@ -3,6 +3,7 @@ import { verifyAccessToken } from './jwt.js';
 import { AuthService } from './auth.service.js';
 import { logger } from '../../utils/logger.js';
 import { getDatabaseSafe } from '../../database/resilient.js';
+import { isGuestModeEnabled } from './guest-mode.js';
 
 const authService = new AuthService();
 
@@ -34,7 +35,7 @@ export const authenticate: RequestHandler = (
   const token = authHeader.split(' ')[1];
   const payload = verifyAccessToken(token);
 
-  if (!payload) {
+  if (!payload || (payload.googleId === 'guest-user' && !isGuestModeEnabled())) {
     res.status(401).json({
       success: false,
       message: 'Invalid or expired token',

@@ -473,6 +473,47 @@ export interface ImageGenerationResponse {
   mimeType?: string;
 }
 
+/** JSON matnini xavfsiz o'qish — xato bo'lsa `null` (zanjirda keyingi usul sinaladi). */
+function tryParseJson(text: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(text.trim());
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Matn ichidan birinchi to'liq `{…}` blokini ajratib oladi (qavslar balansi bo'yicha).
+ * Bepul modellar ko'pincha javobni gap bilan o'raydi: "Mana tahlil: { … }".
+ * Satr ichidagi qavslar (`"…{…}…"`) hisobga olinmaydi.
+ */
+function extractFirstJsonObject(text: string): string | null {
+  const start = text.indexOf('{');
+  if (start === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
 export class GeminiClient {
   private genAI: GoogleGenAI;
   private configured: boolean;
@@ -667,17 +708,26 @@ export class GeminiClient {
         error: error instanceof Error ? error.message : 'Unknown error',
       });
 
-      const jsonMatch = response.text.match(/```json\s*([\s\S]*?)\s*```/);
-      if (jsonMatch) {
-        try {
-          const json = JSON.parse(jsonMatch[1]);
-          return {
-            ...json,
-            _usage: response.usage,
-          };
-        } catch (e) {
-          // Ignore
-        }
+      /**
+       * Bepul modellar (Pollinations / Groq / FREE_AI_URL) JSON'ni har xil o'raydi:
+       *   ```json {…} ```      — markdown panjara
+       *   ``` {…} ```          — tilsiz panjara
+       *   "Mana javob: {…}"    — oldida gap
+       * Shuning uchun avval panjaralarni olib tashlaymiz, keyin matn ichidan eng
+       * katta `{…}` blokini ajratamiz.
+       */
+      // 1) Har qanday ```…``` blokining ichi
+      const fenced = response.text.match(/```(?:json)?\s*([\s\S]*?)```/);
+      if (fenced) {
+        const parsed = tryParseJson(fenced[1]);
+        if (parsed) return { ...(parsed as T), _usage: response.usage };
+      }
+
+      // 2) Matn ichidagi birinchi to'liq `{…}` (qavslar balansi bo'yicha)
+      const embedded = extractFirstJsonObject(response.text);
+      if (embedded) {
+        const parsed = tryParseJson(embedded);
+        if (parsed) return { ...(parsed as T), _usage: response.usage };
       }
 
       throw new Error('Failed to parse Gemini response as JSON');

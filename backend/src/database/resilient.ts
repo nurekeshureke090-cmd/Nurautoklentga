@@ -14,7 +14,7 @@ import { getDatabase as getRealDatabase } from './index.js';
 type DatabaseHandle = ReturnType<typeof getRealDatabase>;
 
 let warned = false;
-let attempts = 0;
+let database: DatabaseHandle | null | undefined;
 
 /**
  * Bazani "yumshoq" ochish. `better-sqlite3` native modul bo'lgani uchun uni dinamik
@@ -30,10 +30,10 @@ export function isDatabaseAvailable(): boolean {
 }
 
 export function getDatabaseSafe(): DatabaseHandle | null {
-  if (attempts > 0) return null;
-  attempts += 1;
+  if (database !== undefined) return database;
   try {
-    return getRealDatabase();
+    database = getRealDatabase();
+    return database;
   } catch (error) {
     if (!warned) {
       warned = true;
@@ -41,6 +41,7 @@ export function getDatabaseSafe(): DatabaseHandle | null {
         error: error instanceof Error ? error.message : String(error),
       });
     }
-    return null;
+    database = null;
+    return database;
   }
 }

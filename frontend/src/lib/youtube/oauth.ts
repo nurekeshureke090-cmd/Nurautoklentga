@@ -85,10 +85,14 @@ export function clearToken() {
  */
 export function startGoogleOAuth(clientId = googleClientId()): boolean {
   if (!clientId) return false;
-  const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const bytes = new Uint8Array(32);
+  window.crypto.getRandomValues(bytes);
+  const state = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
   try {
     sessionStorage.setItem(STATE_KEY, state);
-  } catch {}
+  } catch {
+    throw new Error('Brauzer sessiya xotirasini ochib bo‘lmadi. Brauzer sozlamalarini tekshiring.');
+  }
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: expectedRedirectUri(),
@@ -139,8 +143,18 @@ export function consumeOAuthHash(): { connected: boolean; error: string | null }
   // URL'dan tokenni olib tashlaymiz (tarixga yozilmasin)
   window.history.replaceState({}, '', window.location.pathname + window.location.search);
 
+  let expectedState: string | null = null;
+  try {
+    expectedState = sessionStorage.getItem(STATE_KEY);
+    sessionStorage.removeItem(STATE_KEY);
+  } catch {
+    // The response cannot be trusted if session storage is unavailable.
+  }
+  if (!expectedState || params.get('state') !== expectedState) {
+    return { connected: false, error: 'Google ulanishi tasdiqlanmadi. Qayta ulab ko‘ring.' };
+  }
   if (error || !token) {
-    return { connected: false, error: error ? oauthErrorText(error, description) : null };
+    return { connected: false, error: error ? oauthErrorText(error, description) : 'Google tokeni olinmadi. Qayta ulab ko‘ring.' };
   }
   saveToken(token, Number.isFinite(expiresIn) ? expiresIn : 3600, params.get('scope') ?? '');
   return { connected: true, error: null };
@@ -195,10 +209,26 @@ export function forwardCallbackToServer(): boolean {
 
 async function authedGet<T>(path: string, params: Record<string, string>, token: string): Promise<T> {
   const url = `${API}${path}?${new URLSearchParams(params).toString()}`;
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    throw new Error('YouTube serveriga ulanib bo‘lmadi. Internet aloqasini tekshiring va qayta urinib ko‘ring.');
+  }
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`YouTube API ${res.status}: ${body.slice(0, 160)}`);
+    let message = `YouTube API xatosi (${res.status}).`;
+    try {
+      const body = await res.json() as { error?: { message?: string; errors?: Array<{ reason?: string }> } };
+      const reason = body.error?.errors?.[0]?.reason;
+      if (reason === 'accessNotConfigured' || reason === 'SERVICE_DISABLED') {
+        message = 'Google Cloud loyihangizda YouTube Data API v3 ni yoqing.';
+      } else if (res.status === 401) {
+        message = 'Google ruxsati muddati tugagan. Kanalni qayta ulang.';
+      } else if (body.error?.message) {
+        message = `YouTube API (${res.status}): ${body.error.message}`;
+      }
+    } catch { /* Google did not return a JSON error. */ }
+    throw new Error(message);
   }
   return (await res.json()) as T;
 }

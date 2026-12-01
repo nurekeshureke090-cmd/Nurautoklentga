@@ -156,6 +156,12 @@ export function createApp(): Express {
         runtime: process.env.VERCEL ? "serverless" : "node",
         database: Boolean(getDatabaseSafe()),
         googleOAuth: has("GOOGLE_CLIENT_ID") && has("GOOGLE_CLIENT_SECRET"),
+        /**
+         * YouTube kanalini server orqali ulash faqat ikkala kalit bilan ishlaydi:
+         * client ID (ruxsat so'rash) + client secret (kodni tokenga almashtirish).
+         * Brauzer oqimi uchun esa faqat client ID yetarli.
+         */
+        youtubeServerOAuth: has("GOOGLE_CLIENT_ID") && has("GOOGLE_CLIENT_SECRET"),
         googleClientId: has("GOOGLE_CLIENT_ID"),
         gemini: has("GEMINI_API_KEY"),
         geminiKeys: aiProviders().geminiKeys,
