@@ -19,9 +19,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-// Vercel Hobby tarifida chegara 60 soniya; 300 qo'yilsa funksiya umuman
-// ishga tushmay, sababsiz 500 beradi. Pro tarifda oshirish mumkin.
-export const maxDuration = Number(process.env.VERCEL_MAX_DURATION ?? 60);
+// Next.js requires a statically analyzable literal for route segment config.
+export const maxDuration = 60;
 
 type ExpressApp = (req: IncomingMessage, res: ServerResponse) => void;
 
