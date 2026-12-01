@@ -69,6 +69,7 @@ export function setYouTubeConnected(connected: boolean) {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(YT_CONNECTED_KEY, connected ? '1' : '0');
+    window.dispatchEvent?.(new Event('nurauto-youtube-change'));
   } catch {}
 }
 

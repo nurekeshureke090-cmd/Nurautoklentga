@@ -12,6 +12,7 @@ import StatTile from '@/components/dashboard/StatTile';
 import NextStepCard from '@/components/dashboard/NextStepCard';
 import { ACCENTS } from '@/components/dashboard/accents';
 import { usePipeline } from '@/context/PipelineContext';
+import { researchNicheId } from '@/lib/research-niche';
 import { uz } from '@/lib/translations';
 
 const t = uz.research;
@@ -61,8 +62,9 @@ export default function ResearchPage() {
   if (analyzing) return <ResearchLoader />;
 
   if (result) {
-    const m = nicheMeta[result.niche] ?? nicheMeta.horror;
-    const nicheName = t.nicheNames[result.niche as keyof typeof t.nicheNames] ?? result.niche;
+    const nicheId = researchNicheId(result.niche);
+    const m = nicheMeta[nicheId] ?? nicheMeta.horror;
+    const nicheName = t.nicheNames[nicheId as keyof typeof t.nicheNames] ?? result.niche;
     const cyan = ACCENTS.cyan;
     return (
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-5xl space-y-6">
