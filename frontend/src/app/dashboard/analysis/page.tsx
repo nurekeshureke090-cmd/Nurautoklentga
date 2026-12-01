@@ -24,6 +24,7 @@ const niches: Niche[] = [
 ];
 
 const nicheIcons: Record<string, string> = {
+  my_channel: '▶',
   horror: '👻',
   horror_espanol: '💀',
   war_stories: '⚔️',
@@ -31,6 +32,7 @@ const nicheIcons: Record<string, string> = {
 };
 
 const nicheNamesUz: Record<string, string> = {
+  my_channel: 'Kanalimdagi nisha',
   horror: uz.research.nicheNames.horror,
   horror_espanol: uz.research.nicheNames.horror_espanol,
   war_stories: uz.research.nicheNames.war_stories,
@@ -127,7 +129,7 @@ export default function AnalysisPage() {
 
         {error && <div className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">{error}</div>}
         <motion.div variants={stagger} initial="hidden" animate="visible" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {niches.map((n) => (
+          {(pipelineResearch?.source === 'channel' ? [{ id: 'my_channel', name: 'Kanalimdagi nisha', language: 'auto' }, ...niches] : niches).map((n) => (
             <motion.button key={n.id} type="button" variants={fadeUp} whileHover={{ x: 4 }} whileTap={{ scale: 0.98 }} className="pipeline-step text-left" onClick={() => handleStart(n.id)}>
               <div className="pipeline-step-icon bg-violet-500/[0.08] border border-violet-500/[0.10]">
                 {nicheIcons[n.id] ?? '🧠'}

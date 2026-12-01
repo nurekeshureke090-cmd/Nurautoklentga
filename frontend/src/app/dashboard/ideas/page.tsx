@@ -134,7 +134,7 @@ export default function IdeasPage() {
 
       {error && <div className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">{error}</div>}
       <motion.div variants={stagger} initial="hidden" animate="visible" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {niches.map((n) => (
+        {(pipelineResearch?.source === 'channel' ? [{ id: 'my_channel', name: 'Kanalimdagi nisha', icon: '▶' }, ...niches] : niches).map((n) => (
           <motion.button key={n.id} type="button" variants={fadeUp} whileHover={{ x: 4 }} whileTap={{ scale: 0.98 }} className="pipeline-step text-left" onClick={() => handleGenerate(n.id)}>
             <div className="pipeline-step-icon bg-amber-500/[0.08] border border-amber-500/[0.10] text-xl">{n.icon}</div>
             <div className="flex-1">

@@ -25,6 +25,9 @@ export interface AnalysisMetrics {
 export const AIAnalysisSchema = z.object({
   research: z.object({
     niche: z.string(),
+    source: z.literal('channel').optional(),
+    channelName: z.string().max(200).optional(),
+    channelId: z.string().max(200).optional(),
     language: z.string(),
     videoCount: z.number(),
     averageViews: z.number(),
