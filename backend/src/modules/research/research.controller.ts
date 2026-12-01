@@ -44,12 +44,16 @@ export class ResearchController {
         return;
       }
 
-      // Check if YouTube is connected
-      // (Service will handle this)
+      // Brauzerdagi Google tokeni faqat ushbu so'rov davomida ishlatiladi.
+      const youtubeToken = req.get('X-YouTube-Access-Token');
+      if (youtubeToken && (youtubeToken.length > 4096 || !/^[A-Za-z0-9._~+\/=-]+$/.test(youtubeToken))) {
+        res.status(400).json({ success: false, message: 'YouTube tokeni noto‘g‘ri. Kanalni qayta ulang.' });
+        return;
+      }
 
       // Run research
       try {
-        const result = await researchService.analyzeNiche(validatedData.niche);
+        const result = await researchService.analyzeNiche(validatedData.niche, Number(user.id), youtubeToken);
 
         res.status(200).json({
           success: true,
@@ -61,7 +65,7 @@ export class ResearchController {
           res.status(400).json({
             success: false,
             code: 'YOUTUBE_NOT_CONNECTED',
-            message: "Avval YouTube kanalingizni ulang (1-qadam).",
+            message: "YouTube ulanishi topilmadi yoki muddati tugagan. YouTube bo‘limida kanalni qayta ulang.",
           });
           return;
         }

@@ -90,6 +90,7 @@ export function createApp(): Express {
         "X-Requested-With",
         // Frontend hali ham yuboradi (server CSRF middleware'siz ham preflight o'tsin)
         "X-CSRF-Token",
+        "X-YouTube-Access-Token",
         "Accept",
         "Origin",
         "Range",

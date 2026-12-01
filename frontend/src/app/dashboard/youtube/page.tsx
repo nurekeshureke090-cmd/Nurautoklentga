@@ -130,19 +130,19 @@ export default function YouTubePage() {
           });
           try {
             const vids = await fetchMyVideos(token?.accessToken ?? '', info.channelId, 6);
-            setVideos(
-              vids.map((v) => ({
-                id: v.id,
-                title: v.title,
-                description: v.description,
-                thumbnail: v.thumbnail,
-                publishedAt: v.publishedAt,
-                viewCount: v.viewCount,
-                likeCount: v.likeCount,
-                commentCount: v.commentCount,
-                duration: v.duration,
-              })),
-            );
+            const channelVideos = vids.map((v) => ({
+              id: v.id,
+              title: v.title,
+              description: v.description,
+              thumbnail: v.thumbnail,
+              publishedAt: v.publishedAt,
+              viewCount: v.viewCount,
+              likeCount: v.likeCount,
+              commentCount: v.commentCount,
+              duration: v.duration,
+            }));
+            setVideos(channelVideos);
+            setYoutubeVideos(channelVideos);
           } catch {
             /* videolar ixtiyoriy */
           }

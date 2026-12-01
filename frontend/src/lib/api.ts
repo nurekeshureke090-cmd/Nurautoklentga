@@ -15,6 +15,7 @@ import {
 import { DEMO, demoRespond, demoAudioLanguages } from './demo';
 import { uz } from './translations';
 import { fetchChannelInsight, fetchTranscript, testYouTubeKey } from '@/lib/youtube/client';
+import { fetchMyChannel, fetchMyVideos, loadToken } from '@/lib/youtube/oauth';
 import type {
   APIResponse,
   User,
@@ -453,6 +454,25 @@ export const youtubeApi = {
 
   /** POST /youtube/analyze-channel — kanal statistikasi asosida AI yo'nalish tavsiyasi */
   async analyzeChannel(): Promise<ChannelAnalysisResponse> {
+    const token = isYouTubeConnected() ? loadToken() : null;
+    if (token) {
+      // Google tokeni serverga yuborilmaydi: kanal statistikasi brauzerda olinadi.
+      const channel = await fetchMyChannel(token.accessToken);
+      const videos = await fetchMyVideos(token.accessToken, channel.channelId, 20);
+      return apiFetch<ChannelAnalysisResponse>('/youtube/analyze-channel', {
+        method: 'POST',
+        body: JSON.stringify({
+          browserChannel: {
+            channelName: channel.channelName,
+            subscriberCount: channel.subscriberCount,
+            videos: videos.map(({ title, viewCount, likeCount, commentCount, duration, publishedAt }) => ({
+              title, viewCount, likeCount, commentCount, duration, publishedAt,
+            })),
+          },
+        }),
+      }, API_BASE, 180_000);
+    }
+    // Server OAuth bilan ulangan eski hisoblar ham avvalgidek ishlaydi.
     return apiFetch<ChannelAnalysisResponse>('/youtube/analyze-channel', { method: 'POST' }, API_BASE, 180_000);
   },
 
@@ -653,10 +673,19 @@ export const researchApi = {
   },
 
   async analyzeNiche(niche: string): Promise<ResearchResult> {
+    const token = isYouTubeConnected() ? loadToken()?.accessToken : undefined;
+    if (token && typeof window !== 'undefined') {
+      const backend = new URL(API_BASE, window.location.origin);
+      const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(backend.hostname);
+      if (backend.origin !== window.location.origin || (backend.protocol !== 'https:' && !isLocal)) {
+        throw new Error('Tadqiqot uchun backend sayt bilan bir domenda va xavfsiz HTTPS orqali ishlashi kerak.');
+      }
+    }
     return apiFetch('/research/analyze', {
       method: 'POST',
+      headers: token ? { 'X-YouTube-Access-Token': token } : {},
       body: JSON.stringify({ niche: sanitizeInput(niche) }),
-    });
+    }, API_BASE, 180_000);
   },
 };
 
