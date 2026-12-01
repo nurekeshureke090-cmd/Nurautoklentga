@@ -320,7 +320,7 @@ export function freeAiPresets(): Array<{ key: string; model: string; note: strin
 export async function pollinationsText(
   systemPrompt: string,
   userPrompt: string,
-  options: { temperature?: number; maxOutputTokens?: number; retryRateLimit?: boolean } = {},
+  options: { temperature?: number; maxOutputTokens?: number; retryRateLimit?: boolean; plainText?: boolean } = {},
 ): Promise<GenerateResponse> {
   if (process.env.FREE_TEXT_FALLBACK === 'false') {
     throw new Error("Bepul matn zaxirasi o'chirilgan (FREE_TEXT_FALLBACK=false)");
@@ -328,7 +328,7 @@ export async function pollinationsText(
 
   let res: Response;
   try {
-    res = await fetch('https://text.pollinations.ai/openai', {
+    res = await fetch(options.plainText ? 'https://text.pollinations.ai/' : 'https://text.pollinations.ai/openai', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       signal: AbortSignal.timeout(options.retryRateLimit === false ? 25_000 : 120_000),
@@ -402,6 +402,7 @@ export async function pollinationsText(
       });
       return {
         text,
+        provider: 'pollinations',
         usage: {
           promptTokens: json.usage?.prompt_tokens ?? 0,
           candidatesTokens: json.usage?.completion_tokens ?? 0,
@@ -415,7 +416,7 @@ export async function pollinationsText(
 
   if (!text) throw new Error('Bepul matn xizmati bo\'sh javob qaytardi');
   logger.info('Pollinations matn (bepul) ishlatildi');
-  return { text };
+  return { text, provider: 'pollinations' };
 }
 
 /** Qaysi provayder ishlatilmoqda (UI/diagnostika uchun) */
@@ -452,11 +453,12 @@ export interface GenerateOptions {
   topP?: number;
   topK?: number;
   retryRateLimit?: boolean;
-  pollinationsPrompt?: { systemPrompt: string; userPrompt: string; maxOutputTokens?: number };
+  pollinationsPrompt?: { systemPrompt: string; userPrompt: string; maxOutputTokens?: number; plainText?: boolean };
 }
 
 export interface GenerateResponse {
   text: string;
+  provider?: 'pollinations';
   usage?: {
     promptTokens: number;
     candidatesTokens: number;
@@ -672,7 +674,7 @@ export class GeminiClient {
         logger.warn('Bepul Pollinations matn zaxirasi ishlatiladi');
         const compact = options.pollinationsPrompt;
         return pollinationsText(compact?.systemPrompt ?? systemPrompt, compact?.userPrompt ?? userPrompt, {
-          ...fallbackOpts, maxOutputTokens: compact?.maxOutputTokens ?? fallbackOpts.maxOutputTokens,
+          ...fallbackOpts, maxOutputTokens: compact?.maxOutputTokens ?? fallbackOpts.maxOutputTokens, plainText: compact?.plainText,
         });
       }
 
@@ -701,7 +703,10 @@ export class GeminiClient {
     options: GenerateOptions = {}
   ): Promise<T & { _usage?: { promptTokens: number; candidatesTokens: number; totalTokens: number } }> {
     const response = await this.generate(systemPrompt, userPrompt, options);
+    return this.parseJSON<T>(response);
+  }
 
+  parseJSON<T>(response: GenerateResponse): T & { _usage?: { promptTokens: number; candidatesTokens: number; totalTokens: number } } {
     try {
       const json = JSON.parse(response.text);
       return {

@@ -32,7 +32,7 @@ export class ScriptService {
         request.analysis
       );
 
-      const response = await this.geminiClient.generateJSON<{ script: Script }>(
+      const response = await this.geminiClient.generate(
         systemPrompt,
         userPrompt,
         {
@@ -42,18 +42,22 @@ export class ScriptService {
           topP: 0.9,
           retryRateLimit: false,
           pollinationsPrompt: {
-            systemPrompt: 'You are a YouTube scriptwriter. Return only valid complete JSON.',
+            systemPrompt: 'You are a YouTube scriptwriter. Return only spoken narration in plain text.',
             userPrompt: this.promptBuilder.buildFreePrompt(request.idea, request.research, request.analysis),
-            maxOutputTokens: 1400,
+            maxOutputTokens: 900,
+            plainText: true,
           },
         }
       );
 
-      if (!response || !response.script) {
-        throw new Error('Failed to generate script');
+      let validatedScript: Script;
+      if (response.provider === 'pollinations') {
+        validatedScript = this.prepareNarration(request.idea, response.text);
+      } else {
+        const parsed = this.geminiClient.parseJSON<{ script: Script }>(response);
+        if (!parsed.script) throw new Error('Failed to generate script');
+        validatedScript = this.prepareScript(parsed.script);
       }
-
-      const validatedScript = this.prepareScript(response.script);
 
       const executionTime = Date.now() - startTime;
 
@@ -73,6 +77,27 @@ export class ScriptService {
       });
       throw error;
     }
+  }
+
+  prepareNarration(idea: ScriptRequest['idea'], input: unknown): Script {
+    if (typeof input !== 'string' || input.length > 30000) throw new Error('Invalid script: missing narration');
+    const narration = input.trim();
+    if (countWords(narration) < 30 || /^[{[]/.test(narration) || /^(?:i(?:'|’)m sorry|i cannot|i can(?:'|’)t|as an ai)/i.test(narration)) {
+      throw new Error('Invalid script: no usable narration');
+    }
+    const paragraphs = narration.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+    const parts = paragraphs.length > 1 ? paragraphs : [narration];
+    return this.prepareScript({
+      title: idea.title,
+      hook: typeof idea.hook === 'string' ? idea.hook : '',
+      structure: parts.slice(0, 20).map((audio, index) => {
+        const content = audio.split(/(?<=[.!?])\s/)[0].slice(0, 300);
+        return {
+          type: index === 0 ? 'intro' : index === parts.length - 1 ? 'conclusion' : `story_${index}`,
+          content, visual: `Illustration inspired by this narration: ${content}`, audio, tone: '',
+        };
+      }),
+    });
   }
 
   prepareScript(raw: unknown): Script {

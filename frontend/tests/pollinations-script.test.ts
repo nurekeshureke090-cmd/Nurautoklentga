@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { generateBrowserScript } from '../src/lib/pollinations-script';
 import type { AIAnalysis, ResearchResult, VideoIdea } from '../src/types';
 
+const narration = 'These ancient cities reveal a rich history through their remaining walls and streets. Archaeologists continue to study the evidence. The exact causes of change remain uncertain and different researchers consider different explanations.\n\nTheir work reminds us that history depends on careful evidence and that unanswered questions are part of the story.';
 const idea = { title: 'The War That Started Over a Bucket', hook: 'A bucket', summary: 'A story' } as VideoIdea;
 const research = { niche: 'Vault & Verse', source: 'channel', videos: [{ title: 'History of Rome' }] } as ResearchResult;
 const analysis = { recommendedDirection: 'History' } as AIAnalysis;
@@ -10,18 +11,18 @@ const analysis = { recommendedDirection: 'History' } as AIAnalysis;
 test('browser script fallback uses concise narration prompt and no credentials', async () => {
   const original = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
-    assert.equal(url, 'https://text.pollinations.ai/openai');
+    assert.equal(url, 'https://text.pollinations.ai/');
     assert.equal(options?.credentials, 'omit');
     assert.equal(options?.referrerPolicy, 'no-referrer');
     const body = JSON.parse(String(options?.body));
-    assert.equal(body.max_tokens, 1400);
+    assert.equal(body.max_tokens, 900);
     assert.match(body.messages[0].content, /History of Rome/);
     assert.match(body.messages[0].content, /not competitors/);
     assert.match(body.messages[0].content, /spoken narration/);
     assert.doesNotMatch(JSON.stringify(options?.headers), /authorization/i);
-    return Response.json({ choices: [{ message: { content: '```json\n{"script":{"title":"History","structure":[{"audio":"Narration"}]}}\n```' } }] });
+    return new Response(narration);
   };
-  try { assert.deepEqual(await generateBrowserScript(idea, research, analysis), { title: 'History', structure: [{ audio: 'Narration' }] }); }
+  try { assert.equal(await generateBrowserScript(idea, research, analysis), narration); }
   finally { globalThis.fetch = original; }
 });
 
@@ -31,7 +32,7 @@ test('browser script reports provider limits and malformed output', async () => 
     globalThis.fetch = async () => new Response('', { status: 402, headers: { 'Retry-After': '12' } });
     await assert.rejects(generateBrowserScript(idea, research, analysis), /12 soniyadan/);
     globalThis.fetch = async () => Response.json({ choices: [{ message: { content: 'invalid' } }] });
-    await assert.rejects(generateBrowserScript(idea, research, analysis), /to‘liq ssenariy/);
+    await assert.rejects(generateBrowserScript(idea, research, analysis), /foydalanib bo‘ladigan matn/);
     globalThis.fetch = async () => { throw new Error('network'); };
     await assert.rejects(generateBrowserScript(idea, research, analysis), /bog‘lanib bo‘lmadi/);
   } finally { globalThis.fetch = original; }

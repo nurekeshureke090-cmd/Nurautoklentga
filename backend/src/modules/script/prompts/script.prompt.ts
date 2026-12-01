@@ -130,7 +130,7 @@ Hook: ${(idea.hook || '').slice(0, 300)}
 Summary: ${(idea.summary || '').slice(0, 400)}
 Video titles for context: ${titles}
 Direction: ${(analysis.recommendedDirection || '').slice(0, 300)}
-For historical topics, do not invent facts; acknowledge uncertainty. Create 4 parts: intro, story_1, story_2, conclusion. Each audio field is 70-100 words of spoken narration, NOT sound effects. Each visual and content field is one short sentence. Keep output under 1400 tokens. Return ONLY JSON: {"script":{"title":"...","hook":"...","structure":[{"type":"intro","content":"...","visual":"...","audio":"...","tone":"..."}]}}`;
+For historical topics, do not invent facts; acknowledge uncertainty. Write a complete short script with a beginning, middle, and ending. 180-250 words total. Return only the exact spoken narration as plain text in 3 or 4 paragraphs. No JSON, headings, quotation marks, directions, sound effects, or explanations.`;
   }
 
 }
