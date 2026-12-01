@@ -129,6 +129,7 @@ export default function ScriptPage() {
         title={t.scriptGen}
         desc={t.selectDesc}
       />
+      <p className="text-[11px] text-[var(--text-tertiary)]">Bepul Pollinations qisqaroq ssenariy yaratishi mumkin; davomiylik haqiqiy matndan hisoblanadi. Server ulanmasa, g‘oya va tadqiqotning qisqacha qismi brauzeringiz orqali Pollinations’ga yuboriladi.</p>
       {error && <div className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">{error}</div>}
 
       {idea ? (

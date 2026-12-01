@@ -452,6 +452,7 @@ export interface GenerateOptions {
   topP?: number;
   topK?: number;
   retryRateLimit?: boolean;
+  pollinationsPrompt?: { systemPrompt: string; userPrompt: string; maxOutputTokens?: number };
 }
 
 export interface GenerateResponse {
@@ -669,7 +670,10 @@ export class GeminiClient {
       // 4) Oxirgi zaxira: Pollinations (kalitsiz)
       if (reason.includes('GEMINI_API_KEY') || reason.includes('not configured') || shouldFallbackToGroq(error)) {
         logger.warn('Bepul Pollinations matn zaxirasi ishlatiladi');
-        return pollinationsText(systemPrompt, userPrompt, fallbackOpts);
+        const compact = options.pollinationsPrompt;
+        return pollinationsText(compact?.systemPrompt ?? systemPrompt, compact?.userPrompt ?? userPrompt, {
+          ...fallbackOpts, maxOutputTokens: compact?.maxOutputTokens ?? fallbackOpts.maxOutputTokens,
+        });
       }
 
       if (error instanceof Error) {

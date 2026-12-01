@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { VideoIdeaSchema } from '../video-ideas/video-ideas.types.js';
 import { type ResearchResult } from '../research/research.types.js';
 import { type AIAnalysisResponse } from '../ai/ai.types.js';
 import { type VideoIdea } from '../video-ideas/video-ideas.types.js';
@@ -52,10 +53,8 @@ export interface ScriptResponse {
 
 // Zod schemas
 // zod v4: missing key "nonoptional" xatosi olmasligi uchun .optional() shart
-export const ScriptRequestSchema = z.object({
-  idea: z.any().optional(),
-  research: z.any().optional(),
-  analysis: z.any().optional(),
+export const ScriptRequestSchema = VideoIdeaSchema.extend({
+  idea: z.object({ title: z.string().min(1).max(300) }).passthrough(),
 });
 
 export const ScriptPartSchema = z.object({

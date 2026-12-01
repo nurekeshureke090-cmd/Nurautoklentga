@@ -6,7 +6,7 @@ export class ScriptPromptBuilder {
   buildSystemPrompt(): string {
     return `You are a professional YouTube scriptwriter with 10+ years of experience.
 
-You specialize in writing horror, suspense, and thriller scripts for YouTube.
+Adapt to the subject and language of the selected idea. Do not invent historical facts or claims about competitors.
 
 Your scripts are:
 - Immersive and engaging
@@ -46,7 +46,9 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
       )
       .join('\n');
 
-    return `Create a detailed YouTube video script based on this data.
+    const scope = research.source === 'channel' ? 'This is the user’s own channel, not a market or competitor study. Do not invent competitor findings.' : 'Do not invent research evidence.';
+    return `Create a detailed YouTube video script based on this data. ${scope}
+Match the language of the chosen idea. For factual subjects distinguish uncertainty and do not invent facts.
 
 === VIDEO IDEA ===
 Title: ${idea.title}
@@ -88,7 +90,7 @@ Audience Profile: ${analysis.audienceProfile}
 7. The "visual" field is ONE detailed cinematic image prompt for that part (lighting, subject, mood, camera)
 8. "durationSeconds" is your estimate of how many seconds the narration in that part takes (about words / 2.6)
 9. Word count across all parts: 1500-2200 words of narration
-10. Tone: Suspenseful, immersive, psychological dread
+10. Choose a tone that fits the selected topic, not necessarily horror
 11. Include production tips
 
 Return valid JSON with this structure:
@@ -119,4 +121,16 @@ Return valid JSON with this structure:
   }
 }`;
   }
+  buildFreePrompt(idea: VideoIdea, research: ResearchResult, analysis: AIAnalysisResponse): string {
+    const titles = research.videos.slice(0, 5).map((v) => v.title.slice(0, 120)).join('; ');
+    const scope = research.source === 'channel' ? 'These are the user’s own videos, not competitors or a market study.' : '';
+    return `Write a short complete YouTube voiceover script, using the language of the chosen title. ${scope}
+Topic: ${idea.title.slice(0, 200)}
+Hook: ${(idea.hook || '').slice(0, 300)}
+Summary: ${(idea.summary || '').slice(0, 400)}
+Video titles for context: ${titles}
+Direction: ${(analysis.recommendedDirection || '').slice(0, 300)}
+For historical topics, do not invent facts; acknowledge uncertainty. Create 4 parts: intro, story_1, story_2, conclusion. Each audio field is 70-100 words of spoken narration, NOT sound effects. Each visual and content field is one short sentence. Keep output under 1400 tokens. Return ONLY JSON: {"script":{"title":"...","hook":"...","structure":[{"type":"intro","content":"...","visual":"...","audio":"...","tone":"..."}]}}`;
+  }
+
 }
