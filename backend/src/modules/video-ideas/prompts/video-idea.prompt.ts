@@ -19,7 +19,7 @@ You have analyzed thousands of successful YouTube channels and understand:
 CRITICAL RULES:
 1. DO NOT generate ideas from your own knowledge.
 2. Every idea MUST be directly inspired by the provided research.
-3. Use at least 3 successful videos from the research as evidence.
+3. Use the supplied videos as evidence; if there are fewer than 3, use only those available and state the limitation.
 4. Never invent ideas unrelated to the provided dataset.
 
 TITLE GUIDELINES:
@@ -37,19 +37,17 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
   ): string {
     const topVideos = research.videos
       .slice(0, 10)
-      .map((v: any, index: number) => {
-        const views = v.viewCount.toLocaleString();
-        return `Video ${index + 1}: "${v.title}" (${views} views)`;
-      })
+      .map((v, index) => `Video ${index + 1}: "${v.title}" (${v.viewCount.toLocaleString()} views)`)
       .join('\n');
 
     const competitorSummary = research.competitors
-      .map((c) => 
-        `Channel: ${c.channelName}\n  - Avg Views: ${c.averageViews}\n  - Upload Frequency: ${c.uploadFrequency}`
-      )
+      .map((c) => `Channel: ${c.channelName}\n  - Avg Views: ${c.averageViews}\n  - Upload Frequency: ${c.uploadFrequency}`)
       .join('\n\n');
+    const scope = research.source === 'channel'
+      ? 'This is the user’s channel data, not a market or competitor study. Do not claim to know competitors or wider trends. Match the language of the video titles.'
+      : '';
 
-    return `Generate 10 unique YouTube video ideas based on this research data.
+    return `Generate 5 unique YouTube video ideas based on this research data. ${scope}
 
 === RESEARCH DATA ===
 Niche: ${research.niche}
@@ -71,10 +69,10 @@ Recommended Direction: ${analysis.recommendedDirection}
 Audience Profile: ${analysis.audienceProfile}
 
 === REQUIREMENTS ===
-Generate exactly 10 ideas.
+Generate up to 5 concise ideas. Keep each field short and return valid complete JSON.
 Each idea must be:
 - Directly inspired by the research
-- Backed by at least 3 videos (reference them by number: Video 1, Video 5, etc.)
+- Supported only by videos present in the input (reference them by number)
 - Filling a SPECIFIC content gap
 - Original (never copied from competitors)
 

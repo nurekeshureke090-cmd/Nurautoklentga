@@ -320,7 +320,7 @@ export function freeAiPresets(): Array<{ key: string; model: string; note: strin
 export async function pollinationsText(
   systemPrompt: string,
   userPrompt: string,
-  options: { temperature?: number; maxOutputTokens?: number } = {},
+  options: { temperature?: number; maxOutputTokens?: number; retryRateLimit?: boolean } = {},
 ): Promise<GenerateResponse> {
   if (process.env.FREE_TEXT_FALLBACK === 'false') {
     throw new Error("Bepul matn zaxirasi o'chirilgan (FREE_TEXT_FALLBACK=false)");
@@ -352,7 +352,7 @@ export async function pollinationsText(
   // Bepul tarifda IP boshiga ~45 soniyada 1 so'rov (402/429), xizmat band
   // bo'lsa 503. Server aytgan vaqtni kutib bir marta qayta urinamiz — shoshilinch emas, lekin
   // aks holda ketma-ket chaqiruvlarning ikkinchisi doim yiqilardi.
-  if (res.status === 402 || res.status === 429 || res.status === 503) {
+  if (options.retryRateLimit !== false && (res.status === 402 || res.status === 429 || res.status === 503)) {
     const body = await res.clone().text().catch(() => '');
     const m = /retry\s+after\s+(\d+)\s*s/i.exec(body);
     const wait = Math.min(m ? Number(m[1]) : 45, 90) * 1000;
@@ -451,6 +451,7 @@ export interface GenerateOptions {
   maxOutputTokens?: number;
   topP?: number;
   topK?: number;
+  retryRateLimit?: boolean;
 }
 
 export interface GenerateResponse {
@@ -622,6 +623,7 @@ export class GeminiClient {
         temperature: (options as GenerateOptions).temperature,
         maxOutputTokens: (options as GenerateOptions).maxOutputTokens,
         topP: (options as GenerateOptions).topP,
+        retryRateLimit: (options as GenerateOptions).retryRateLimit,
       };
       const reason = error instanceof Error ? error.message.slice(0, 160) : String(error);
 

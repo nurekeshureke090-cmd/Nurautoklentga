@@ -52,8 +52,24 @@ export interface VideoIdeaResponse {
 }
 
 export const VideoIdeaSchema = z.object({
-  research: z.any().optional(),
-  analysis: z.any().optional(),
+  research: z.object({
+    niche: z.string().min(1).max(300),
+    language: z.string().max(40),
+    videoCount: z.number().finite().nonnegative(),
+    averageViews: z.number().finite().nonnegative(),
+    videos: z.array(z.object({
+      title: z.string().max(1000),
+      viewCount: z.number().finite().nonnegative(),
+    }).passthrough()).min(1).max(100),
+    competitors: z.array(z.object({
+      channelName: z.string().max(300),
+      averageViews: z.number().finite().nonnegative(),
+      uploadFrequency: z.string().max(200),
+    }).passthrough()).max(100).default([]),
+    source: z.literal('channel').optional(),
+  }).passthrough(),
+  // AI providers sometimes return optional fields in a different shape.
+  analysis: z.object({}).passthrough(),
 });
 
 export type VideoIdeaInput = z.infer<typeof VideoIdeaSchema>;

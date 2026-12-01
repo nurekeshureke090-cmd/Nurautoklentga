@@ -3,8 +3,22 @@ import { hasTextAiKey } from '../ai/ai-keys.js';
 import { ZodError } from 'zod';
 import { VideoIdeaService } from './video-ideas.service.js';
 import { GeminiClient } from '../ai/gemini.client.js';
-import { VideoIdeaSchema } from './video-ideas.types.js';
+import { VideoIdeaSchema, type AIAnalysisResponse, type ResearchResult } from './video-ideas.types.js';
 import { logger } from '../../utils/logger.js';
+
+function normalizeAnalysis(raw: Record<string, unknown>): AIAnalysisResponse {
+  const text = (value: unknown) => typeof value === 'string' ? value : '';
+  const list = (value: unknown) => Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string').slice(0, 20) : typeof value === 'string' && value.trim() ? [value] : [];
+  return {
+    marketSummary: text(raw.marketSummary),
+    successfulPatterns: list(raw.successfulPatterns),
+    avoidPatterns: list(raw.avoidPatterns),
+    contentGaps: list(raw.contentGaps),
+    recommendedDirection: text(raw.recommendedDirection),
+    audienceProfile: text(raw.audienceProfile),
+    confidence: typeof raw.confidence === 'number' && Number.isFinite(raw.confidence) ? raw.confidence : 0,
+  };
+}
 
 const geminiClient = new GeminiClient({
   apiKey: process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || '',
@@ -57,8 +71,8 @@ export class VideoIdeaController {
       }
 
       const result = await videoIdeaService.generateIdeas({
-        research: validatedData.research,
-        analysis: validatedData.analysis,
+        research: validatedData.research as unknown as ResearchResult,
+        analysis: normalizeAnalysis(validatedData.analysis),
       });
 
       res.status(200).json({
@@ -71,53 +85,33 @@ export class VideoIdeaController {
         stack: error instanceof Error ? error.stack : undefined,
       });
 
-      if (error instanceof Error) {
-        if (error.message.includes('API key')) {
-          res.status(401).json({
-            success: false,
-            message: 'Invalid API key. Please check your GEMINI_API_KEY.',
-          });
-          return;
-        }
-
-        if (error.message.includes('quota') || error.message.includes('429')) {
-          res.status(429).json({
-            success: false,
-            message: 'API quota exceeded. Please try again later.',
-          });
-          return;
-        }
-
-        if (error.message.includes('timeout')) {
-          res.status(504).json({
-            success: false,
-            message: 'Request timeout. Please try again.',
-          });
-          return;
-        }
-
-        if (error.message.includes('JSON')) {
-          res.status(500).json({
-            success: false,
-            message: 'Failed to generate valid ideas. Please try again.',
-          });
-          return;
-        }
-
-        // zod v4: ZodError.message obyekt dumpi — instanceof bilan tekshiramiz
-        if (error instanceof ZodError) {
-          res.status(400).json({
-            success: false,
-            message: 'Invalid request data.',
-          });
-          return;
-        }
+      if (error instanceof ZodError) {
+        res.status(400).json({ success: false, message: 'Tadqiqot ma’lumotlari to‘liq emas. Tadqiqotni qayta bajaring.' });
+        return;
       }
-
-      res.status(500).json({
-        success: false,
-        message: 'Failed to generate video ideas. Please try again later.',
-      });
+      const message = error instanceof Error ? error.message.toLowerCase() : '';
+      if (/quota|rate.limit|429|402|resource_exhausted/.test(message)) {
+        res.status(429).json({ success: false, message: 'AI xizmatining limiti tugagan yoki xizmat band. Biroz kutib qayta urinib ko‘ring; davom etsa AI kalitini sozlang.' });
+        return;
+      }
+      if (/api.?key|unauthenticated|permission.denied|\b401\b|\b403\b/.test(message)) {
+        // Provider authentication is not a site-login failure.
+        res.status(503).json({ success: false, message: 'AI xizmatiga ruxsat berilmadi. Sozlamalarda AI kalitini tekshiring.' });
+        return;
+      }
+      if (/timeout|timed out|abort/.test(message)) {
+        res.status(504).json({ success: false, message: 'AI xizmati vaqtida javob bermadi. Qayta urinib ko‘ring.' });
+        return;
+      }
+      if (/json|no ideas|valid ideas/.test(message)) {
+        res.status(502).json({ success: false, message: 'AI to‘liq g‘oya javobini qaytarmadi. Qayta urinib ko‘ring.' });
+        return;
+      }
+      if (/fetch|network|ulanib bo.lmadi|\b503\b|\b502\b/.test(message)) {
+        res.status(503).json({ success: false, message: 'AI xizmatiga ulanib bo‘lmadi. Birozdan so‘ng qayta urinib ko‘ring.' });
+        return;
+      }
+      res.status(500).json({ success: false, message: 'Video g‘oyalarni yaratib bo‘lmadi. Tadqiqotni yangilab qayta urinib ko‘ring.' });
     }
   };
 }
