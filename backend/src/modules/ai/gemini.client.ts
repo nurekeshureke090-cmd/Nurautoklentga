@@ -331,9 +331,9 @@ export async function pollinationsText(
     res = await fetch('https://text.pollinations.ai/openai', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(options.retryRateLimit === false ? 25_000 : 120_000),
       body: JSON.stringify({
-        model: process.env.FREE_TEXT_MODEL || 'openai',
+        model: process.env.FREE_TEXT_MODEL || 'openai-fast',
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
@@ -366,7 +366,7 @@ export async function pollinationsText(
         headers: { 'content-type': 'application/json' },
         signal: AbortSignal.timeout(120_000),
         body: JSON.stringify({
-          model: process.env.FREE_TEXT_MODEL || 'openai',
+          model: process.env.FREE_TEXT_MODEL || 'openai-fast',
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },

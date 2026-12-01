@@ -37,17 +37,18 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
   ): string {
     const topVideos = research.videos
       .slice(0, 10)
-      .map((v, index) => `Video ${index + 1}: "${v.title}" (${v.viewCount.toLocaleString()} views)`)
+      .map((v, index) => `Video ${index + 1}: "${v.title.slice(0, 200)}" (${v.viewCount.toLocaleString()} views)`)
       .join('\n');
 
     const competitorSummary = research.competitors
+      .slice(0, 10)
       .map((c) => `Channel: ${c.channelName}\n  - Avg Views: ${c.averageViews}\n  - Upload Frequency: ${c.uploadFrequency}`)
       .join('\n\n');
     const scope = research.source === 'channel'
       ? 'This is the user’s channel data, not a market or competitor study. Do not claim to know competitors or wider trends. Match the language of the video titles.'
       : '';
 
-    return `Generate 5 unique YouTube video ideas based on this research data. ${scope}
+    return `Generate 3 unique YouTube video ideas based on this research data. ${scope}
 
 === RESEARCH DATA ===
 Niche: ${research.niche}
@@ -62,14 +63,14 @@ ${topVideos}
 ${competitorSummary}
 
 === MARKET ANALYSIS ===
-Market Summary: ${analysis.marketSummary}
-Successful Patterns: ${analysis.successfulPatterns.join(', ')}
-Content Gaps: ${analysis.contentGaps.join(', ')}
-Recommended Direction: ${analysis.recommendedDirection}
-Audience Profile: ${analysis.audienceProfile}
+Market Summary: ${analysis.marketSummary.slice(0, 600)}
+Successful Patterns: ${analysis.successfulPatterns.join(', ').slice(0, 600)}
+Content Gaps: ${analysis.contentGaps.join(', ').slice(0, 600)}
+Recommended Direction: ${analysis.recommendedDirection.slice(0, 600)}
+Audience Profile: ${analysis.audienceProfile.slice(0, 600)}
 
 === REQUIREMENTS ===
-Generate up to 5 concise ideas. Keep each field short and return valid complete JSON.
+Generate exactly 3 concise ideas. Use only a few words for each field and return valid complete JSON.
 Each idea must be:
 - Directly inspired by the research
 - Supported only by videos present in the input (reference them by number)

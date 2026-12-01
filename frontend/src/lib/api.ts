@@ -14,6 +14,7 @@ import {
 } from './security';
 import { DEMO, demoRespond, demoAudioLanguages } from './demo';
 import { uz } from './translations';
+import { generateBrowserIdeas } from './pollinations-ideas';
 import { fetchChannelInsight, fetchTranscript, testYouTubeKey } from '@/lib/youtube/client';
 import { fetchMyChannel, fetchMyVideos, loadToken } from '@/lib/youtube/oauth';
 import type {
@@ -706,10 +707,21 @@ export const videoIdeasApi = {
     research: ResearchResult,
     analysis: AIAnalysisResponse['analysis']
   ): Promise<VideoIdeasResponse> {
-    return apiFetch('/video-ideas/generate', {
-      method: 'POST',
-      body: JSON.stringify({ research, analysis }),
-    });
+    try {
+      return await apiFetch('/video-ideas/generate', {
+        method: 'POST',
+        body: JSON.stringify({ research, analysis }),
+      });
+    } catch (error) {
+      // A browser connection uses a separate IP from the serverless backend.
+      // Never bypass authentication, validation or explicitly disabled AI.
+      const data = error instanceof ApiError ? error.data as { code?: string } | undefined : undefined;
+      if (data?.code !== 'POLLINATIONS_UNAVAILABLE') throw error;
+      const ideas = await generateBrowserIdeas(research, analysis);
+      return apiFetch('/video-ideas/score', {
+        method: 'POST', body: JSON.stringify({ research, analysis, ideas }),
+      });
+    }
   },
 };
 

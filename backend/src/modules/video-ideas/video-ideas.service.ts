@@ -60,35 +60,11 @@ export class VideoIdeaService {
 
       logger.info(`Received ${response.ideas.length} ideas from Gemini`);
 
-      const validatedIdeas = this.validateIdeas(response.ideas);
-      
-      logger.info(`Validated ${validatedIdeas.length} ideas`);
-
-      if (validatedIdeas.length === 0) {
-        throw new Error('No valid ideas generated');
-      }
-      
-      const scoredIdeas = this.scorer.scoreIdeas(
-        validatedIdeas,
-        request.research,
-        request.analysis
-      );
-
-      const topIdeas = this.selectTopIdeas(scoredIdeas);
-
-      const executionTime = Date.now() - startTime;
-
+      const result = this.prepareIdeas(request, response.ideas);
       logger.info('Video ideas generated successfully', {
-        niche: request.research.niche,
-        totalIdeas: validatedIdeas.length,
-        topScore: topIdeas[0]?.score || 0,
-        executionTime,
+        niche: request.research.niche, totalIdeas: result.ideas.length, executionTime: Date.now() - startTime,
       });
-
-      return {
-        ideas: validatedIdeas,
-        topIdeas,
-      };
+      return result;
     } catch (error) {
       const executionTime = Date.now() - startTime;
       logger.error('Failed to generate video ideas', {
@@ -98,6 +74,13 @@ export class VideoIdeaService {
       });
       throw error;
     }
+  }
+
+  prepareIdeas(request: VideoIdeaRequest, ideas: unknown[]): VideoIdeaResponse {
+    const validatedIdeas = this.validateIdeas(ideas);
+    if (validatedIdeas.length === 0) throw new Error('No valid ideas generated');
+    const scoredIdeas = this.scorer.scoreIdeas(validatedIdeas, request.research, request.analysis);
+    return { ideas: validatedIdeas, topIdeas: this.selectTopIdeas(scoredIdeas) };
   }
 
   private validateIdeas(ideas: unknown[]): VideoIdea[] {
