@@ -85,6 +85,22 @@ router.post('/analyze-transcript', authenticate, youtubeController.analyzeTransc
 
 /**
  * @swagger
+ * /youtube/retention:
+ *   post:
+ *     summary: Video retention tahlili — tomoshabinlar qayerda chiqib ketadi va nega
+ *     tags: [YouTube]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Retention egri chizig'i, tushish nuqtalari va AI xulosasi
+ *       400:
+ *         description: Video topilmadi yoki ma'lumot yetarli emas
+ */
+router.post('/retention', authenticate, youtubeController.videoRetention);
+
+/**
+ * @swagger
  * /youtube/callback:
  *   get:
  *     summary: YouTube OAuth callback

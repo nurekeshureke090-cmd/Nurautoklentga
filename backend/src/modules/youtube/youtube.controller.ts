@@ -12,6 +12,7 @@ import { config } from "../../config/index.js";
 import { VideoUploadSchema, AnalyticsSchema, CHANNEL_ANALYSIS_TOPICS, TranscriptAnalysisSchema, type ChannelAnalysisInput } from "./youtube.types.js";
 import { GeminiClient } from "../ai/gemini.client.js";
 import { YouTubeInsightsService } from "./youtube-insights.service.js";
+import { retentionService } from "./retention.service.js";
 import { analyzeTranscript, logAnalysisFailure } from "./transcript-analysis.service.js";
 import { settingsService } from "../settings/settings.service.js";
 import { isYouTubeSessionUrl } from "./youtube.session-url.js";
@@ -680,6 +681,80 @@ export class YouTubeController {
    * POST /youtube/insights
    * vidIQ uslubidagi kanal tahlili — kanal ID, @handle yoki havola orqali.
    */
+  /**
+   * POST /youtube/retention  { videoId, title?, durationSec?, publishedAt? }
+   *
+   * Videoning ichiga kirib tahlil qiladi: tomoshabinlar qaysi soniyada
+   * chiqib ketadi, o'sha paytda nima aytilgan va nega ketishyapti.
+   * Kanal OAuth bilan ulangan bo'lishi shart.
+   */
+  videoRetention: RequestHandler = async (
+    req: Request,
+    res: Response,
+    _next: NextFunction,
+  ): Promise<void> => {
+    try {
+      const user = (req as any).user;
+      if (!user) {
+        res.status(401).json({ success: false, message: "Authentication required" });
+        return;
+      }
+
+      const userId = (user as any).id ?? (user as any).userId;
+      const body = req.body as {
+        videoId?: string;
+        title?: string;
+        durationSec?: number;
+        publishedAt?: string;
+      };
+
+      const videoId = String(body?.videoId ?? "").replace(/[^\w-]/g, "");
+      if (!videoId) {
+        res.status(400).json({ success: false, message: "videoId kiriting" });
+        return;
+      }
+
+      // Sarlavha va davomiylik berilmasa — YouTube'dan olamiz
+      let title = body?.title ?? "";
+      let durationSec = Number(body?.durationSec ?? 0);
+      let publishedAt = body?.publishedAt;
+
+      if (!title || !durationSec) {
+        try {
+          const insight = await insightsService.withUser(userId).videoById(videoId);
+          title = title || insight.title;
+          durationSec = durationSec || insight.durationSec;
+          publishedAt = publishedAt || insight.publishedAt;
+        } catch {
+          // ma'lumot olinmadi — quyida tekshiriladi
+        }
+      }
+
+      if (!durationSec) {
+        res.status(400).json({
+          success: false,
+          message: "Video topilmadi yoki davomiyligi aniqlanmadi",
+        });
+        return;
+      }
+
+      const analysis = await retentionService.analyze({
+        videoId,
+        title: title || videoId,
+        durationSec,
+        publishedAt,
+        fetchAnalytics: (opts) => youtubeService.getAnalytics(userId, opts as any) as any,
+        fetchTranscript: (id) => insightsService.withUser(userId).transcript(id),
+      });
+
+      res.status(200).json({ success: true, data: analysis });
+    } catch (error) {
+      logger.error("Retention analysis error:", error);
+      const message = error instanceof Error ? error.message : "Retention tahlili amalga oshmadi";
+      res.status(400).json({ success: false, message });
+    }
+  };
+
   channelInsights: RequestHandler = async (
     req: Request,
     res: Response,

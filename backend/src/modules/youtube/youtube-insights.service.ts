@@ -280,6 +280,25 @@ export class YouTubeInsightsService {
   }
 
   /** Video ID lar → to'liq statistika */
+  /** Bitta video haqida asosiy ma'lumot (retention tahlili uchun) */
+  async videoById(id: string): Promise<{
+    id: string;
+    title: string;
+    publishedAt: string;
+    durationSec: number;
+    viewCount: number;
+  }> {
+    const [video] = await this.videosByIds([id]);
+    if (!video) throw new Error('Video topilmadi');
+    return {
+      id: video.id,
+      title: video.title,
+      publishedAt: video.publishedAt,
+      durationSec: video.durationSec,
+      viewCount: video.viewCount,
+    };
+  }
+
   private async videosByIds(ids: string[], token?: string): Promise<
     Array<{
       id: string;
