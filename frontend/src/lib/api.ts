@@ -740,9 +740,9 @@ export const scriptApi = {
     } catch (error) {
       const data = error instanceof ApiError ? error.data as { code?: string } | undefined : undefined;
       if (data?.code !== 'POLLINATIONS_SCRIPT_FALLBACK') throw error;
-      const script = await generateBrowserScript(idea, research, analysis);
+      const narration = await generateBrowserScript(idea, research, analysis);
       return apiFetch('/script/prepare', {
-        method: 'POST', body: JSON.stringify({ idea, research, analysis, script }),
+        method: 'POST', body: JSON.stringify({ idea, research, analysis, narration }),
       });
     }
   },

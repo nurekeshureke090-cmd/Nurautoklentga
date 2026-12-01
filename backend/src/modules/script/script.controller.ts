@@ -21,8 +21,10 @@ const settingsService = new SettingsService();
 export class ScriptController {
   prepareScript: RequestHandler = async (req, res): Promise<void> => {
     try {
-      ScriptRequestSchema.parse(req.body);
-      const script = scriptService.prepareScript(req.body.script);
+      const data = ScriptRequestSchema.parse(req.body);
+      const script = typeof req.body.narration === 'string'
+        ? scriptService.prepareNarration(data.idea as unknown as ScriptRequest['idea'], req.body.narration)
+        : scriptService.prepareScript(req.body.script);
       res.json({ success: true, data: { script } });
     } catch (error) {
       res.status(400).json({ success: false, message: 'Ssenariy yoki tadqiqot ma’lumotlari to‘liq emas.' });
