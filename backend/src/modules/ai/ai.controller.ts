@@ -1,4 +1,5 @@
 import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
+import { hasTextAiKey } from './ai-keys.js';
 import { ZodError } from 'zod';
 import { AIService } from './ai.service.js';
 import { GeminiClient } from './gemini.client.js';
@@ -31,11 +32,11 @@ export class AIController {
 
       const validatedData = AIAnalysisSchema.parse(req.body);
 
-      if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
+      if (!hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
         logger.error('GEMINI_API_KEY is not configured');
         res.status(500).json({
           success: false,
-          message: "AI kaliti yo'q: GEMINI_API_KEY (aistudio.google.com/apikey) yoki bepul GROQ_API_KEY (console.groq.com/keys) qo'shing.",
+          message: "Bepul AI zaxirasi o'chirilgan. Uni yoqish uchun FREE_TEXT_FALLBACK=false ni olib tashlang, yoki GEMINI_API_KEY (aistudio.google.com/apikey) qo'shing.",
         });
         return;
       }

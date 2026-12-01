@@ -2,13 +2,11 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { youtubeApi, isYouTubeConnected, setYouTubeConnected } from '@/lib/api';
+import { youtubeApi, authApi, isYouTubeConnected, setYouTubeConnected } from '@/lib/api';
 import {
   clearToken,
   consumeOAuthHash,
   forwardCallbackToServer,
-  serverFlowAvailable,
-  startServerOAuth,
   expectedRedirectUri,
   fetchMyChannel,
   fetchMyVideos,
@@ -51,11 +49,45 @@ export default function YouTubePage() {
   const { apiKeys, setApiKey } = useSettings();
   const [clientIdDraft, setClientIdDraft] = useState('');
   const [oauthChannel, setOauthChannel] = useState<string | null>(null);
+  /** Server imkoniyatlari — YouTube'ni server orqali ulash mumkinmi */
+  const [caps, setCaps] = useState<{ youtubeServerOAuth: boolean } | null>(null);
 
   const loadChannel = useCallback(async () => {
     try {
       setLoading(true);
       setError('');
+
+      /**
+       * Server OAuth'dan qaytish: `/backend/youtube/callback` bizni
+       * `?youtube=connected` (yoki `?youtube=error&reason=…`) bilan qaytaradi.
+       * Buni qabul qilmasak, ulash muvaffaqiyatli bo'lgani holda sahifa
+       * "ulanmagan" bo'lib qolaverardi. Endi holatni belgilab, URL'ni tozalaymiz.
+       */
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const yt = params.get('youtube');
+        if (yt === 'connected') {
+          setYouTubeConnected(true);
+          toast.success('YouTube kanal muvaffaqiyatli ulandi');
+        } else if (yt === 'error') {
+          const reason = params.get('reason') ?? '';
+          const xabar =
+            reason === 'no_code' || reason === 'invalid_state'
+              ? 'Google ruxsat bermadi yoki havola eskirgan — qaytadan urinib ko‘ring.'
+              : reason === 'callback_failed'
+                ? "Google javobini qabul qilib bo'lmadi. Client ID va redirect URI ni tekshiring."
+                : 'Kanalni ulab bo‘lmadi — qaytadan urinib ko‘ring.';
+          setError(xabar);
+          toast.error(xabar, { duration: 9000 });
+        }
+        if (yt) {
+          params.delete('youtube');
+          params.delete('reason');
+          const q = params.toString();
+          window.history.replaceState({}, '', window.location.pathname + (q ? `?${q}` : ''));
+        }
+      }
+
       // Mahalliy "uzilgan" holati — backend bo'lmasa ham hurmat qilinadi
       if (!isYouTubeConnected()) {
         setChannel(null);
@@ -72,6 +104,7 @@ export default function YouTubePage() {
       if (hash.error) {
         setError(hash.error);
         toast.error(hash.error, { duration: 9000 });
+        return;
       }
       const hashConnected = hash.connected;
       const token = loadToken();
@@ -116,9 +149,10 @@ export default function YouTubePage() {
           if (hashConnected) toast.success('YouTube kanal Google hisobi bilan ulandi!');
           return;
         } catch (err) {
-          if (hashConnected) {
-            toast.error(err instanceof Error ? err.message : 'Kanal olinmadi');
-          }
+          const message = err instanceof Error ? err.message : 'Kanal olinmadi';
+          setError(message);
+          toast.error(message, { duration: 9000 });
+          return;
         }
       }
 
@@ -148,6 +182,11 @@ export default function YouTubePage() {
     }
   }, [setYoutubeChannel, setYoutubeVideos]);
 
+  // Server imkoniyatlari: YouTube'ni server orqali ulash mumkinmi?
+  useEffect(() => {
+    authApi.capabilities().then(setCaps).catch(() => {});
+  }, []);
+
   useEffect(() => {
     loadChannel();
     const params = new URLSearchParams(window.location.search);
@@ -161,31 +200,64 @@ export default function YouTubePage() {
     }
   }, [loadChannel]);
 
+  /**
+   * Kanalni ulash.
+   *
+   * MUHIM: avval server oqimi sinaladi (`/backend/youtube/connect`) — u
+   * `GOOGLE_CLIENT_SECRET` ni serverda saqlaydi va refresh_token bilan
+   * kanalni doimiy ulaydi. Client ID brauzerdan ham yuboriladi (zaxira yo'l).
+   *
+   * Ilgari bu yerda `serverFlowAvailable()` faqat brauzerdagi client ID ga
+   * qarab `true` qaytarardi va server sozlanmagan bo'lsa `window.location`
+   * hech qachon o'zgarmasdi — tugma "Google ga yo'naltirilmoqda…" da abadiy
+   * qotib qolardi. Endi har bir qadam natijasi tekshiriladi va xato bo'lsa
+   * tugma bo'shatilib, aniq yo'l ko'rsatiladi.
+   */
   const handleConnect = async () => {
-    // 1) Google OAuth (haqiqiy ulash) — client ID bo'lsa, backend shart emas
     const clientId = (clientIdDraft.trim() || apiKeys.googleClientId || googleClientId()).trim();
-    if (clientId) {
-      setConnecting(true);
-      setYouTubeConnected(true);
-      // Server (secret + refresh token) sozlangan bo'lsa — u birinchi
-      if (serverFlowAvailable() && startServerOAuth()) return;
-      if (!startGoogleOAuth(clientId)) {
-        toast.error('Client ID noto‘g‘ri ko‘rinadi');
-        setConnecting(false);
+    setConnecting(true);
+    setError('');
+
+    // 1) Server oqimi — faqat serverda GOOGLE_CLIENT_ID + SECRET bo'lsa ishlaydi.
+    //    Buni oldindan bilamiz (`capabilities`), shuning uchun behuda urinmaymiz:
+    //    aks holda foydalanuvchi Google'ning `redirect_uri_mismatch` xatosiga
+    //    tushib qolardi (server hali sozlanmagan bo'lsa redirect localhost'ga ketadi).
+    if (!caps) {
+      authApi.capabilities().then(setCaps).catch(() => {});
+    }
+    if (caps?.youtubeServerOAuth) {
+      try {
+        const { authUrl } = await youtubeApi.getConnectUrl();
+        if (authUrl) {
+          window.location.href = authUrl;
+          return;
+        }
+      } catch (err) {
+        console.warn('Server OAuth ishlamadi:', err);
       }
-      return;
     }
 
-    // 2) Backend orqali (agar server ishlab turgan bo'lsa)
-    try {
-      setConnecting(true);
-      const { authUrl } = await youtubeApi.getConnectUrl();
-      setYouTubeConnected(true);
-      window.location.href = authUrl;
-    } catch {
-      setConnecting(false);
-      toast.error('Avval Google OAuth Client ID kiriting (pastdagi maydon yoki Sozlamalar → Ulanishlar).');
+    // 2) Brauzer oqimi — client ID yetarli (client secret kerak emas)
+    if (clientId) {
+      try {
+        setYouTubeConnected(true);
+        if (startGoogleOAuth(clientId)) return;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Google ulanishini boshlab bo‘lmadi';
+        setError(message);
+        toast.error(message);
+        setConnecting(false);
+        return;
+      }
     }
+
+    // 3) Hech biri ishlamadi — aniq yo'l ko'rsatamiz
+    setConnecting(false);
+    const sabab = clientId
+      ? 'Google Client ID qabul qilinmadi. Uni Google Cloud → Credentials dan qayta tekshiring.'
+      : "Kanal ulash uchun Google Client ID kerak: quyidagi maydonga qo'ying (yoki Sozlamalar → Ulanishlar). Client ID bepul va 2 daqiqada olinadi.";
+    setError(sabab);
+    toast.error(sabab);
   };
 
   const handleDisconnect = async () => {
@@ -284,11 +356,31 @@ export default function YouTubePage() {
               </>
             )}
           </motion.button>
+
+          {error && (
+            <p className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/[0.07] px-3 py-2 text-[11.5px] leading-relaxed text-amber-200">
+              {caps && !caps.youtubeServerOAuth && !googleClientId()
+                ? "Kanal ulash hozircha sozlanmagan. Bu sizning xatongiz emas — sayt egasi Google OAuth'ni yoqishi kerak. " +
+                  "Bunga qadar barcha boshqa bo'limlar (ssenariy, kadr, montaj, ovoz) to'liq ishlaydi."
+                : error}
+            </p>
+          )}
+
           <p className="mt-4 text-center text-[11px] text-[var(--text-muted)]">{t.oauthInfo}</p>
 
-          {/* Google OAuth client ID */}
-          <div className="mt-5 space-y-2 rounded-xl border border-[#232329] bg-[#0c0c11] p-3 text-left">
-            <p className="text-[11.5px] font-bold text-white">Google OAuth (kanalni to‘liq ulash)</p>
+          {/*
+            Google OAuth client ID formasi.
+            MUHIM: Client ID — bu SAYT EGASINING sozlamasi (serverda GOOGLE_CLIENT_ID
+            env orqali turadi). Mijoz undan hech narsa kiritmasligi kerak.
+            Shuning uchun forma faqat server sozlanmagan holatda va yig'ilgan
+            holatda ko'rsatiladi — asosiy yo'l emas, "ilg'or" zaxira yo'l.
+          */}
+          {!caps?.youtubeServerOAuth && (
+          <details className="mt-5 rounded-xl border border-[#232329] bg-[#0c0c11] p-3 text-left">
+            <summary className="cursor-pointer text-[11.5px] font-bold text-white">
+              Ilg‘or: o‘zingizning Google loyihangiz bilan ulash
+            </summary>
+            <div className="mt-2 space-y-2">
             <p className="text-[10.5px] leading-relaxed text-[var(--text-tertiary)]">
               1) Google Cloud → <b className="text-white">Credentials → Create credentials → OAuth client ID</b> →{' '}
               <b className="text-white">Web application</b>
@@ -332,13 +424,18 @@ export default function YouTubePage() {
                 Google Cloud ↗
               </a>
             </div>
-          </div>
+            </div>
+          </details>
+          )}
 
-          <div className="mt-3 rounded-xl border border-[#232329] bg-[#0c0c11] p-3 text-left">
-            <p className="text-[11.5px] font-bold text-white">API kalitisiz kanalni ulash</p>
-            <p className="mt-0.5 text-[10.5px] text-[var(--text-tertiary)]">
-              OAuth serveri hozircha sozlanmagan bo&apos;lsa ham, kanal statistikasini ko&apos;rish mumkin:
-              YouTube Data API kaliti bilan.
+          <div className="mt-3 rounded-xl border border-[#facc15]/25 bg-[#facc15]/[0.04] p-3 text-left">
+            <p className="text-[11.5px] font-bold text-white">
+              Kanal ulamasdan ham ishlata olasiz <span className="text-[#facc15]">(bepul)</span>
+            </p>
+            <p className="mt-0.5 text-[10.5px] leading-relaxed text-[var(--text-tertiary)]">
+              Ssenariy, kadr rejasi, montaj va ovoz — hammasi kalitsiz ishlaydi.
+              Faqat <b className="text-white">o&apos;z kanalingiz statistikasi</b> uchun YouTube Data API kaliti kerak
+              (bepul, Google Cloud&apos;da 2 daqiqada olinadi).
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               <Link href="/dashboard/insights" className="btn-ghost-dark inline-flex items-center gap-1.5">

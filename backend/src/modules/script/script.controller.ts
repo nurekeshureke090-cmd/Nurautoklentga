@@ -1,4 +1,5 @@
 import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
+import { hasTextAiKey } from '../ai/ai-keys.js';
 import { ZodError } from 'zod';
 import { ScriptService } from './script.service.js';
 import { GeminiClient } from '../ai/gemini.client.js';
@@ -57,11 +58,11 @@ export class ScriptController {
         return;
       }
 
-      if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
+      if (!hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
         logger.error('GEMINI_API_KEY is not configured');
         res.status(500).json({
           success: false,
-          message: "AI kaliti yo'q: GEMINI_API_KEY (aistudio.google.com/apikey) yoki bepul GROQ_API_KEY (console.groq.com/keys) qo'shing.",
+          message: "Bepul AI zaxirasi o'chirilgan. Uni yoqish uchun FREE_TEXT_FALLBACK=false ni olib tashlang, yoki GEMINI_API_KEY (aistudio.google.com/apikey) qo'shing.",
         });
         return;
       }
@@ -156,14 +157,10 @@ export class ScriptController {
         process.env.GEMINI_API_KEY ||
         process.env.GROQ_API_KEY ||
         '';
+      // Kalit bo'lmasa ham davom etamiz: GeminiClient bepul zaxiraga (Pollinations)
+      // o'zi tushadi — foydalanuvchi karta/ro'yxatdan o'tishsiz ishlata oladi.
       if (!apiKey) {
-        res.status(400).json({
-          success: false,
-          message:
-            "AI kaliti kiritilmagan. Sozlamalar → Ulanishlar: Gemini (aistudio.google.com/apikey) " +
-            "yoki bepul Groq (console.groq.com/keys).",
-        });
-        return;
+        logger.info("Wizard: kalit yo'q — bepul AI zaxirasi ishlatiladi");
       }
 
       const gemini = new GeminiClient({

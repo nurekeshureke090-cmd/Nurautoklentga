@@ -1,4 +1,5 @@
 import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
+import { hasTextAiKey } from '../ai/ai-keys.js';
 import { ZodError } from 'zod';
 import { ThumbnailService } from './thumbnail.service.js';
 import { GeminiClient } from '../ai/gemini.client.js';
@@ -55,7 +56,7 @@ export class ThumbnailController {
       }
 
       // Matn (Groq — bepul), rasm (Pollinations — bepul). Gemini bo'lsa sifatliroq.
-      if (!process.env.GEMINI_API_KEY && !process.env.GROQ_API_KEY) {
+      if (!hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
         logger.warn('AI kaliti yo\'q — bepul zaxira rejimida davom etiladi');
       }
 

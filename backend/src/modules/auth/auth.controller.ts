@@ -115,8 +115,7 @@ export class AuthController {
   /**
    * POST /auth/guest
    *
-   * Login'siz kirish. GUEST_MODE=true bo'lsa ishlaydi — Google oynasi
-   * umuman ko'rsatilmaydi, frontend o'zi shu yerdan token oladi.
+   * Login'siz kirish. Frontend avtomatik ravishda mehmon tokenini oladi.
    *
    * DIQQAT: yoqilgan bo'lsa, serverga yeta olgan HAR KIM to'liq kirish
    * huquqiga ega bo'ladi. Faqat localhost yoki yopiq serverda yoqing.
@@ -147,10 +146,11 @@ export class AuthController {
           }));
         return await this.authService.createSession(user.id);
       } catch (error) {
-        logger.warn('GUEST_MODE: baza xatosi — stateless mehmon tokeni berildi', {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        return this.authService.createStatelessGuestSession();
+        // Bir vaqtda ikkita so'rov mehmonni yaratishga uringan bo'lishi mumkin.
+        const existing = await this.authService.findUserByGoogleId(GUEST_GOOGLE_ID);
+        if (existing) return this.authService.createSession(existing.id);
+        // Baza mavjud bo'lsa, taxminiy user ID bilan token berish xavfli.
+        throw error;
       }
     };
 

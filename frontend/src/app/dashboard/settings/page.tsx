@@ -49,8 +49,10 @@ const CONNECTIONS: Array<{
   },
   {
     key: 'googleClientId',
-    name: 'Google OAuth Client ID',
-    desc: 'YouTube kanalni Google hisobi bilan ulash uchun (…apps.googleusercontent.com). Client SECRET kerak emas — u faqat serverda saqlanadi.',
+    name: 'Google OAuth Client ID (ixtiyoriy)',
+    desc:
+      "Sayt egasi serverda sozlagan bo'lsa, bu maydon BO'SH qoladi — mijoz hech narsa kiritmaydi. " +
+      'Faqat o’zingizning shaxsiy Google loyihangiz bilan ulashni istasangiz to’ldiring.',
   },
   { key: 'pixels', name: 'Pixels', desc: 'Faqat "Pixels" ulanmagan, uni foydalanuvchi o\'zi ulaydi.' },
 ];

@@ -51,7 +51,10 @@ const external = [
   "puppeteer",
   "bufferutil",
   "utf-8-validate",
-  "ws",
+  // DIQQAT: `ws` bu ro'yxatda BO'LMASLIGI kerak. `isomorphic-ws` (edge-tts orqali)
+  // `require('ws')` qiladi; `ws` external bo'lsa bundle uni runtime'da qidiradi va
+  // Vercel'da topilmay "Cannot find module 'ws'" bilan butun API yiqiladi.
+  // `ws` — sof JS (native emas), shuning uchun uni bundle ICHIGA qo'shamiz.
 ];
 
 await build({

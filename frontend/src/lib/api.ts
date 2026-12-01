@@ -301,14 +301,24 @@ export const authApi = {
    * Server imkoniyatlari: qaysi kirish usullari yoqilgan, qaysi kalitlar bor.
    * Login sahifasi shunga qarab Google tugmasini ko'rsatadi yoki yashiradi.
    */
-  async capabilities(): Promise<{ guestMode: boolean; googleLogin: boolean } | null> {
+  async capabilities(): Promise<{
+    guestMode: boolean;
+    googleLogin: boolean;
+    /** Serverda GOOGLE_CLIENT_ID bor — YouTube'ni server orqali ulash mumkin */
+    googleOAuth: boolean;
+    /** Serverda GOOGLE_CLIENT_SECRET bor — token almashish ishlaydi */
+    youtubeServerOAuth: boolean;
+  } | null> {
     try {
       const res = await fetch(`${EXPRESS_BASE}/capabilities`, { credentials: 'include' });
       if (!res.ok) return null;
       const json = await res.json();
+      const d = json?.data ?? {};
       return {
-        guestMode: Boolean(json?.data?.guestMode),
-        googleLogin: Boolean(json?.data?.googleLogin ?? json?.data?.googleOAuth),
+        guestMode: Boolean(d.guestMode),
+        googleLogin: Boolean(d.googleLogin ?? d.googleOAuth),
+        googleOAuth: Boolean(d.googleOAuth),
+        youtubeServerOAuth: Boolean(d.youtubeServerOAuth),
       };
     } catch {
       return null;
