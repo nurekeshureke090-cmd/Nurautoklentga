@@ -10,7 +10,7 @@ const NICHES: Record<string, string> = {
 };
 
 export function researchMatchesNiche(research: ResearchResult | null, nicheId: string): boolean {
-  return !!research && (research.niche === nicheId || research.niche === NICHES[nicheId]);
+  return !!research && (nicheId === 'my_channel' ? research.source === 'channel' : research.niche === nicheId || research.niche === NICHES[nicheId]);
 }
 
 export function researchNicheId(niche: string): string {

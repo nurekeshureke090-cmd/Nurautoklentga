@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { researchApi } from '@/lib/api';
+import { aiApi, researchApi } from '@/lib/api';
+import { getChannelResearch } from '@/lib/youtube/channel-research';
 import ResearchLoader from '@/components/animations/ResearchLoader';
-import type { Niche, ResearchResult } from '@/types';
+import type { AIAnalysis, Niche, ResearchResult } from '@/types';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { ArrowRight, ArrowLeft, Video, Eye, ThumbsUp, Tags, Brain } from 'lucide-react';
@@ -36,7 +37,10 @@ export default function ResearchPage() {
   const [loading, setLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState('');
-  const { setResearch } = usePipeline();
+  const [channelAnalysis, setChannelAnalysis] = useState<AIAnalysis | null>(null);
+  const [channelAiError, setChannelAiError] = useState('');
+  const [analyzingChannel, setAnalyzingChannel] = useState(false);
+  const { youtubeChannel, setResearch, setAnalysis } = usePipeline();
 
   useEffect(() => {
     researchApi.getNiches().then(setNiches).catch((e) => { setError(e.message); toast.error(e.message); }).finally(() => setLoading(false));
@@ -59,7 +63,38 @@ export default function ResearchPage() {
     }
   }, [setResearch]);
 
-  if (analyzing) return <ResearchLoader />;
+  const handleChannelResearch = useCallback(async () => {
+    setAnalyzing(true);
+    setAnalyzingChannel(true);
+    setError('');
+    setChannelAnalysis(null);
+    setChannelAiError('');
+    try {
+      const data = await getChannelResearch();
+      setResearch(data);
+      // Show the real channel statistics even when the optional AI service is unavailable.
+      try {
+        const ai = await aiApi.analyze(data);
+        setChannelAnalysis(ai.analysis);
+        setAnalysis(ai);
+      } catch (e) {
+        setChannelAiError(e instanceof Error ? e.message : 'AI xulosasini olish imkoni bo‘lmadi.');
+      }
+      setResult(data);
+      toast.success('Kanal videolari tahlil qilindi');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : uz.errors.researchFailed;
+      setError(message);
+      toast.error(message);
+    } finally {
+      setAnalyzing(false);
+      setAnalyzingChannel(false);
+    }
+  }, [setResearch, setAnalysis]);
+
+  if (analyzing) return analyzingChannel ? (
+    <div className="py-12 text-center text-cyan-300">Kanalingiz videolari va yo‘nalishi tahlil qilinmoqda…</div>
+  ) : <ResearchLoader />;
 
   if (result) {
     const nicheId = researchNicheId(result.niche);
@@ -73,7 +108,7 @@ export default function ResearchPage() {
           step="02"
           color={cyan}
           title={<span className="capitalize">{nicheName}</span>}
-          desc={result.language ? `🌐 ${result.language.toUpperCase()}` : undefined}
+          desc={result.source === 'channel' ? 'Kanalingizning oxirgi ochiq videolari asosida' : result.language ? `🌐 ${result.language.toUpperCase()}` : undefined}
           actions={
             <button onClick={() => setResult(null)} className="btn btn-ghost btn-sm">
               <ArrowLeft size={14} /> {t.newResearch}
@@ -93,6 +128,21 @@ export default function ResearchPage() {
             </motion.div>
           ))}
         </motion.div>
+
+        {result.source === 'channel' && (
+          <div className="card space-y-3">
+            <p className="section-eyebrow">Kanalingiz yo‘nalishi</p>
+            {channelAnalysis ? (
+              <>
+                <p className="text-[13px] text-[var(--text-secondary)] whitespace-pre-line">{channelAnalysis.marketSummary}</p>
+                {channelAnalysis.recommendedDirection && <p className="text-[13px] text-cyan-300">{channelAnalysis.recommendedDirection}</p>}
+              </>
+            ) : (
+              <p className="text-[13px] text-amber-300">AI xulosasi olinmadi: {channelAiError || 'keyinroq qayta urinib ko‘ring.'}</p>
+            )}
+            <p className="text-[11px] text-[var(--text-tertiary)]">Natija faqat shu kanal videolariga asoslangan; raqobatchilar va umumiy bozor bu yerda tekshirilmagan.</p>
+          </div>
+        )}
 
         {result.keywords.length > 0 && (
           <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="card">
@@ -169,6 +219,14 @@ export default function ResearchPage() {
       )}
 
       <motion.div variants={stagger} initial="hidden" animate="visible" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <motion.button type="button" variants={fadeUp} whileHover={{ x: 4 }} whileTap={{ scale: 0.98 }} className="pipeline-step text-left border-cyan-500/25" onClick={handleChannelResearch}>
+          <div className="pipeline-step-icon bg-cyan-500/[0.12] border border-cyan-500/20 text-xl">▶</div>
+          <div className="flex-1 min-w-0">
+            <h3 className="text-[14px] font-semibold text-white">Kanalimdagi nisha</h3>
+            <p className="text-[12px] text-[var(--text-tertiary)]">{youtubeChannel?.channelName ?? 'Ulangan kanal videolari asosida'}</p>
+          </div>
+          <ArrowRight size={16} className="text-[var(--text-muted)] shrink-0" />
+        </motion.button>
         {(loading ? Array(4).fill(null) : niches).map((niche, i) => {
           const meta = niche ? nicheMeta[niche.id] ?? nicheMeta.horror : null;
           const nicheName = niche ? (t.nicheNames[niche.id as keyof typeof t.nicheNames] ?? niche.name) : null;

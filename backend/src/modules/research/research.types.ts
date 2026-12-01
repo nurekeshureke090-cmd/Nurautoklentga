@@ -58,6 +58,9 @@ export interface TitlePattern {
 // Research result
 export interface ResearchResult {
   niche: string;
+  source?: 'channel';
+  channelName?: string;
+  channelId?: string;
   language: string;
   videoCount: number;
   averageViews: number;

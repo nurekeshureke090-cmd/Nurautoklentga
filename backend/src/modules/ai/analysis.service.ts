@@ -153,7 +153,11 @@ Do not include any markdown, explanations, or additional text. Only valid JSON.`
       .map((p) => `  - "${p.pattern}": ${p.count} occurrences`)
       .join('\n');
 
-    return `Analyze the following YouTube market research data and provide strategic insights:
+    const scope = research.source === 'channel'
+      ? `The data below contains only recent public videos from the user's channel ${research.channelName ?? ''}. Identify the channel's current niche in marketSummary using the actual video titles. Do not claim to have analyzed competitors, market trends or the wider audience; explicitly state these limitations. Give cautious, evidence-based suggestions. Answer in Uzbek.`
+      : 'Analyze the following YouTube market research data and provide strategic insights:';
+
+    return `${scope}
 
 NICHE: ${research.niche}
 LANGUAGE: ${research.language}
