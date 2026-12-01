@@ -132,6 +132,7 @@ export default function IdeasPage() {
         </div>
       )}
 
+      <p className="text-[11px] text-[var(--text-tertiary)]">Server AI xizmatiga ulana olmasa, video nomlari va tahlilning qisqacha qismi Pollinations’ga brauzeringizdan yuboriladi. Google tokeni yuborilmaydi.</p>
       {error && <div className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">{error}</div>}
       <motion.div variants={stagger} initial="hidden" animate="visible" className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {(pipelineResearch?.source === 'channel' ? [{ id: 'my_channel', name: 'Kanalimdagi nisha', icon: '▶' }, ...niches] : niches).map((n) => (

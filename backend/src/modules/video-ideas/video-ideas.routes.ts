@@ -69,5 +69,6 @@ const videoIdeaController = new VideoIdeaController();
  *         description: Invalid request
  */
 router.post('/generate', authenticate, videoIdeaController.generateIdeas);
+router.post('/score', authenticate, videoIdeaController.scoreIdeas);
 
 export default router;

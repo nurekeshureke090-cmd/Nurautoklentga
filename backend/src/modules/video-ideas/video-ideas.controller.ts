@@ -28,6 +28,23 @@ const geminiClient = new GeminiClient({
 const videoIdeaService = new VideoIdeaService(geminiClient);
 
 export class VideoIdeaController {
+  scoreIdeas: RequestHandler = async (req, res): Promise<void> => {
+    try {
+      const data = VideoIdeaSchema.parse(req.body);
+      if (!Array.isArray(req.body.ideas) || req.body.ideas.length > 10) {
+        res.status(400).json({ success: false, message: 'G‘oyalar noto‘g‘ri formatda.' });
+        return;
+      }
+      const result = videoIdeaService.prepareIdeas({
+        research: data.research as unknown as ResearchResult,
+        analysis: normalizeAnalysis(data.analysis),
+      }, req.body.ideas);
+      res.json({ success: true, data: result });
+    } catch (error) {
+      res.status(400).json({ success: false, message: error instanceof ZodError ? 'Tadqiqot ma’lumotlari to‘liq emas.' : 'AI yaroqli g‘oyalar qaytarmadi.' });
+    }
+  };
+
   generateIdeas: RequestHandler = async (
     req: Request,
     res: Response,
@@ -90,17 +107,18 @@ export class VideoIdeaController {
         return;
       }
       const message = error instanceof Error ? error.message.toLowerCase() : '';
+      const code = message.includes('bepul matn xizmati') || message.includes('bepul matn xizmatiga') ? 'POLLINATIONS_UNAVAILABLE' : undefined;
       if (/quota|rate.limit|429|402|resource_exhausted/.test(message)) {
-        res.status(429).json({ success: false, message: 'AI xizmatining limiti tugagan yoki xizmat band. Biroz kutib qayta urinib ko‘ring; davom etsa AI kalitini sozlang.' });
+        res.status(429).json({ success: false, code, message: 'AI xizmatining limiti tugagan yoki xizmat band. Biroz kutib qayta urinib ko‘ring; davom etsa AI kalitini sozlang.' });
         return;
       }
       if (/api.?key|unauthenticated|permission.denied|\b401\b|\b403\b/.test(message)) {
         // Provider authentication is not a site-login failure.
-        res.status(503).json({ success: false, message: 'AI xizmatiga ruxsat berilmadi. Sozlamalarda AI kalitini tekshiring.' });
+        res.status(503).json({ success: false, code, message: 'AI xizmatiga ruxsat berilmadi. Sozlamalarda AI kalitini tekshiring.' });
         return;
       }
       if (/timeout|timed out|abort/.test(message)) {
-        res.status(504).json({ success: false, message: 'AI xizmati vaqtida javob bermadi. Qayta urinib ko‘ring.' });
+        res.status(504).json({ success: false, code, message: 'AI xizmati vaqtida javob bermadi. Qayta urinib ko‘ring.' });
         return;
       }
       if (/json|no ideas|valid ideas/.test(message)) {
@@ -108,10 +126,10 @@ export class VideoIdeaController {
         return;
       }
       if (/fetch|network|ulanib bo.lmadi|\b503\b|\b502\b/.test(message)) {
-        res.status(503).json({ success: false, message: 'AI xizmatiga ulanib bo‘lmadi. Birozdan so‘ng qayta urinib ko‘ring.' });
+        res.status(503).json({ success: false, code, message: 'AI xizmatiga ulanib bo‘lmadi. Birozdan so‘ng qayta urinib ko‘ring.' });
         return;
       }
-      res.status(500).json({ success: false, message: 'Video g‘oyalarni yaratib bo‘lmadi. Tadqiqotni yangilab qayta urinib ko‘ring.' });
+      res.status(500).json({ success: false, code, message: 'Video g‘oyalarni yaratib bo‘lmadi. Tadqiqotni yangilab qayta urinib ko‘ring.' });
     }
   };
 }

@@ -44,8 +44,18 @@ test('ideas endpoint handles imperfect AI data, reuses research, and reports pro
     calls = 0; mode = 'quota';
     response = await post({ research, analysis });
     assert.equal(response.status, 429);
-    assert.match(await response.text(), /limiti/);
+    const quota = await response.json() as { code: string; message: string };
+    assert.match(quota.message, /limiti/);
+    assert.equal(quota.code, 'POLLINATIONS_UNAVAILABLE');
     assert.equal(calls, 1, 'do not retry a rate limit');
+
+    response = await fetch(`http://127.0.0.1:${address.port}/video-ideas/score`, {
+      method: 'POST', headers: { authorization: `Bearer ${jwt}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ research, analysis, ideas: [{ title: 'Browser idea', inspiredByVideos: [1] }] }),
+    });
+    assert.equal(response.status, 200);
+    const scored = await response.json() as { data: { topIdeas: Array<{ title: string }> } };
+    assert.equal(scored.data.topIdeas[0].title, 'Browser idea');
 
     calls = 0; mode = 'auth';
     response = await post({ research, analysis });
