@@ -102,7 +102,9 @@ function cleanSceneText(raw) {
     .trim();
 }
 
-function buildMasterBatchPrompt(items, customMasterPrompt) {
+function buildMasterBatchPrompt(items, customMasterPrompt, cfg) {
+  const batch = Number(cfg?.batchSize ?? 20);
+  const fallback = Number(cfg?.fallbackBatchSize ?? 8);
   if (typeof customMasterPrompt === 'string' && customMasterPrompt.trim()) {
     return customMasterPrompt.trim();
   }
@@ -123,7 +125,7 @@ function buildMasterBatchPrompt(items, customMasterPrompt) {
     '',
     'STYLE for EVERY image (keep it identical across all images): flat 2D vector cartoon illustration, simple expressive characters with big heads and thick black outlines, educational history explainer style, slightly humorous, clean simple backgrounds, muted earthy palette (olive, brown, slate blue, sand) with bright red and yellow accents, 16:9 landscape, no text, no watermark, no gore.',
     '',
-    'Before each image write only its number (e.g. "#06"). After every 6 images, stop and wait until I write "continue".',
+    `Before each image write only its number (e.g. "#06"). Generate them ${batch} at a time and keep going on your own. If you reach a limit and cannot do ${batch}, continue with ${fallback} at a time instead — just tell me and carry on.`,
     '',
     lines.join('\n\n'),
   ].join('\n');
@@ -133,12 +135,29 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   const state = { cancelled: false };
   jobs.set(jobId, state);
 
+  // Flow sozlamalari: model (kredit yemaydigan Nano Banana Lite), bir
+  // promptdan nechta rasm va to'plam hajmi. Popup orqali o'zgartiriladi.
+  // Birinchi emit'dan OLDIN o'qiladi, aks holda ishlatilishi e'londan
+  // oldin kelib qolardi.
+  const stored = await chrome.storage.local.get('settings');
+  const flowConfig = {
+    modelMatch: (stored.settings?.flowModel
+      ? [String(stored.settings.flowModel).toLowerCase()]
+      : ['nano banana lite', 'nano banana']),
+    outputsPerPrompt: Number(stored.settings?.outputsPerPrompt ?? 20),
+    batchSize: Number(stored.settings?.batchSize ?? 20),
+    fallbackBatchSize: Number(stored.settings?.fallbackBatchSize ?? 8),
+    // Flow savol berganda yuboriladigan tasdiq. selectors.js faqat
+    // content script'ga yuklanadi, shuning uchun bu yerda alohida turadi.
+    affirmativeReply: String(stored.settings?.affirmativeReply || 'yes, continue'),
+  };
+
   const total = items.length;
   emit({
     type: 'PROGRESS',
     done: 0,
     total,
-    batchSize: 6,
+    batchSize: flowConfig.batchSize,
     message: `Flow va "+ Новый проект" tayyorlanmoqda (${total} ta prompt)...`,
   });
 
@@ -152,16 +171,6 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     return;
   }
 
-  // Flow sozlamalari: model (kredit yemaydigan Nano Banana Lite) va
-  // bir promptdan nechta rasm. Popup orqali o'zgartiriladi.
-  const stored = await chrome.storage.local.get('settings');
-  const flowConfig = {
-    modelMatch: (stored.settings?.flowModel
-      ? [String(stored.settings.flowModel).toLowerCase()]
-      : ['nano banana lite', 'nano banana']),
-    outputsPerPrompt: Number(stored.settings?.outputsPerPrompt ?? 20),
-  };
-
   // Snapshot baseline URLs before sending master prompt
   const snapRes = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
   const baselineSet = new Set(snapRes?.urls || []);
@@ -169,7 +178,7 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   let capturedCount = 0;
 
   // Send 1 combined Master Template (#01..#NN + "After every 6 images, stop and wait until I write 'continue'")
-  const masterPrompt = buildMasterBatchPrompt(items, customMasterPrompt);
+  const masterPrompt = buildMasterBatchPrompt(items, customMasterPrompt, flowConfig);
   const sendRes = await chrome.tabs
     .sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: masterPrompt, flowConfig })
     .catch((err) => ({ ok: false, error: err?.message }));
@@ -191,7 +200,7 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     type: 'PROGRESS',
     done: 0,
     total,
-    batchSize: 6,
+    batchSize: flowConfig.batchSize,
     message: `#01..#${String(total).padStart(2, '0')} shablon yuborildi (har 6 ta rasmdan keyin avto "continue")...`,
   });
 
@@ -227,7 +236,7 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
         type: 'PROGRESS',
         done: Math.min(capturedCount, total),
         total,
-        batchSize: 6,
+        batchSize: flowConfig.batchSize,
         message: `#${String(Math.min(capturedCount, total)).padStart(2, '0')} rasm tayyor (${Math.min(capturedCount, total)}/${total})`,
       });
     }
@@ -246,8 +255,14 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
 
     if (batchesSent >= maxBatches) break;
 
+    // Flow limitga yetganda o'zi savol beradi ("8 tadan davom etaymi?")
+    // va javob kutib to'xtaydi. Shuni tanib, tasdiq yuboramiz; aks holda
+    // "continue" savolga javob bo'lmay, generatsiya qotib qolardi.
+    const asking = recheck.question?.asking;
+    const replyText = asking ? flowConfig.affirmativeReply : 'continue';
+
     const nextRes = await chrome.tabs
-      .sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: 'continue' })
+      .sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: replyText })
       .catch(() => null);
 
     if (nextRes?.ok) {
@@ -257,9 +272,15 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
         type: 'PROGRESS',
         done: capturedCount,
         total,
-        batchSize: 6,
-        message: `6 ta rasmdan so'ng "continue" yuborildi (${capturedCount}/${total})...`,
+        batchSize: flowConfig.batchSize,
+        message: asking
+          ? `Flow so'radi — "${replyText}" yuborildi (${capturedCount}/${total})`
+          : `Davom etish yuborildi (${capturedCount}/${total})...`,
       });
+
+      if (asking) {
+        console.log('[NurAuto] Flow savoli:', recheck.question.context);
+      }
     }
   }
 

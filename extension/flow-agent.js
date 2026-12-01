@@ -12,6 +12,7 @@
   const {
     FLOW_SELECTORS,
     FLOW_CONFIG,
+    QUESTION_PHRASES,
     NEW_PROJECT_PHRASES,
     SUBMIT_BUTTON_PHRASES,
   } = window.__nurautoFlow;
@@ -232,6 +233,31 @@
 
     console.log('[NurAuto] Flow sozlandi:', report);
     return report;
+  }
+
+  /**
+   * Flow oxirgi javobida tasdiq so'raganmi?
+   *
+   * Limit tugaganda Flow o'zi "8 tadan davom etaymi?" deb so'raydi va
+   * javob kutib to'xtaydi. Buni tanimasak, kengaytma "continue" yuborib
+   * savolni javobsiz qoldirardi va generatsiya o'sha yerda qotib qolardi.
+   *
+   * Sahifaning oxirgi 2000 belgisiga qaraymiz — suhbatning eng pastki,
+   * ya'ni eng yangi qismi.
+   */
+  function detectQuestion() {
+    const body = (document.body?.innerText || '');
+    const tail = body.slice(-2000).toLowerCase();
+
+    for (const phrase of QUESTION_PHRASES) {
+      const idx = tail.lastIndexOf(phrase.toLowerCase());
+      if (idx >= 0) {
+        // Atrofidagi matnni ham qaytaramiz — logda ko'rinsin
+        const around = tail.slice(Math.max(0, idx - 80), idx + 160).replace(/\s+/g, ' ').trim();
+        return { asking: true, phrase, context: around };
+      }
+    }
+    return { asking: false };
   }
 
   function isFlowGenerating() {
@@ -473,7 +499,12 @@
     }
 
     if (msg?.type === 'FLOW_SNAPSHOT_URLS') {
-      respond({ ok: true, urls: getGeneratedImageUrls(), generating: isFlowGenerating() });
+      respond({
+        ok: true,
+        urls: getGeneratedImageUrls(),
+        generating: isFlowGenerating(),
+        question: detectQuestion(),
+      });
       return false;
     }
 
