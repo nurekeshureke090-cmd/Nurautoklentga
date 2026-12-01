@@ -89,7 +89,7 @@ function shotsOf(part: ImagePart): string[] {
   return part.imageUrl ? [part.imageUrl] : [];
 }
 
-const SHOT_DENSITY_OPTIONS = [0, 4, 6, 8];
+const SHOT_DENSITY_OPTIONS = [0, 6, 12, 20];
 
 type GenMode = 'flow' | 'server';
 type ExtStatus = 'checking' | 'ready' | 'missing';
@@ -196,7 +196,7 @@ export default function ImageStudioPage() {
     return script.structure.reduce((sum, part) => {
       if (shotsPerPart > 0) return sum + shotsPerPart;
       const seconds = part.durationSeconds ?? 30;
-      return sum + Math.min(Math.max(Math.ceil(seconds / 10), 2), 10);
+      return sum + Math.min(Math.max(Math.ceil(seconds / 6), 2), 24);
     }, 0);
   }, [script, shotsPerPart]);
 

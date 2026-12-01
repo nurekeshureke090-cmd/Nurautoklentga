@@ -28,9 +28,9 @@ const SHOT_ANGLES = [
 ];
 
 /** Bir kadr taxminan necha sekund ko'rinadi (kadr zichligi) */
-const SECONDS_PER_SHOT = 10;
+const SECONDS_PER_SHOT = Number(process.env.SECONDS_PER_SHOT ?? 6);
 const MIN_SHOTS_PER_PART = 2;
-const MAX_SHOTS_PER_PART = 10;
+const MAX_SHOTS_PER_PART = Number(process.env.MAX_SHOTS_PER_PART ?? 24);
 
 /** Parallel generatsiya — Gemini rate limitiga tushmaslik uchun 3 ta */
 const CONCURRENCY = 3;
@@ -64,11 +64,15 @@ export class ImageService {
 
   /**
    * Qism uchun nechta kadr kerak: foydalanuvchi tanlagan qiymat yoki
-   * davomiylik / SECONDS_PER_SHOT (2..10 oralig'ida).
+   * davomiylik / SECONDS_PER_SHOT.
+   *
+   * Chegaralar 10 daqiqalik videoda 100+ kadr chiqishi uchun tanlangan:
+   * 600s / 6s = 100 kadr. SECONDS_PER_SHOT va MAX_SHOTS_PER_PART env
+   * orqali o'zgartiriladi.
    */
   private planShotCount(partDurationSeconds: number, requested?: number): number {
     if (requested && requested > 0) {
-      return Math.min(Math.max(Math.round(requested), 1), 12);
+      return Math.min(Math.max(Math.round(requested), 1), MAX_SHOTS_PER_PART);
     }
 
     const byDuration = Math.ceil((partDurationSeconds || 30) / SECONDS_PER_SHOT);
