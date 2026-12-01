@@ -1,0 +1,75 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../src/app.js';
+import { generateAccessToken } from '../src/modules/auth/jwt.js';
+import { GeminiClient } from '../src/modules/ai/gemini.client.js';
+
+const idea = { title: 'The War That Started Over a Bucket', hook: 'A wooden bucket', summary: 'A medieval conflict' };
+const research = { niche: 'Vault & Verse', source: 'channel', language: 'en', videoCount: 1, averageViews: 42, videos: [{ title: 'The history of Rome', viewCount: 42 }], competitors: [] };
+const analysis = { successfulPatterns: 'history', contentGaps: null, recommendedDirection: 'history' };
+const rawScript = { title: idea.title, hook: 'A wooden bucket', structure: [{ type: 'intro', audio: 'One two three four five six seven eight nine ten.', visual: 'A bucket' }], metadata: { totalDuration: '15 minutes', wordCount: 2000 } };
+
+test('script endpoint preserves evidence, supports compact fallback and returns honest timings', async () => {
+  const original = GeminiClient.prototype.generateJSON;
+  const oldGuest = process.env.GUEST_MODE; process.env.GUEST_MODE = 'true';
+  let mode = 'success';
+  GeminiClient.prototype.generateJSON = async <T>(_system: string, _user: string, options?: any): Promise<T> => {
+    assert.equal(options.retryRateLimit, false);
+    assert.equal(options.pollinationsPrompt.maxOutputTokens, 1400);
+    assert.match(options.pollinationsPrompt.userPrompt, /not competitors/);
+    if (mode === 'json') throw new Error('Failed to parse Gemini response as JSON');
+    if (mode === 'network') throw new Error("Bepul matn xizmatiga ulanib bo'lmadi (fetch failed)");
+    return { script: rawScript } as T;
+  };
+  const token = generateAccessToken({ userId: 1, email: 'guest@nurauto.local', googleId: 'guest-user' });
+  const server = createApp().listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  try {
+    const address = server.address(); assert.ok(address && typeof address !== 'string');
+    const base = `http://127.0.0.1:${address.port}/script`;
+    const post = (path: string, body: unknown, auth = true) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...(auth ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+    let response = await post('/generate', { idea, research, analysis });
+    assert.equal(response.status, 200, await response.clone().text());
+    const data = await response.json() as { data: { script: { structure: Array<{ audio: string; timecode: string }>; metadata: { wordCount: number; totalDuration: string } } } };
+    assert.equal(data.data.script.metadata.wordCount, 10);
+    assert.equal(data.data.script.metadata.totalDuration, '0:04 (taxminiy)');
+    assert.equal(data.data.script.structure[0].timecode, '0:00 - 0:04');
+    mode = 'json'; response = await post('/generate', { idea, research, analysis });
+    assert.equal(response.status, 502);
+    assert.equal((await response.json() as any).code, 'POLLINATIONS_SCRIPT_FALLBACK');
+    mode = 'network'; response = await post('/generate', { idea, research, analysis });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json() as any).code, 'POLLINATIONS_SCRIPT_FALLBACK');
+    response = await post('/prepare', { idea, research, analysis, script: rawScript });
+    assert.equal(response.status, 200);
+    assert.equal(((await response.json()) as any).data.script.metadata.wordCount, 10);
+    response = await post('/prepare', { idea, research, analysis, script: { title: 'Empty', structure: [] } });
+    assert.equal(response.status, 400);
+    response = await post('/prepare', { idea, research, analysis, script: rawScript }, false);
+    assert.equal(response.status, 401);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    GeminiClient.prototype.generateJSON = original;
+    if (oldGuest === undefined) delete process.env.GUEST_MODE; else process.env.GUEST_MODE = oldGuest;
+  }
+});
+
+test('Gemini fallback sends the shorter prompt to Pollinations', async () => {
+  const oldFetch = globalThis.fetch;
+  const oldFallback = process.env.FREE_TEXT_FALLBACK;
+  delete process.env.FREE_TEXT_FALLBACK;
+  globalThis.fetch = async (_input, options) => {
+    const body = JSON.parse(String(options?.body));
+    assert.equal(body.messages[1].content, 'short prompt');
+    assert.equal(body.max_tokens, 1400);
+    return Response.json({ choices: [{ message: { content: '{"script":{}}' } }] });
+  };
+  try {
+    const client = new GeminiClient({ apiKey: '', model: 'gemini-2.5-flash' });
+    const result = await client.generateJSON('long system', 'long user', { retryRateLimit: false, pollinationsPrompt: { systemPrompt: 'short system', userPrompt: 'short prompt', maxOutputTokens: 1400 } });
+    assert.ok(result.script);
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldFallback === undefined) delete process.env.FREE_TEXT_FALLBACK; else process.env.FREE_TEXT_FALLBACK = oldFallback;
+  }
+});

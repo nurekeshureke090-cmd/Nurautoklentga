@@ -1,5 +1,7 @@
 import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
-import { hasTextAiKey } from '../ai/ai-keys.js';
+import { freeTextFallbackEnabled, hasTextAiKey } from '../ai/ai-keys.js';
+import { normalizeAnalysis } from '../ai/normalize-analysis.js';
+import type { ScriptRequest } from './script.types.js';
 import { ZodError } from 'zod';
 import { ScriptService } from './script.service.js';
 import { GeminiClient } from '../ai/gemini.client.js';
@@ -17,6 +19,16 @@ const scriptService = new ScriptService(geminiClient);
 const settingsService = new SettingsService();
 
 export class ScriptController {
+  prepareScript: RequestHandler = async (req, res): Promise<void> => {
+    try {
+      ScriptRequestSchema.parse(req.body);
+      const script = scriptService.prepareScript(req.body.script);
+      res.json({ success: true, data: { script } });
+    } catch (error) {
+      res.status(400).json({ success: false, message: 'Ssenariy yoki tadqiqot ma’lumotlari to‘liq emas.' });
+    }
+  };
+
   generateScript: RequestHandler = async (
     req: Request,
     res: Response,
@@ -68,9 +80,9 @@ export class ScriptController {
       }
 
       const result = await scriptService.generateScript({
-        idea: validatedData.idea,
-        research: validatedData.research,
-        analysis: validatedData.analysis,
+        idea: validatedData.idea as unknown as ScriptRequest['idea'],
+        research: validatedData.research as unknown as ScriptRequest['research'],
+        analysis: normalizeAnalysis(validatedData.analysis),
       });
 
       res.status(200).json({
@@ -83,53 +95,23 @@ export class ScriptController {
         stack: error instanceof Error ? error.stack : undefined,
       });
 
-      if (error instanceof Error) {
-        if (error.message.includes('API key')) {
-          res.status(401).json({
-            success: false,
-            message: 'Invalid API key. Please check your GEMINI_API_KEY.',
-          });
-          return;
-        }
-
-        if (error.message.includes('quota') || error.message.includes('429')) {
-          res.status(429).json({
-            success: false,
-            message: 'API quota exceeded. Please try again later.',
-          });
-          return;
-        }
-
-        if (error.message.includes('timeout')) {
-          res.status(504).json({
-            success: false,
-            message: 'Request timeout. Please try again.',
-          });
-          return;
-        }
-
-        if (error.message.includes('JSON')) {
-          res.status(500).json({
-            success: false,
-            message: 'Failed to generate valid script. Please try again.',
-          });
-          return;
-        }
-
-        // zod v4: ZodError.message obyekt dumpi — instanceof bilan tekshiramiz
-        if (error instanceof ZodError) {
-          res.status(400).json({
-            success: false,
-            message: 'Invalid request data.',
-          });
-          return;
-        }
+      if (error instanceof ZodError) {
+        res.status(400).json({ success: false, message: 'G‘oya yoki tadqiqot ma’lumotlari to‘liq emas.' });
+        return;
       }
-
-      res.status(500).json({
-        success: false,
-        message: 'Failed to generate script. Please try again later.',
-      });
+      const message = error instanceof Error ? error.message.toLowerCase() : '';
+      const pollinations = message.includes('bepul matn xizmati') || message.includes('bepul matn xizmatiga');
+      const invalid = /json|invalid script|failed to generate script/.test(message);
+      const code = freeTextFallbackEnabled() && (pollinations || invalid) ? 'POLLINATIONS_SCRIPT_FALLBACK' : undefined;
+      if (/quota|rate.limit|\b402\b|\b429\b/.test(message)) {
+        res.status(429).json({ success: false, code, message: 'AI xizmati band. Birozdan so‘ng qayta urinib ko‘ring.' });
+      } else if (invalid) {
+        res.status(502).json({ success: false, code, message: 'AI to‘liq ssenariy qaytarmadi. Qayta urinib ko‘ring.' });
+      } else if (pollinations || /fetch|network|timeout|timed out|\b503\b/.test(message)) {
+        res.status(503).json({ success: false, code, message: 'AI xizmatiga ulanib bo‘lmadi. Birozdan so‘ng qayta urinib ko‘ring.' });
+      } else {
+        res.status(500).json({ success: false, message: 'Ssenariy yaratilmadi. Qayta urinib ko‘ring.' });
+      }
     }
   };
 

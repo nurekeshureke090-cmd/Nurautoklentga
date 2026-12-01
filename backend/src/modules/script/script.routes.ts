@@ -66,6 +66,7 @@ const scriptController = new ScriptController();
  *         description: Invalid request
  */
 router.post('/generate', authenticate, scriptController.generateScript);
+router.post('/prepare', authenticate, scriptController.prepareScript);
 router.post('/wizard', authenticate, scriptController.generateWizardScript);
 
 export default router;

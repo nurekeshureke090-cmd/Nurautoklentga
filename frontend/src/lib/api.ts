@@ -15,6 +15,7 @@ import {
 import { DEMO, demoRespond, demoAudioLanguages } from './demo';
 import { uz } from './translations';
 import { generateBrowserIdeas } from './pollinations-ideas';
+import { generateBrowserScript } from './pollinations-script';
 import { fetchChannelInsight, fetchTranscript, testYouTubeKey } from '@/lib/youtube/client';
 import { fetchMyChannel, fetchMyVideos, loadToken } from '@/lib/youtube/oauth';
 import type {
@@ -732,10 +733,18 @@ export const scriptApi = {
     research: ResearchResult,
     analysis: AIAnalysisResponse['analysis']
   ): Promise<{ script: Script }> {
-    return apiFetch('/script/generate', {
-      method: 'POST',
-      body: JSON.stringify({ idea, research, analysis }),
-    });
+    try {
+      return await apiFetch('/script/generate', {
+        method: 'POST', body: JSON.stringify({ idea, research, analysis }),
+      });
+    } catch (error) {
+      const data = error instanceof ApiError ? error.data as { code?: string } | undefined : undefined;
+      if (data?.code !== 'POLLINATIONS_SCRIPT_FALLBACK') throw error;
+      const script = await generateBrowserScript(idea, research, analysis);
+      return apiFetch('/script/prepare', {
+        method: 'POST', body: JSON.stringify({ idea, research, analysis, script }),
+      });
+    }
   },
 
   /**
