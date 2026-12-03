@@ -7,9 +7,9 @@ const source = fs.readFileSync(new URL('../public/extension/nurauto-flow.user.js
 const editing = source.slice(source.indexOf('  function promptValue('), source.indexOf('  function getGeneratedImageUrls()'));
 const sending = source.slice(source.indexOf('  async function sendTextToFlowChat('), source.indexOf('\n  let busy = false;'));
 
-function harness({ disappear = false, submit = true, submitClears = true } = {}) {
+function harness({ disappear = false, submit = true, submitClears = true, echoAfterInsert = false, initialMessages = [], renderEditor = null } = {}) {
   let input;
-  const state = { clicks: 0, enters: 0, edits: 0 };
+  const state = { clicks: 0, enters: 0, edits: 0, messages: [...initialMessages] };
   const button = { innerText: 'send', textContent: 'send', getAttribute: () => null };
   const parent = { parentElement: null, querySelectorAll: () => submit ? [button] : [] };
   input = {
@@ -21,14 +21,27 @@ function harness({ disappear = false, submit = true, submitClears = true } = {})
   const context = vm.createContext({
     window: { getSelection: () => ({ removeAllRanges() {}, addRange() {} }) },
     document: {
+      body: {},
       createRange: () => ({ selectNodeContents() {} }),
-      execCommand(_command, _ui, text) { state.edits++; input.textContent = input.innerText = text; return true; },
+      createTreeWalker() {
+        let index = 0;
+        return {
+          nextNode() { this.currentNode = state.messages[index++] ?? null; return !!this.currentNode; },
+        };
+      },
+      execCommand(_command, _ui, text) {
+        state.edits++;
+        input.textContent = input.innerText = renderEditor ? renderEditor(text) : text;
+        if (echoAfterInsert) { state.messages.push({ nodeValue: text, parentElement: { closest: () => null } }); input.textContent = input.innerText = ''; }
+        return true;
+      },
     },
     isVisible: () => true,
     isFlowGenerating: () => false,
     findPromptInput: () => input,
-    humanClick: () => { state.clicks++; if (submitClears) input.textContent = input.innerText = ''; },
+    humanClick: () => { state.clicks++; if (submitClears) { state.messages.push({ nodeValue: input.textContent, parentElement: { closest: () => null } }); input.textContent = input.innerText = ''; } },
     sleep: async (ms) => { if (ms === 650 && disappear) input.textContent = input.innerText = ''; },
+    NodeFilter: { SHOW_TEXT: 4 },
     KeyboardEvent: class { constructor(type) { this.type = type; } },
     InputEvent: class {}, Event: class {}, HTMLTextAreaElement: class {}, HTMLInputElement: class {},
   });
@@ -48,7 +61,7 @@ test('prompt disappearing during editor update is not submitted', async () => {
   const { state, context } = harness({ disappear: true });
   const result = await context.send('The real prompt');
   assert.equal(result.ok, false);
-  assert.match(result.error, /promptni saqlamadi/);
+  assert.match(result.error, /to‘liq tasdiqlamadi/);
   assert.equal(state.edits, 2);
   assert.equal(state.clicks, 0);
   assert.equal(state.enters, 0);
@@ -58,7 +71,7 @@ test('unchanged prompt after submit reports failure rather than success', async 
   const { state, context } = harness({ submitClears: false });
   const result = await context.send('Prompt');
   assert.equal(result.ok, false);
-  assert.match(result.error, /tasdiqlamadi/);
+  assert.match(result.error, /tasdiqlab bo‘lmadi/);
   assert.equal(state.clicks, 1);
 });
 
@@ -67,6 +80,37 @@ test('no identified submit button uses Enter once and reports unconfirmed send',
   const result = await context.send('Prompt');
   assert.equal(result.ok, false);
   assert.equal(state.enters, 1);
+  assert.equal(state.clicks, 0);
+});
+
+test('Flow mobile may remove line breaks but retain every prompt character', async () => {
+  const { state, context } = harness({ renderEditor: (text) => text.replace(/\n/g, '') });
+  const result = await context.send('#01 Scene one\n#02 Scene two\n#03 Scene three');
+  assert.equal(result.ok, true);
+  assert.equal(state.clicks, 1);
+  assert.equal(state.edits, 1);
+});
+
+test('new message appearing during insertion is not submitted again', async () => {
+  const { state, context } = harness({ echoAfterInsert: true });
+  const result = await context.send('Long prompt that appears in the conversation');
+  assert.equal(result.ok, true);
+  assert.equal(state.edits, 1);
+  assert.equal(state.clicks, 0);
+});
+
+test('a previous identical message is not mistaken for a new submission', async () => {
+  const previous = { nodeValue: 'Prompt', parentElement: { closest: () => null } };
+  const { state, context } = harness({ disappear: true, initialMessages: [previous] });
+  const result = await context.send('Prompt');
+  assert.equal(result.ok, false);
+  assert.equal(state.clicks, 0);
+});
+
+test('truncated prompt is not accepted as complete', async () => {
+  const { state, context } = harness({ renderEditor: (text) => text.slice(0, -8) });
+  const result = await context.send('Prompt must not be truncated');
+  assert.equal(result.ok, false);
   assert.equal(state.clicks, 0);
 });
 
