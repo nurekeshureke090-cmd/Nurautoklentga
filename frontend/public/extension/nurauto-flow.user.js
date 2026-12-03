@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NurAuto Flow Bridge (v1.4.0 — #01..#NN Shablon + Auto "continue" har 6 ta rasmda)
 // @namespace    https://nurautoklentga.vercel.app/
-// @version      1.5.0
+// @version      1.5.1
 // @description  flow.google.com da "+ Новый проект" bosadi, #01..#NN shablonni bitta xabarda yuboradi va har 6 ta rasmdan keyin avtomatik "continue" yozib oxirigacha generatsiya qiladi.
 // @author       NurAuto
 // @match        https://nurautoklentga.vercel.app/*
@@ -21,7 +21,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.5.0';
+  const VERSION = '1.5.1';
   const JOB_KEY = 'nurauto_flow_job_v1';
   const EVENT_KEY = 'nurauto_flow_event_v1';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
@@ -393,9 +393,43 @@
       : (el?.value || '');
   }
 
+  function normalizePrompt(text) {
+    // Flow's editor can render the same text as separate DOM nodes without
+    // linebreaks, or insert nonbreaking/zero-width spaces on mobile.
+    return String(text || '').normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]+/gu, '');
+  }
+
   function samePrompt(actual, expected) {
-    // Contenteditable editors often represent line breaks with DOM elements.
-    return actual.replace(/\s+/g, ' ').trim() === expected.replace(/\s+/g, ' ').trim();
+    return normalizePrompt(actual) === normalizePrompt(expected);
+  }
+
+  function editorHasPrompt(el, text) {
+    if (!el) return false;
+    // innerText may reflect only visible rendered lines; textContent may keep
+    // all lines but lose their separators. Check both without accepting cuts.
+    return samePrompt(promptValue(el), text) ||
+      ((el.isContentEditable || el.getAttribute('contenteditable') === 'true') && samePrompt(el.textContent || '', text));
+  }
+
+  function countPromptMessages(text) {
+    const needle = normalizePrompt(text);
+    if (!needle || !document.body) return 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const parts = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const parent = node.parentElement;
+      if (!parent || parent.closest('textarea, input, [contenteditable]:not([contenteditable="false"]), #nurauto-flow-banner')) continue;
+      parts.push(node.nodeValue || '');
+    }
+    const haystack = normalizePrompt(parts.join(''));
+    let count = 0;
+    let offset = 0;
+    while ((offset = haystack.indexOf(needle, offset)) !== -1) {
+      count++;
+      offset += needle.length;
+    }
+    return count;
   }
 
   function setPromptValue(el, text) {
@@ -495,19 +529,24 @@
   async function sendTextToFlowChat(text) {
     let input = findPromptInput();
     if (!input || isFlowGenerating()) return { ok: false, error: 'Flow prompt maydoni topilmadi yoki Flow band.' };
+    // Compare against messages already on the page, excluding editable inputs.
+    // This avoids mistaking an old message for a fresh submission.
+    const messagesBefore = countPromptMessages(text);
+    const messageAppeared = () => countPromptMessages(text) > messagesBefore;
 
-    // Verify after React has had time to update, before clicking anything.
-    // Never submit a vanished, partial or wrong prompt.
     for (let attempt = 0; attempt < 2; attempt++) {
       setPromptValue(input, text);
       await sleep(650);
       input = findPromptInput();
-      if (input && samePrompt(promptValue(input), text)) break;
+      if (input && editorHasPrompt(input, text)) break;
+      // Some mobile editors immediately move the message into the conversation.
+      // Do not insert or submit again if we can see that new message.
+      if (messageAppeared() || isFlowGenerating()) return { ok: true };
       if (!input || attempt === 1) {
-        return { ok: false, error: 'Flow promptni saqlamadi. Shablon NurAuto sahifasida qolgan; uni Flow’ga qo‘lda yuboring.' };
+        return { ok: false, error: 'Flow promptni to‘liq tasdiqlamadi. Flow oynasini tekshiring; qayta yuborishdan oldin xabar bor-yo‘qligini ko‘ring.' };
       }
     }
-    if (isFlowGenerating()) return { ok: false, error: 'Flow band. Qayta urinib ko‘ring.' };
+    if (isFlowGenerating()) return { ok: true };
 
     const submitBtn = findSubmitButton(input);
     if (submitBtn) {
@@ -518,9 +557,8 @@
       }));
     }
     await sleep(1200);
-    const current = findPromptInput();
-    if (isFlowGenerating() || !current || !samePrompt(promptValue(current), text)) return { ok: true };
-    return { ok: false, error: 'Flow yuborishni tasdiqlamadi. Shablonni Flow’ga qo‘lda yuboring.' };
+    if (isFlowGenerating() || messageAppeared()) return { ok: true };
+    return { ok: false, error: 'Yuborilganini tasdiqlab bo‘lmadi. Flow oynasini tekshiring; takror yuborishdan oldin kuting.' };
   }
 
   let busy = false;
