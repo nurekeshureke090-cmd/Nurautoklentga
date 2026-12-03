@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NurAuto Flow Bridge (v1.4.0 — #01..#NN Shablon + Auto "continue" har 6 ta rasmda)
 // @namespace    https://nurautoklentga.vercel.app/
-// @version      1.4.0
+// @version      1.5.0
 // @description  flow.google.com da "+ Новый проект" bosadi, #01..#NN shablonni bitta xabarda yuboradi va har 6 ta rasmdan keyin avtomatik "continue" yozib oxirigacha generatsiya qiladi.
 // @author       NurAuto
 // @match        https://nurautoklentga.vercel.app/*
@@ -21,7 +21,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.4.0';
+  const VERSION = '1.5.0';
   const JOB_KEY = 'nurauto_flow_job_v1';
   const EVENT_KEY = 'nurauto_flow_event_v1';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
@@ -387,118 +387,58 @@
     return false;
   }
 
+  function promptValue(el) {
+    return el && (el.isContentEditable || el.getAttribute('contenteditable') === 'true')
+      ? (el.innerText || el.textContent || '')
+      : (el?.value || '');
+  }
+
+  function samePrompt(actual, expected) {
+    // Contenteditable editors often represent line breaks with DOM elements.
+    return actual.replace(/\s+/g, ' ').trim() === expected.replace(/\s+/g, ' ').trim();
+  }
+
   function setPromptValue(el, text) {
     el.focus();
     if (el.isContentEditable || el.getAttribute('contenteditable') === 'true') {
-      el.textContent = '';
-      el.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      // Mutating textContent first bypasses React/Lexical's editing state. Use
+      // the browser editing command so the editor receives a real input event.
+      let inserted = false;
       try {
         const sel = window.getSelection();
         const range = document.createRange();
         range.selectNodeContents(el);
         sel.removeAllRanges();
         sel.addRange(range);
-        document.execCommand('insertText', false, text);
-      } catch {
+        inserted = document.execCommand('insertText', false, text);
+      } catch {}
+      if (!inserted) {
+        // Last resort for simple contenteditable implementations.
         el.textContent = text;
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
       }
-      if ((el.textContent || '').trim() !== text.trim()) {
-        el.textContent = text;
-      }
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
       return;
     }
-
-    const proto =
-      el instanceof HTMLTextAreaElement
-        ? HTMLTextAreaElement.prototype
-        : HTMLInputElement.prototype;
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
     if (setter) setter.call(el, text);
     else el.value = text;
-
     el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
   function findSubmitButton(inputEl) {
     if (isFlowGenerating()) return null;
-
-    const forbidden = [
-      'остановить',
-      'stop',
-      'cancel',
-      'отмена',
-      'новый проект',
-      'new project',
-      'корзина',
-      'свернуть',
-      'collapse',
-      'trash',
-      'add',
-      'добавить',
-      'прикрепить',
-    ];
-
-    if (inputEl) {
-      const inputRect = inputEl.getBoundingClientRect();
-      let parent = inputEl.parentElement;
-      for (let i = 0; i < 5 && parent; i++) {
-        const localBtns = Array.from(
-          parent.querySelectorAll('button:not([disabled]), [role="button"]:not([aria-disabled="true"])')
-        ).filter((btn) => {
-          if (!isVisible(btn)) return false;
-          const label = (
-            (btn.innerText || btn.textContent || '') +
-            ' ' +
-            (btn.getAttribute('aria-label') || '') +
-            ' ' +
-            (btn.getAttribute('title') || '')
-          )
-            .trim()
-            .toLowerCase();
-          if (label === '+') return false;
-          if (forbidden.some((f) => label.includes(f))) return false;
-          const r = btn.getBoundingClientRect();
-          if (r.left < inputRect.left + 48 && label.length <= 2) return false;
-          return true;
-        });
-
-        if (localBtns.length > 0) {
-          localBtns.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-          return localBtns[localBtns.length - 1];
-        }
-        parent = parent.parentElement;
-      }
-    }
-
-    const words = [
-      'создать',
-      'сгенерировать',
-      'отправить',
-      'generate',
-      'create',
-      'submit',
-      'arrow_upward',
-      'arrow_forward',
-      'send',
-    ];
-    const buttons = document.querySelectorAll('button:not([disabled]), [role="button"]:not([aria-disabled="true"])');
-    for (const btn of buttons) {
-      if (!isVisible(btn)) continue;
-      const label = (
-        (btn.innerText || btn.textContent || '') +
-        ' ' +
-        (btn.getAttribute('aria-label') || '') +
-        ' ' +
-        (btn.getAttribute('title') || '')
-      )
-        .trim()
-        .toLowerCase();
-      if (forbidden.some((f) => label.includes(f))) continue;
-      if (words.some((w) => label.includes(w))) {
-        return btn;
+    const words = ['отправить', 'сгенерировать', 'создать', 'generate', 'submit', 'send', 'arrow_upward', 'arrow_forward'];
+    const forbidden = ['остановить', 'stop', 'cancel', 'отмена', 'new project', 'новый проект', 'add', 'добавить', 'прикрепить'];
+    let parent = inputEl?.parentElement;
+    for (let depth = 0; depth < 6 && parent; depth++, parent = parent.parentElement) {
+      const buttons = parent.querySelectorAll('button:not([disabled]), [role="button"]:not([aria-disabled="true"])');
+      for (const btn of buttons) {
+        if (!isVisible(btn)) continue;
+        const label = ((btn.innerText || btn.textContent || '') + ' ' + (btn.getAttribute('aria-label') || '') + ' ' + (btn.getAttribute('title') || '')).trim().toLowerCase();
+        if (forbidden.some((word) => label.includes(word))) continue;
+        if (btn.getAttribute('type') === 'submit' || words.some((word) => label.includes(word))) return btn;
       }
     }
     return null;
@@ -553,30 +493,34 @@
   }
 
   async function sendTextToFlowChat(text) {
-    const input = findPromptInput();
-    if (!input) return false;
-    if (isFlowGenerating()) return false;
+    let input = findPromptInput();
+    if (!input || isFlowGenerating()) return { ok: false, error: 'Flow prompt maydoni topilmadi yoki Flow band.' };
 
-    setPromptValue(input, text);
-    await sleep(650);
-
-    if (isFlowGenerating()) return false;
+    // Verify after React has had time to update, before clicking anything.
+    // Never submit a vanished, partial or wrong prompt.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      setPromptValue(input, text);
+      await sleep(650);
+      input = findPromptInput();
+      if (input && samePrompt(promptValue(input), text)) break;
+      if (!input || attempt === 1) {
+        return { ok: false, error: 'Flow promptni saqlamadi. Shablon NurAuto sahifasida qolgan; uni Flow’ga qo‘lda yuboring.' };
+      }
+    }
+    if (isFlowGenerating()) return { ok: false, error: 'Flow band. Qayta urinib ko‘ring.' };
 
     const submitBtn = findSubmitButton(input);
     if (submitBtn) {
       humanClick(submitBtn);
     } else {
-      input.dispatchEvent(
-        new KeyboardEvent('keydown', {
-          key: 'Enter',
-          code: 'Enter',
-          keyCode: 13,
-          which: 13,
-          bubbles: true,
-        })
-      );
+      input.dispatchEvent(new KeyboardEvent('keydown', {
+        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true,
+      }));
     }
-    return true;
+    await sleep(1200);
+    const current = findPromptInput();
+    if (isFlowGenerating() || !current || !samePrompt(promptValue(current), text)) return { ok: true };
+    return { ok: false, error: 'Flow yuborishni tasdiqlamadi. Shablonni Flow’ga qo‘lda yuboring.' };
   }
 
   let busy = false;
@@ -627,7 +571,14 @@
         );
 
         const sent = await sendTextToFlowChat(masterPrompt);
-        if (sent) {
+        if (!sent.ok) {
+          emitToStudio({ type: 'ERROR', jobId: job.id, error: sent.error });
+          showFloatingBanner(sent.error);
+          setStore(JOB_KEY, null);
+          busy = false;
+          return;
+        }
+        if (sent.ok) {
           job.stage = 'monitoring_batches';
           job.batchesSent = 1;
           job.lastSentAt = Date.now();
@@ -640,10 +591,10 @@
             done: 0,
             total: job.items.length,
             batchSize: 6,
-            message: `#01..#${String(job.items.length).padStart(2, '0')} shablon yuborildi (har 6 ta rasmdan keyin avto "continue")...`,
+            message: `Prompt yuborishga urinildi. Flow javobi kutilmoqda (0/${job.items.length})...`,
           });
           showFloatingBanner(
-            `Shablon yuborildi! Rasmlar kutilmoqda (0/${job.items.length})...`
+            `Flow javobi kutilmoqda (0/${job.items.length})...`
           );
           await sleep(4000);
         }
@@ -662,14 +613,13 @@
           const itemIndex = job.capturedCount || 0;
           const targetItem = job.items[Math.min(itemIndex, job.items.length - 1)];
 
-          capturedSet.add(src);
-          job.capturedUrls = Array.from(capturedSet);
-          job.capturedCount = (job.capturedCount || 0) + 1;
-          job.lastNewImageAt = Date.now();
-          setStore(JOB_KEY, job);
-
           try {
             const mediaData = await fetchAsBase64(src);
+            capturedSet.add(src);
+            job.capturedUrls = Array.from(capturedSet);
+            job.capturedCount = (job.capturedCount || 0) + 1;
+            job.lastNewImageAt = Date.now();
+            setStore(JOB_KEY, job);
             emitToStudio({
               type: 'ITEM',
               jobId: job.id,
@@ -678,7 +628,10 @@
               base64: mediaData.base64,
               isVideo: false,
             });
-          } catch {}
+          } catch {
+            // Do not count a media item until it was actually fetched.
+            continue;
+          }
 
           emitToStudio({
             type: 'PROGRESS',
@@ -713,6 +666,22 @@
           showFloatingBanner(
             `Generatsiya davom etmoqda (${job.capturedCount || 0}/${job.items.length})...`
           );
+          busy = false;
+          return;
+        }
+
+        // Never send 'continue' without six NEW captured images. In particular,
+        // an empty page is not evidence the initial prompt was submitted.
+        const sinceLastBatch = (job.capturedCount || 0) - (job.lastContinueCount || 0);
+        if (sinceLastBatch < 6) {
+          if (Date.now() - (job.lastNewImageAt || job.lastSentAt || 0) > 180000) {
+            const error = 'Flow’da yangi rasm aniqlanmadi. Flow oynasini tekshiring; prompt NurAuto shablonida qolgan.';
+            emitToStudio({ type: 'ERROR', jobId: job.id, error });
+            showFloatingBanner(error);
+            setStore(JOB_KEY, null);
+          } else {
+            showFloatingBanner(`Flow javobi kutilmoqda (${job.capturedCount || 0}/${job.items.length})...`);
+          }
           busy = false;
           return;
         }
@@ -752,7 +721,15 @@
         );
 
         const sentContinue = await sendTextToFlowChat('continue');
-        if (sentContinue) {
+        if (!sentContinue.ok) {
+          emitToStudio({ type: 'ERROR', jobId: job.id, error: sentContinue.error });
+          showFloatingBanner(sentContinue.error);
+          setStore(JOB_KEY, null);
+          busy = false;
+          return;
+        }
+        if (sentContinue.ok) {
+          job.lastContinueCount = job.capturedCount || 0;
           job.batchesSent = (job.batchesSent || 1) + 1;
           job.lastSentAt = Date.now();
           setStore(JOB_KEY, job);
@@ -770,6 +747,10 @@
       }
     } catch (err) {
       console.error('[NurAuto Userscript Error]', err);
+      const error = 'Flow avtomatizatsiyasida xato. NurAuto shablonini tekshirib, qayta urinib ko‘ring.';
+      emitToStudio({ type: 'ERROR', jobId: job.id, error });
+      showFloatingBanner(error);
+      setStore(JOB_KEY, null);
     } finally {
       busy = false;
     }
