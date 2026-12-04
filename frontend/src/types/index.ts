@@ -341,6 +341,10 @@ export interface ImagePart {
 export interface ImageGenerationResponse {
   images: ImagePart[];
   totalImages: number;
+  /** Only set for images generated from an unchanged scene plan. */
+  sceneProjectId?: string;
+  scenePromptList?: string;
+  sceneFrames?: Array<string | null>;
 }
 
 // Video (final assembly module — FFmpeg)

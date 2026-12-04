@@ -23,8 +23,10 @@ import {
 import StepHeader from '@/components/dashboard/StepHeader';
 import { ACCENTS } from '@/components/dashboard/accents';
 import { useSettings } from '@/context/SettingsContext';
+import { usePipeline } from '@/context/PipelineContext';
+import { imageFileUrl } from '@/lib/api';
 import { getUI } from '@/lib/i18n';
-import { loadProjects, loadScenes, totalDuration, totalFrames, FRAME_SECONDS, type Project, type Scene } from '@/lib/projects';
+import { loadProjects, loadScenes, totalDuration, totalFrames, FRAME_SECONDS, buildFramePromptList, type Project, type Scene } from '@/lib/projects';
 import RemotionPreview, { type MontageFrameItem } from '@/components/montage/RemotionPreview';
 import { useMp4Export, saveBlobToFolder, formatBytes, formatEta } from '@/components/montage/useMp4Export';
 import HuashuMotionPanel from '@/components/montage/HuashuMotionPanel';
@@ -43,6 +45,7 @@ export default function MontagePage() {
   const { language, workingFolder, musicEnabled, setMusicEnabled, musicFileName, setMusicFileName, subscribeReminder, setSubscribeReminder } =
     useSettings();
   const t = getUI(language);
+  const { image: flowImages } = usePipeline();
 
   const [tab, setTab] = useState<Tab>('scenes');
   const [project, setProject] = useState<Project | null>(null);
@@ -82,6 +85,11 @@ export default function MontagePage() {
 
   const sceneDur = FRAME_SECONDS;
 
+  const matchingFlowFrames = useMemo(() => {
+    if (!project || !flowImages?.sceneFrames || flowImages.sceneProjectId !== project.id) return null;
+    return flowImages.scenePromptList === buildFramePromptList(scenes) ? flowImages.sceneFrames : null;
+  }, [project, scenes, flowImages]);
+
   /** Preview uchun kadrlar (har 6s) */
   const montageFrames: MontageFrameItem[] = useMemo(() => {
     const items: MontageFrameItem[] = [];
@@ -93,7 +101,7 @@ export default function MontagePage() {
           num: globalNum,
           prompt: f.prompt,
           voiceText: sc.voiceText,
-          src: null,
+          src: imageFileUrl(matchingFlowFrames?.[globalNum - 1] ?? undefined) || null,
           startSec: acc,
           durationSec: FRAME_SECONDS,
           sceneNum: sc.num,
@@ -104,7 +112,7 @@ export default function MontagePage() {
       }
     }
     return items;
-  }, [scenes]);
+  }, [scenes, matchingFlowFrames]);
 
   // Playhead
   useEffect(() => {
@@ -146,6 +154,10 @@ export default function MontagePage() {
       toast.error('Sahnalar yo\'q — avval sahna rejasini tuzing');
       return;
     }
+    if (matchingFlowFrames && montageFrames.some((frame) => !frame.src)) {
+      toast.error('Ba’zi Flow kadrlari yetishmayapti. Avval ularni yarating yoki tekshiring.');
+      return;
+    }
     setBuilding(true);
     const result = await mp4.start({
       frames: montageFrames,
@@ -161,7 +173,7 @@ export default function MontagePage() {
     } else {
       setBuilt(false);
     }
-  }, [mp4, montageFrames, aspectRatio, subscribeReminder, project?.title, scenes.length]);
+  }, [mp4, montageFrames, aspectRatio, subscribeReminder, project?.title, scenes.length, matchingFlowFrames]);
 
   const saveToFolder = useCallback(async () => {
     if (!mp4.url || !mp4.fileName) return;
@@ -212,6 +224,11 @@ export default function MontagePage() {
         ))}
       </div>
 
+      {matchingFlowFrames && (
+        <p className="rounded-lg border border-violet-500/30 p-3 text-sm text-violet-200">
+          Flow: {matchingFlowFrames.filter(Boolean).length}/{matchingFlowFrames.length} kadr shu brauzerdan ulandi. Eksportdan oldin kadrlarni tekshiring.
+        </p>
+      )}
       {/* ── Preview ── */}
       <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
         <div className="card p-4">

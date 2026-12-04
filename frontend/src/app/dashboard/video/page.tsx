@@ -290,7 +290,7 @@ export default function VideoStudioPage() {
         (p.imageUrls ?? []).some((url) => url.startsWith('data:'))
     );
     if (notServerSide.length > 0) {
-      toast.error(t.demoNotServer);
+      toast.error('Bu kadrlar brauzerda saqlangan. Ularni server videosida ishlatib bo‘lmaydi; sahna rejasidan kelgan kadrlar uchun Montaj bo‘limini oching.', { duration: 8000 });
       return;
     }
 

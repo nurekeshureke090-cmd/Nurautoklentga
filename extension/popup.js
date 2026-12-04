@@ -29,8 +29,8 @@ $('save').addEventListener('click', () => {
   settings.itemTimeoutMs = Math.max(30, parseInt($('itemTimeoutSec').value, 10) || 180) * 1000;
   settings.flowModel = $('flowModel').value.trim();
 
-  chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', settings }, () => {
-    $('saved').textContent = 'Saqlandi';
+  chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', settings }, (result) => {
+    $('saved').textContent = chrome.runtime.lastError || !result?.ok ? 'Saqlanmadi' : 'Saqlandi';
     setTimeout(() => { $('saved').textContent = ''; }, 1800);
   });
 });

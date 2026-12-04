@@ -48,6 +48,7 @@ import {
   assembleFlowMasterPrompt,
 } from '@/lib/flow-template-preset';
 import { uz } from '@/lib/translations';
+import { buildFlowResults } from '@/lib/flow-media-results';
 
 const t = uz.image;
 const VIOLET = ACCENTS.violet;
@@ -55,8 +56,6 @@ const EASE = [0.22, 1, 0.36, 1] as [number, number, number, number];
 
 /** Veo video qilib yaratiladigan boshlang'ich kadrlar soni */
 const VEO_LEAD_COUNT = 3;
-/** Serverga bir marta yuboriladigan media soni */
-const UPLOAD_BATCH = 8;
 
 const partLabels: Record<string, string> = {
   intro: uz.script.parts.intro,
@@ -74,6 +73,7 @@ function buildPrompt(visual: string, num = 1): string {
 
 function extensionFor(src: string): string {
   const match = /^data:image\/([a-z0-9+.-]+)[;,]/i.exec(src);
+  if (/^data:video\/mp4/i.test(src)) return 'mp4';
   if (match) {
     const type = match[1]!.toLowerCase();
     if (type === 'svg+xml') return 'svg';
@@ -381,49 +381,23 @@ export default function ImageStudioPage() {
         });
       }
 
-      const promptById = new Map(items.map((it) => [it.id, it.prompt]));
-
-      // Natijalarni oqim tarzida yig'ib, to'planganini serverga yuklaymiz
-      const pendingImages: FlowMedia[] = [];
-      const pendingVideos: FlowMedia[] = [];
-      const uploadedImages: Array<{ partNumber: number; shotIndex: number; url: string }> = [];
-      const uploadedVideos: Array<{ partNumber: number; shotIndex: number; url: string }> = [];
-
-      const parseId = (id: string) => {
-        const [p, s] = id.split('-').map(Number);
-        return { partNumber: p!, shotIndex: s! };
-      };
-
-      const flushImages = async (force = false) => {
-        while (pendingImages.length >= (force ? 1 : UPLOAD_BATCH)) {
-          const batch = pendingImages.splice(0, UPLOAD_BATCH);
-          const res = await imageApi.uploadImages(
-            batch.map((m) => ({ ...parseId(m.id), mimeType: m.mimeType, data: m.base64 }))
-          );
-          uploadedImages.push(...res.uploaded);
+      // Flow results stay in this browser, bypassing Vercel request-size and
+      // read-only filesystem limits. Each received frame is retained immediately.
+      const received = new Map<string, FlowMedia>();
+      let projectId: string | undefined;
+      let scenePromptList: string | undefined;
+      try {
+        const original = sessionStorage.getItem('nurauto_flow_frames');
+        const activeProject = sessionStorage.getItem('nurauto_project_id');
+        if (useCustomScenes && original === scenesText && activeProject) {
+          projectId = activeProject;
+          scenePromptList = original;
         }
-      };
-
-      const flushVideos = async (force = false) => {
-        while (pendingVideos.length >= (force ? 1 : 2)) {
-          const batch = pendingVideos.splice(0, 2);
-          const res = await imageApi.uploadVideos(
-            batch.map((m) => ({ ...parseId(m.id), data: m.base64 }))
-          );
-          uploadedVideos.push(...res.uploaded);
-        }
-      };
-
-      // Yuklashlar ketma-ket bajarilsin: onMedia bir vaqtda bir necha marta
-      // chaqirilishi mumkin, navbatsiz bo'lsa bitta rasm ikki marta ketardi.
-      let uploadChain: Promise<void> = Promise.resolve();
-      const queueFlush = () => {
-        uploadChain = uploadChain
-          .then(() => flushVideos())
-          .then(() => flushImages())
-          .catch(() => {
-            // bitta bo'lak yuklanmadi — qolganini to'xtatmaymiz
-          });
+      } catch {}
+      const updateResults = () => {
+        const result = buildFlowResults(items, received, script, projectId, scenePromptList);
+        if (result.totalImages) setImage(result);
+        return result;
       };
 
       const { promise, cancel } = runFlow(items, {
@@ -433,11 +407,8 @@ export default function ImageStudioPage() {
           if (p.message) toast.loading(p.message, { id: 'image-gen' });
         },
         onMedia: (m) => {
-          if (m.isVideo) pendingVideos.push(m);
-          else pendingImages.push(m);
-          // Tayyor bo'lgani darhol serverga ketadi: uzoq generatsiya
-          // o'rtasida xato chiqsa ham qilingan ish yo'qolmaydi.
-          queueFlush();
+          received.set(m.id, m);
+          updateResults();
         },
       });
 
@@ -450,99 +421,37 @@ export default function ImageStudioPage() {
       try {
         const result = await promise;
         flowErrors = result.errors;
+        if (result.cancelled) flowFailure = 'To‘xtatildi';
       } catch (err) {
         flowFailure = err instanceof Error ? err.message : 'Flow uzildi';
       } finally {
         cancelRef.current = null;
       }
 
-      setFlowProgress({
-        phase: 'uploading',
-        current: uploadedImages.length,
-        total: uploadedImages.length + pendingImages.length,
-        batchSize: UPLOAD_BATCH,
-        message: 'Natijalar serverga yuklanmoqda...',
-      });
-      toast.loading('Natijalar serverga yuklanmoqda...', { id: 'image-gen' });
-
-      await uploadChain;
-      await flushVideos(true);
-      await flushImages(true);
-
-      if (uploadedImages.length === 0 && uploadedVideos.length === 0) {
+      const completed = updateResults();
+      const imageParts = completed.images;
+      const totalShots = completed.totalImages;
+      if (totalShots === 0) {
         const first = flowFailure ?? flowErrors[0]?.error;
-        throw new Error(
-          first
-            ? `Hech narsa yaratilmadi: ${first}`
-            : 'Hech narsa yaratilmadi — Flow oynasini tekshiring'
-        );
+        throw new Error(first ? `Flow natijasini olib bo‘lmadi: ${first}` : 'Flow’dan rasm olinmadi — Flow oynasini tekshiring');
       }
-
-      // ── ImagePart[] ni qurish ──
-      const shotsByPart = new Map<number, string[]>();
-
-      for (const v of uploadedVideos) {
-        const shots = shotsByPart.get(v.partNumber) ?? [];
-        shots[v.shotIndex] = v.url;
-        shotsByPart.set(v.partNumber, shots);
-      }
-      for (const img of uploadedImages) {
-        const shots = shotsByPart.get(img.partNumber) ?? [];
-        shots[img.shotIndex] = img.url;
-        shotsByPart.set(img.partNumber, shots);
-      }
-
-      const imageParts: ImagePart[] = [];
-      const partNumbers = script
-        ? script.structure.map((p) => p.part)
-        : Array.from(shotsByPart.keys()).sort((a, b) => a - b);
-
-      for (const partNum of partNumbers) {
-        const shots = (shotsByPart.get(partNum) ?? []).filter(Boolean);
-        if (shots.length === 0) continue;
-
-        const partPrompts = items
-          .filter((it) => parseId(it.id).partNumber === partNum)
-          .map((it) => promptById.get(it.id) ?? '');
-
-        const existingPart = script?.structure.find((p) => p.part === partNum);
-
-        imageParts.push({
-          part: partNum,
-          type: existingPart?.type ?? 'story_1',
-          timecode: existingPart?.timecode ?? `0${partNum - 1}:00 - 0${partNum}:00`,
-          durationSeconds: existingPart?.durationSeconds ?? 30,
-          content: existingPart?.content ?? (partPrompts[0] ?? ''),
-          visual: existingPart?.visual ?? (partPrompts[0] ?? ''),
-          audio: existingPart?.audio ?? (partPrompts[0] ?? ''),
-          tone: existingPart?.tone ?? 'informative',
-          imagePrompt: partPrompts[0] ?? '',
-          imageUrl: shots[0],
-          shots,
-          shotPrompts: partPrompts,
-        });
-      }
-
-      const totalShots = imageParts.reduce((sum, p) => sum + (p.shots?.length ?? 0), 0);
-
-      setImage({ images: imageParts, totalImages: totalShots });
       setActiveShot({});
 
-      const failed = flowErrors.length;
+      const failed = Math.max(flowErrors.length, items.length - totalShots);
       const summary =
         `${imageParts.length} ${t.partsCount} · ${totalShots} ${t.shotsCount}` +
-        (uploadedVideos.length > 0 ? ` · ${uploadedVideos.length} Veo video` : '') +
+        (Array.from(received.values()).some((m) => m.isVideo) ? ' · Veo video' : '') +
         (failed > 0 ? ` · ${failed} xato` : '');
 
       if (flowFailure) {
         // Generatsiya yarmida uzildi, lekin tayyor bo'lganlari saqlandi
         setError(
-          `Generatsiya tugamadi (${flowFailure}). ${totalShots} kadr saqlandi — ` +
-          'qolganini qayta generatsiya qilishingiz mumkin.'
+          `Generatsiya tugamadi (${flowFailure}). ${totalShots} kadr olindi — ` +
+          'Rasmlar shu brauzerda; ularni yuklab oling.'
         );
         toast.success(`${summary} · qisman`, { id: 'image-gen' });
       } else {
-        toast.success(summary, { id: 'image-gen' });
+        toast.success(`${summary} · shu brauzerda`, { id: 'image-gen' });
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : uz.errors.imageFailed;
@@ -735,13 +644,20 @@ export default function ImageStudioPage() {
                 {downloading ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />}
                 {t.downloadAll}
               </motion.button>
-              <button onClick={() => setImage(null)} className="btn btn-ghost btn-sm">
+              <button onClick={() => setImage(null)} disabled={generating} className="btn btn-ghost btn-sm">
                 ← {t.newImages}
               </button>
             </div>
           }
         />
 
+        {generating && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-violet-500/30 p-3 text-sm text-violet-200">
+            <span>{flowProgress?.message || 'Flow natijalari olinmoqda…'}</span>
+            <button type="button" onClick={() => cancelRef.current?.()} className="btn btn-ghost btn-sm">To‘xtatish</button>
+          </div>
+        )}
+        {error && <p role="alert" className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-200">{error}</p>}
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }} className="card card-gradient-border">
           <p className="section-eyebrow">{t.resultDesc}</p>
           <div className="mt-4 grid grid-cols-2 gap-4 text-center sm:grid-cols-4">
@@ -758,7 +674,7 @@ export default function ImageStudioPage() {
             ))}
           </div>
           <p className="mt-4 border-t border-white/[0.05] pt-3 text-[11px] text-[var(--text-muted)]">
-            {t.zoomHint}
+            {t.zoomHint} Flow rasmlari shu brauzerda saqlanadi. Muhim rasmlarni yuklab oling.
           </p>
         </motion.div>
 
@@ -771,7 +687,7 @@ export default function ImageStudioPage() {
               const shotIndex = Math.min(activeShot[part.part] ?? 0, Math.max(shots.length - 1, 0));
               const raw = shots[shotIndex];
               const src = imageFileUrl(raw);
-              const isVideoShot = Boolean(raw?.includes('/storage/videos/'));
+              const isVideoShot = Boolean(raw?.includes('/storage/videos/') || raw?.startsWith('data:video/'));
               const isOpen = expanded === part.part;
               const broken = brokenIds.has(part.part);
 
@@ -855,7 +771,7 @@ export default function ImageStudioPage() {
                   {shots.length > 1 && (
                     <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
                       {shots.map((shot, idx) => {
-                        const thumbIsVideo = shot.includes('/storage/videos/');
+                        const thumbIsVideo = (shot.includes('/storage/videos/') || shot.startsWith('data:video/'));
                         return (
                           <button
                             key={shot}
