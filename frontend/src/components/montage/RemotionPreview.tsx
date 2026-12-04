@@ -9,7 +9,7 @@
  */
 
 import { Player, type PlayerRef } from '@remotion/player';
-import { AbsoluteFill, Img, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, Img, Video, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { useCallback, useMemo, useRef } from 'react';
 
 export interface MontageFrameItem {
@@ -83,7 +83,9 @@ function FrameShot({
         transform: `scale(${zoom})`,
       }}
     >
-      {item.src ? (
+      {item.src?.startsWith('data:video/') || item.src?.includes('/storage/videos/') ? (
+        <Video src={item.src} muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      ) : item.src ? (
         <Img src={item.src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       ) : (
         <AbsoluteFill

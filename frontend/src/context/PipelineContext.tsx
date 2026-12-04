@@ -1,6 +1,8 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { imageStorageKey, loadImages, saveImages } from '@/lib/image-storage';
+import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, isYouTubeConnected } from '@/lib/api';
 import { getConnectedYouTubeChannel } from '@/lib/youtube/connection';
@@ -198,13 +200,32 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
     saveToStorage('voiceover', data);
   }, []);
 
+  const imageRevision = useRef(0);
+  const imageWrites = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    const key = imageStorageKey();
+    if (!key) return;
+    const revision = imageRevision.current;
+    void loadImages(key).then((stored) => {
+      if (stored && imageRevision.current === revision) setImageState(stored);
+    }).catch(() => {});
+  }, []);
+
   const setImage = useCallback((data: ImageGenerationResponse | null) => {
+    imageRevision.current++;
     setImageState(data);
-    // Backend endi fayl yo'llarini (`/storage/images/...`) qaytaradi, shuning uchun
-    // ro'yxatni saqlash xavfsiz — sahifa yangilanganda kadrlar yo'qolmaydi va
-    // Video studiyada qayta generatsiya qilish shart bo'lmaydi. Agar eski
-    // data-URI javobi kelsa, saveToStorage quota xatosini yutib yuboradi.
-    saveToStorage('image', data);
+    // Do not attempt to serialize large data URIs into sessionStorage.
+    saveToStorage('image', data && !data.images.some((part) =>
+      (part.shots ?? [part.imageUrl ?? '']).some((url) => url.startsWith('data:'))
+    ) ? data : null);
+    const key = imageStorageKey();
+    if (!key) {
+      if (data) toast.error('Brauzer xotirasiga saqlab bo‘lmadi. Rasmlarni yuklab oling.', { id: 'image-storage', duration: 10000 });
+      return;
+    }
+    imageWrites.current = imageWrites.current.catch(() => {}).then(() => saveImages(key, data)).catch(() => {
+      if (data) toast.error('Brauzer xotirasi to‘la yoki yopiq. Rasmlarni hozir yuklab oling.', { id: 'image-storage', duration: 12000 });
+    });
   }, []);
 
   const setVideo = useCallback((data: VideoGenerationResponse | null) => {
@@ -228,13 +249,13 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
     setScriptState(null);
     setThumbnailState(null);
     setVoiceoverState(null);
-    setImageState(null);
+    setImage(null);
     setVideoState(null);
     setUploadState(null);
     if (typeof window !== 'undefined') {
       ALL_KEYS.forEach((key) => sessionStorage.removeItem(`${STORAGE_KEY}_${key}`));
     }
-  }, []);
+  }, [setImage]);
 
   const isStepComplete = useCallback(
     (step: number) => {

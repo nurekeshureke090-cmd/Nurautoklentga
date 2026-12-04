@@ -298,25 +298,20 @@
     el.focus();
 
     if (el.isContentEditable || el.getAttribute('contenteditable') === 'true') {
-      el.textContent = '';
-      el.dispatchEvent(new InputEvent('input', { bubbles: true }));
-
       try {
         const sel = window.getSelection();
         const range = document.createRange();
         range.selectNodeContents(el);
         sel.removeAllRanges();
         sel.addRange(range);
+        // Native editing first so React/Lexical editors see the change.
         document.execCommand('insertText', false, text);
-      } catch {
+      } catch {}
+      const normalize = (value) => value.replace(/\s+/g, ' ').trim();
+      if (normalize(el.innerText || el.textContent || '') !== normalize(text)) {
         el.textContent = text;
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
       }
-
-      if ((el.textContent || '').trim() !== text.trim()) {
-        el.textContent = text;
-      }
-
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
       return;
     }
@@ -349,49 +344,17 @@
       'прикрепить',
     ];
 
-    if (inputEl) {
-      const inputRect = inputEl.getBoundingClientRect();
-      let parent = inputEl.parentElement;
-      for (let depth = 0; depth < 5 && parent; depth++) {
-        const localButtons = Array.from(
-          parent.querySelectorAll('button:not([disabled]), [role="button"]:not([aria-disabled="true"])')
-        ).filter((btn) => {
-          if (!isVisible(btn)) return false;
-          const label = (
-            (btn.innerText || btn.textContent || '') +
-            ' ' +
-            (btn.getAttribute('aria-label') || '') +
-            ' ' +
-            (btn.getAttribute('title') || '')
-          )
-            .trim()
-            .toLowerCase();
-          if (label === '+') return false;
-          if (forbidden.some((f) => label.includes(f))) return false;
-          const r = btn.getBoundingClientRect();
-          if (r.left < inputRect.left + 48 && label.length <= 2) return false;
-          return true;
-        });
-
-        if (localButtons.length > 0) {
-          localButtons.sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left);
-          return localButtons[localButtons.length - 1];
-        }
-        parent = parent.parentElement;
-      }
-    }
-
-    const buttons = document.querySelectorAll('button:not([disabled]), [role="button"]:not([aria-disabled="true"])');
-    for (const btn of buttons) {
-      if (!isVisible(btn)) continue;
-      const text = (btn.innerText || btn.textContent || '').trim().toLowerCase();
-      const aria = (btn.getAttribute('aria-label') || '').trim().toLowerCase();
-      const title = (btn.getAttribute('title') || '').trim().toLowerCase();
-      const combined = `${text} ${aria} ${title}`.trim();
-      if (forbidden.some((f) => combined.includes(f))) continue;
-
-      if (SUBMIT_BUTTON_PHRASES.some((p) => combined.includes(p.toLowerCase()))) {
-        return btn;
+    // Only a clearly labelled submit control near the prompt is safe. Do not
+    // guess the rightmost button: it may change model or consume credits.
+    let parent = inputEl?.parentElement;
+    for (let depth = 0; depth < 6 && parent; depth++, parent = parent.parentElement) {
+      const buttons = parent.querySelectorAll('button:not([disabled]), [role="button"]:not([aria-disabled="true"])');
+      for (const btn of buttons) {
+        if (!isVisible(btn)) continue;
+        const label = `${btn.innerText || btn.textContent || ''} ${btn.getAttribute('aria-label') || ''} ${btn.getAttribute('title') || ''}`.trim().toLowerCase();
+        if (forbidden.some((f) => label.includes(f))) continue;
+        if (SUBMIT_BUTTON_PHRASES.some((phrase) => label.includes(phrase.toLowerCase()))) return btn;
+        if (btn.getAttribute('type') === 'submit') return btn;
       }
     }
 
@@ -466,16 +429,22 @@
       return { ok: false, busy: true, error: 'Flow band' };
     }
 
-    const btn = findSubmitButton(input);
-    if (btn) {
-      simulateClick(btn);
-    } else {
-      input.dispatchEvent(new KeyboardEvent('keydown', {
-        key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true,
-      }));
+    const normalize = (value) => value.replace(/\s+/g, ' ').trim();
+    const readInput = () => input.isContentEditable ? (input.innerText || input.textContent || '') : input.value || '';
+    if (normalize(readInput()) !== normalize(text)) {
+      return { ok: false, error: 'Prompt maydonga to‘liq kiritilmadi. Flow oynasini tekshiring.' };
     }
-
-    return { ok: true, urls: getGeneratedImageUrls() };
+    const btn = findSubmitButton(input);
+    if (!btn) return { ok: false, error: 'Aniq yuborish tugmasi topilmadi. Flow oynasini tekshiring.' };
+    const baselineUrls = getGeneratedImageUrls();
+    simulateClick(btn); // exactly once; never retry an unconfirmed submission
+    for (let i = 0; i < 20; i++) {
+      await sleep(250);
+      if (isFlowGenerating() || normalize(readInput()) !== normalize(text) || getGeneratedImageUrls().some((url) => !baselineUrls.includes(url))) {
+        return { ok: true, urls: baselineUrls };
+      }
+    }
+    return { ok: false, error: 'Flow yuborishni tasdiqlamadi. Qayta yuborishdan oldin Flow oynasini tekshiring.' };
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, respond) => {

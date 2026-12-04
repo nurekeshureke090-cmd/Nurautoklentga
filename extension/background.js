@@ -176,6 +176,9 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   const baselineSet = new Set(snapRes?.urls || []);
   const capturedSet = new Set();
   let capturedCount = 0;
+  const fetchFailures = new Map();
+  let lastProgressAt = Date.now();
+  let capturedAtLastContinue = 0;
 
   // Send 1 combined Master Template (#01..#NN + "After every 6 images, stop and wait until I write 'continue'")
   const masterPrompt = buildMasterBatchPrompt(items, customMasterPrompt, flowConfig);
@@ -207,6 +210,11 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   while (capturedCount < total && !state.cancelled) {
     await sleep(2200);
     if (state.cancelled) break;
+    if (Date.now() - lastProgressAt > (stored.settings?.itemTimeoutMs || 180000)) {
+      emit({ type: 'ERROR', error: 'Flow natijasi kutilgan vaqtda kelmadi. Flow oynasini tekshiring; qayta yuborishdan oldin bor rasmlarni saqlang.' });
+      jobs.delete(jobId);
+      return;
+    }
 
     const status = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
     if (!status?.ok) continue;
@@ -214,15 +222,27 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     // Stream any newly generated images
     for (const src of status.urls || []) {
       if (baselineSet.has(src) || capturedSet.has(src)) continue;
-      capturedSet.add(src);
-      const targetItem = items[Math.min(capturedCount, total - 1)];
-      capturedCount++;
+      const targetItem = items[capturedCount];
+      if (!targetItem) break;
 
       const imgRes = await chrome.tabs
         .sendMessage(tab.id, { type: 'FLOW_FETCH_IMAGE', src })
         .catch(() => null);
 
-      if (imgRes?.ok && imgRes.base64) {
+      if (!imgRes?.ok || !imgRes.base64) {
+        const failures = (fetchFailures.get(src) || 0) + 1;
+        fetchFailures.set(src, failures);
+        if (failures >= 3) {
+          emit({ type: 'ERROR', error: 'Flow rasmni o‘qib bo‘lmadi. Flow oynasidagi natijani qo‘lda saqlang.' });
+          jobs.delete(jobId);
+          return;
+        }
+        break; // Preserve prompt order; retry this exact URL next poll.
+      }
+      capturedSet.add(src);
+      capturedCount++;
+      lastProgressAt = Date.now();
+      {
         emit({
           type: 'ITEM',
           id: targetItem.id,
@@ -259,14 +279,25 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     // va javob kutib to'xtaydi. Shuni tanib, tasdiq yuboramiz; aks holda
     // "continue" savolga javob bo'lmay, generatsiya qotib qolardi.
     const asking = recheck.question?.asking;
+    // Never repeatedly submit blindly while Flow is idle. A continuation is
+    // allowed only after new results or an explicit question, and only once
+    // until another result arrives.
+    if (capturedCount === capturedAtLastContinue || (!asking && capturedCount - capturedAtLastContinue < 6)) continue;
     const replyText = asking ? flowConfig.affirmativeReply : 'continue';
 
     const nextRes = await chrome.tabs
       .sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: replyText })
       .catch(() => null);
 
+    if (!nextRes?.ok) {
+      emit({ type: 'ERROR', error: nextRes?.error || 'Flow davom ettirish tasdiqlanmadi. Flow oynasini tekshiring.' });
+      jobs.delete(jobId);
+      return;
+    }
     if (nextRes?.ok) {
       batchesSent++;
+      capturedAtLastContinue = capturedCount;
+      lastProgressAt = Date.now();
       lastSentAt = Date.now();
       emit({
         type: 'PROGRESS',
@@ -329,17 +360,23 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
-  if (msg?.type === 'POPUP_STATUS') {
+  if (msg?.type === 'POPUP_STATUS' || msg?.type === 'GET_STATUS') {
     (async () => {
       const tabs = await findFlowTabs();
       const settings = await chrome.storage.local.get('settings');
       respond({
         flowTabs: tabs.length,
         activeJobs: jobs.size,
-        settings: settings.settings || {},
+        settings: { batchSize: 20, fallbackBatchSize: 8, concurrency: 1, itemTimeoutMs: 180000, outputsPerPrompt: 20, ...(settings.settings || {}) },
         version: chrome.runtime.getManifest().version,
       });
     })();
+    return true;
+  }
+
+  if (msg?.type === 'SAVE_SETTINGS') {
+    chrome.storage.local.set({ settings: msg.settings || {} }).then(() => respond({ ok: true }))
+      .catch((err) => respond({ ok: false, error: String(err) }));
     return true;
   }
 

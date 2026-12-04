@@ -1,82 +1,18 @@
-# NurAuto Flow Bridge
+# NurAuto Flow Bridge — Chrome
 
-NurAuto'dagi rasm promptlarini `flow.google.com`ga avtomatik yuboradi va
-natijalarni NurAuto'ga qaytaradi.
+Desktop Chrome kengaytmasi NurAuto'dan Google Flow sahifasiga prompt yuboradi va topilgan rasmlarni qaytaradi. Google interfeysi o'zgarsa kengaytmani yangilash kerak bo'lishi mumkin.
 
-## Nega kengaytma kerak?
+## O'rnatish yoki yangilash
 
-flow.google.com'da public API yo'q — Google rasman aytgan: AI Pro/Ultra obunasi
-faqat web ilovalar uchun, API so'rovlarini qoplamaydi. Bundan tashqari brauzer
-xavfsizligi (same-origin policy) bir saytning JavaScript kodi boshqa saytning
-formasini to'ldirishiga ruxsat bermaydi.
+1. NurAuto saytidagi Chrome kengaytmasi ZIP faylini yuklab olib, kompyuterda arxivdan chiqaring.
+2. `chrome://extensions` sahifasida **Developer mode** ni yoqing.
+3. Eski NurAuto Flow Bridge o'rnatilgan bo'lsa, uni o'chiring. **Load unpacked** orqali yangi ochilgan papkani tanlang.
+4. Flow'ga Google akkaunt bilan kiring. Flow va NurAuto sahifalarini yangilang.
 
-Chrome kengaytmasi — bu cheklovni qonuniy yo'l bilan hal qiladigan yagona usul:
-kengaytmaga `flow.google.com` sahifasiga kirish huquqi beriladi, va u promptni
-o'zi yozib, Generate'ni bosib, natijani oladi.
+## Ishlash tartibi
 
-## O'rnatish
+Rasmlar NurAuto brauzeriga kelib, IndexedDB xotirasiga saqlanadi; Vercel serveriga rasm yuklash shart emas. Xotira to'la yoki bloklangan bo'lsa ogohlantirish chiqadi — muhim rasmlarni darhol yuklab oling. Bu rasmlar boshqa qurilmaga avtomatik ko'chmaydi va sayt ma'lumotlarini tozalashda o'chishi mumkin.
 
-1. Bu papkani kompyuteringizga yuklab oling (zip'ni chiqaring)
-2. Chrome'da `chrome://extensions` sahifasini ochish
-3. Yuqori o'ng burchakda **Developer mode**ni yoqish
-4. **Load unpacked** bosib, shu papkani tanlash
-5. `flow.google.com`ga Google akkauntingiz bilan kirish
+Sahna rejasidan Flow'ga o'tilsa, shu loyiha va o'zgarmagan rejaning kadrlari Montaj ko'rinishiga ulanadi. Flow natijalarni qanday tartibda ko'rsatishiga qarab, eksportdan oldin ularning tartibini tekshiring. Montaj MP4 eksporti brauzerning WebCodecs imkoniyatiga bog'liq; alohida server video yig'uvchisi brauzerdagi rasmlarni ko'ra olmaydi.
 
-Shundan keyin NurAuto'ning Rasm studiyasida "Flow Bridge ulandi" yozuvi
-ko'rinadi.
-
-## Qanday ishlaydi
-
-```
-NurAuto (pyksel.com.uz)
-    │  window.postMessage
-    ▼
-bridge.js  (content script)
-    │  chrome.runtime port
-    ▼
-background.js  (orkestrator — batch 20→8, tab pool)
-    │  chrome.tabs.sendMessage
-    ▼
-flow-agent.js  (flow.google.com ichida)
-    │  prompt yozadi → Generate bosadi → natijani base64 qiladi
-    ▼
-NurAuto backend  (/image/upload, /image/upload-video)
-```
-
-### Batch mantiqi
-
-- 20 talik rounddan boshlanadi
-- Flow kredit/limit haqida xabar bersa → 8 talikka tushadi
-- Yana limit bo'lsa → yarmiga (4, keyin 2)
-- Har limitdan keyin 20 sekund kutadi
-
-### Parallel ishlash
-
-Default 3 ta Flow oynasi bir vaqtda ishlaydi. Popup orqali 1–5 oralig'ida
-o'zgartirish mumkin. Ko'p oyna tezroq, lekin brauzerga og'ir.
-
-## Sozlamalar
-
-Kengaytma ikonkasini bosib: batch hajmi, parallel oyna soni, bitta kadr uchun
-maksimal kutish vaqti.
-
-## Selektorlar buzilsa
-
-Flow React ilovasi va Google interfeysni o'zgartirsa kengaytma prompt maydonini
-topa olmay qolishi mumkin. Bu holda `selectors.js` faylini yangilash kerak —
-barcha DOM selektorlari faqat shu faylda jamlangan.
-
-Prompt maydonini topish uchun: Flow'da F12 → prompt yozadigan joyni o'ng tugma
-bilan → Inspect → elementning `placeholder`, `aria-label` yoki `role`
-atributlarini `selectors.js`dagi `promptInput` ro'yxatiga qo'shish.
-
-## Fayllar
-
-| Fayl | Vazifasi |
-|---|---|
-| `manifest.json` | Kengaytma konfiguratsiyasi (Manifest V3) |
-| `background.js` | Orkestrator: batch, navbat, tab pool |
-| `bridge.js` | NurAuto sahifasi ↔ kengaytma ko'prigi |
-| `flow-agent.js` | flow.google.com UI'sini boshqaradi |
-| `selectors.js` | Barcha DOM selektorlari (buzilsa shu yer) |
-| `popup.html/js` | Holat va sozlamalar oynasi |
+Kengaytma yuborishni tasdiqlay olmasa qayta bosmaydi. Xatoda qayta generatsiya boshlashdan oldin Flow oynasida rasmlar allaqachon yaratilganini tekshirib, zarur bo'lsa saqlang. Google Flow sozlamalari va kredit xarajatlarini o'zingiz tekshiring; bepul generatsiya kafolatlanmaydi.
