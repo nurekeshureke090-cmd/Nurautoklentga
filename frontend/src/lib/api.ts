@@ -1,3 +1,4 @@
+import { narrationOf } from '@/lib/synchronized-timeline';
 /**
  * API Client for NurAuto Backend
  * Handles all HTTP requests with security best practices
@@ -857,9 +858,7 @@ export const audioApi = {
   ): Promise<VoiceoverResponse> {
     const structure = script.structure ?? [];
     const eligible = structure.filter((p) => {
-      const contentText = (p.content || '').trim();
-      const audioText = (p.audio || '').trim();
-      return (contentText.length >= audioText.length ? contentText : audioText).length > 0;
+      return narrationOf(p).length > 0;
     });
 
     const parts: VoiceoverResponse['parts'] = [];
@@ -869,9 +868,7 @@ export const audioApi = {
     onProgress?.(0, eligible.length);
 
     for (const item of eligible) {
-      const contentText = (item.content || '').trim();
-      const audioText = (item.audio || '').trim();
-      const narration = contentText.length >= audioText.length ? contentText : audioText;
+      const narration = narrationOf(item);
 
       const res = await fetch('/api/tts', {
         method: 'POST',

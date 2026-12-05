@@ -317,7 +317,7 @@ async function tryEdgeNeuralTts(
   text: string,
   voice: string,
   options: { rate?: string; volume?: string; pitch?: string }
-): Promise<{ buffer: Buffer; chunks: number }> {
+): Promise<{ buffer: Buffer; buffers: Buffer[]; chunks: number }> {
   // On Vercel AWS Lambda, speech.platform.bing.com blocks WebSocket upgrades with 403
   if (process.env.VERCEL) {
     throw new Error('Skip Edge WebSocket on Vercel serverless');
@@ -353,7 +353,7 @@ async function tryEdgeNeuralTts(
     buffers.push(chunkBuf);
   }
 
-  return { buffer: Buffer.concat(buffers), chunks: chunks.length };
+  return { buffer: Buffer.concat(buffers), buffers, chunks: chunks.length };
 }
 
 /**
@@ -422,7 +422,7 @@ async function tryStreamElementsPollyTts(
   pollyVoice: string,
   fallbackGoogleTl: string,
   slow = false
-): Promise<{ buffer: Buffer; chunks: number }> {
+): Promise<{ buffer: Buffer; buffers: Buffer[]; chunks: number }> {
   const chunks = splitIntoSentences(text, 180);
   if (chunks.length === 0) {
     throw new Error('Empty text after normalization');
@@ -466,7 +466,7 @@ async function tryStreamElementsPollyTts(
     });
   }
 
-  return { buffer: Buffer.concat(buffers), chunks: chunks.length };
+  return { buffer: Buffer.concat(buffers), buffers, chunks: chunks.length };
 }
 
 /**
@@ -476,7 +476,7 @@ async function tryGoogleTranslateTts(
   text: string,
   tl: string,
   slow = false
-): Promise<{ buffer: Buffer; chunks: number }> {
+): Promise<{ buffer: Buffer; buffers: Buffer[]; chunks: number }> {
   const chunks = splitIntoSentences(text, 170);
   if (chunks.length === 0) {
     throw new Error('Empty text after normalization');
@@ -488,7 +488,7 @@ async function tryGoogleTranslateTts(
     buffers.push(buf);
   }
 
-  return { buffer: Buffer.concat(buffers), chunks: chunks.length };
+  return { buffer: Buffer.concat(buffers), buffers, chunks: chunks.length };
 }
 
 /**
@@ -500,7 +500,7 @@ async function synthesizeMultiEngine(
   voiceId: string,
   language: string,
   options: { rate?: string; volume?: string; pitch?: string } = {}
-): Promise<{ buffer: Buffer; chunks: number; engine: string }> {
+): Promise<{ buffer: Buffer; buffers: Buffer[]; chunks: number; engine: string }> {
   const voiceDef = findVoiceDef(voiceId, language);
   const isUzbek = language === 'uz' || voiceDef.id.startsWith('uz-');
   const slow = options.rate ? parseInt(options.rate, 10) <= -20 : false;
@@ -641,7 +641,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const { buffer, chunks, engine } = await synthesizeMultiEngine(
+      const { buffer, buffers, chunks, engine } = await synthesizeMultiEngine(
         text,
         voice,
         language,
@@ -658,6 +658,7 @@ export async function POST(req: NextRequest) {
           language,
           audioPath: `tts-part-${partNum}.mp3`,
           audioUrl: dataUrl,
+          ...(buffers.length > 1 ? { audioChunks: buffers.map((b) => `data:audio/mpeg;base64,${b.toString('base64')}`) } : {}),
           format: 'mp3',
           size: buffer.length,
           chunks,
@@ -672,12 +673,10 @@ export async function POST(req: NextRequest) {
     let totalSize = 0;
 
     for (const item of structure) {
-      const contentText = (item.content || '').trim();
-      const audioText = (item.audio || '').trim();
-      const narration = contentText.length >= audioText.length ? contentText : audioText;
+      const narration = (item.audio || '').trim() || (item.content || '').trim();
       if (!narration) continue;
 
-      const { buffer, chunks } = await synthesizeMultiEngine(
+      const { buffer, buffers, chunks } = await synthesizeMultiEngine(
         narration,
         voice,
         language,
@@ -693,6 +692,7 @@ export async function POST(req: NextRequest) {
         language,
         audioPath: `tts-part-${item.part}.mp3`,
         audioUrl: dataUrl,
+        ...(buffers.length > 1 ? { audioChunks: buffers.map((b) => `data:audio/mpeg;base64,${b.toString('base64')}`) } : {}),
         format: 'mp3',
         size: buffer.length,
         chunks,

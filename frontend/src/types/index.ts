@@ -294,6 +294,8 @@ export interface VoiceoverPart {
   language: string;
   audioPath: string;
   audioUrl?: string;
+  /** Separately encoded TTS chunks, avoiding unreliable concatenated MP3 duration headers. */
+  audioChunks?: string[];
   duration?: number;
   format: string;
   size: number;
@@ -301,6 +303,7 @@ export interface VoiceoverPart {
 }
 
 export interface VoiceoverResponse {
+  sceneProjectId?: string;
   parts: VoiceoverPart[];
   totalParts: number;
   totalSize: number;
@@ -342,6 +345,9 @@ export interface ImageGenerationResponse {
   images: ImagePart[];
   totalImages: number;
   /** Only set for images generated from an unchanged scene plan. */
+  sourceKind?: 'script' | 'scene' | 'custom';
+  scriptSignature?: string;
+  complete?: boolean;
   sceneProjectId?: string;
   scenePromptList?: string;
   sceneFrames?: Array<string | null>;
@@ -365,6 +371,7 @@ export interface VideoPartInput {
 
 /** Response of POST /video/generate */
 export interface VideoGenerationResponse {
+  scriptSignature?: string;
   videoPath: string;
   videoUrl: string;
   size: number;

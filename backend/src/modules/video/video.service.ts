@@ -536,11 +536,14 @@ export class VideoService {
 
       for (const item of prepared) {
         const audioDuration = await this.probeDuration(item.audioPath);
+        if (!Number.isFinite(audioDuration) || audioDuration <= 0) {
+          throw new VideoInputError(`${item.part}-qism ovozining davomiyligini aniqlab bo‘lmadi.`);
+        }
         totalAudioSeconds += audioDuration;
 
         const shotCount = item.mediaPaths.length;
 
-        if (shotCount <= 1 || audioDuration <= 0) {
+        if (shotCount <= 1) {
           const media = item.mediaPaths[0] ?? { path: '', isVideo: false };
           jobs.push({
             part: item.part,
@@ -550,7 +553,7 @@ export class VideoService {
             isVideo: media.isVideo,
             audioPath: item.audioPath,
             slice: null,
-            duration: audioDuration > 0 ? audioDuration : 5,
+            duration: audioDuration,
             style: MOTION_STYLES[0],
           });
           continue;

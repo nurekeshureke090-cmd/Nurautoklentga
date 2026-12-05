@@ -49,6 +49,7 @@ import {
 } from '@/lib/flow-template-preset';
 import { uz } from '@/lib/translations';
 import { buildFlowResults } from '@/lib/flow-media-results';
+import { scriptSignature } from '@/lib/synchronized-timeline';
 
 const t = uz.image;
 const VIOLET = ACCENTS.violet;
@@ -303,7 +304,7 @@ export default function ImageStudioPage() {
       }
 
       const finalCount = imageParts.reduce((sum, p) => sum + (p.shots?.length ?? 0), 0);
-      setImage({ images: imageParts, totalImages: finalCount });
+      setImage({ images: imageParts, totalImages: finalCount, sourceKind: 'script', scriptSignature: scriptSignature(script), complete: finalCount === totalShots });
       setActiveShot({});
       toast.success(`${imageParts.length} ${t.partsCount} · ${finalCount} ${t.shotsCount}`, { id: 'image-gen' });
     } catch (err) {
@@ -396,6 +397,9 @@ export default function ImageStudioPage() {
       } catch {}
       const updateResults = () => {
         const result = buildFlowResults(items, received, script, projectId, scenePromptList);
+        result.sourceKind = projectId ? 'scene' : (useCustomScenes || !script ? 'custom' : 'script');
+        if (result.sourceKind === 'script' && script) result.scriptSignature = scriptSignature(script);
+        result.complete = result.totalImages === items.length;
         if (result.totalImages) setImage(result);
         return result;
       };

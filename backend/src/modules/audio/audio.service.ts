@@ -390,14 +390,14 @@ export class AudioService {
 
     const parts: AudioPart[] = [];
     let totalSize = 0;
-    const eligible = script.structure.filter((part: any) => (part.content || part.audio || '').trim());
+    const eligible = script.structure.filter((part: any) => (part.audio || '').trim() || (part.content || '').trim());
     let done = 0;
     onProgress?.(0, eligible.length, 'Ovoz sintezi boshlandi');
 
     for (const part of script.structure) {
       const contentText = (part.content || '').trim();
       const audioText = (part.audio || '').trim();
-      const text = contentText.length >= audioText.length ? contentText : audioText;
+      const text = audioText || contentText;
       if (!text) continue;
 
       const { filePath, size, chunks } = await this.generateVoiceover(

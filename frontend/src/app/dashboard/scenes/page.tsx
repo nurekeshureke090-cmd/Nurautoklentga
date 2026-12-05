@@ -78,6 +78,7 @@ export default function ScenesPage() {
     const chosen = list.find((p) => p.id === id) ?? list[0];
     if (chosen) {
       setProjectId(chosen.id);
+      try { sessionStorage.setItem('nurauto_project_id', chosen.id); } catch {}
       const saved = loadScenes(chosen.id);
       const next = saved.length > 0 ? saved : buildScenes(chosen.scriptText, chosen.styles);
       setScenes(next);
@@ -116,6 +117,7 @@ export default function ScenesPage() {
 
   const switchProject = (id: string) => {
     setProjectId(id);
+    try { sessionStorage.setItem('nurauto_project_id', id); } catch {}
     const p = projects.find((x) => x.id === id);
     const saved = loadScenes(id);
     const next = saved.length > 0 ? saved : p ? buildScenes(p.scriptText, p.styles) : [];

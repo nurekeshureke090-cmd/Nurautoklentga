@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { imageStorageKey, loadImages, saveImages } from '@/lib/image-storage';
+import { imageStorageKey, loadImages, saveImages, loadVoiceover, saveVoiceover } from '@/lib/image-storage';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, isYouTubeConnected } from '@/lib/api';
@@ -195,9 +195,28 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
     saveToStorage('thumbnail', data);
   }, []);
 
+  const voiceRevision = useRef(0);
+  const voiceWrites = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => {
+    const key = imageStorageKey();
+    if (!key) return;
+    const revision = voiceRevision.current;
+    void loadVoiceover(key).then((stored) => {
+      if (stored && voiceRevision.current === revision) setVoiceoverState(stored);
+    }).catch(() => {});
+  }, []);
   const setVoiceover = useCallback((data: VoiceoverResponse | null) => {
+    voiceRevision.current++;
     setVoiceoverState(data);
-    saveToStorage('voiceover', data);
+    saveToStorage('voiceover', data && !data.parts.some((p) => p.audioUrl?.startsWith('data:')) ? data : null);
+    const key = imageStorageKey();
+    if (!key) {
+      if (data) toast.error('Ovozni brauzerga saqlab bo‘lmadi. Hozir yuklab oling.', { id: 'voice-storage', duration: 12000 });
+      return;
+    }
+    voiceWrites.current = voiceWrites.current.catch(() => {}).then(() => saveVoiceover(key, data)).catch(() => {
+      if (data) toast.error('Ovoz saqlanmadi: brauzer xotirasini tekshiring va ovozni yuklab oling.', { id: 'voice-storage', duration: 12000 });
+    });
   }, []);
 
   const imageRevision = useRef(0);
@@ -230,7 +249,8 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
 
   const setVideo = useCallback((data: VideoGenerationResponse | null) => {
     setVideoState(data);
-    saveToStorage('video', data);
+    // Object URLs only live in this browser window, not across reloads.
+    saveToStorage('video', data?.videoUrl.startsWith('blob:') ? null : data);
   }, []);
 
   const setUpload = useCallback((data: VideoUploadResponse | null) => {
@@ -248,14 +268,14 @@ export function PipelineProvider({ children }: { children: ReactNode }) {
     setSelectedIdeaState(null);
     setScriptState(null);
     setThumbnailState(null);
-    setVoiceoverState(null);
+    setVoiceover(null);
     setImage(null);
     setVideoState(null);
     setUploadState(null);
     if (typeof window !== 'undefined') {
       ALL_KEYS.forEach((key) => sessionStorage.removeItem(`${STORAGE_KEY}_${key}`));
     }
-  }, [setImage]);
+  }, [setImage, setVoiceover]);
 
   const isStepComplete = useCallback(
     (step: number) => {

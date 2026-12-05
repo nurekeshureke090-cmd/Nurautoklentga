@@ -11,11 +11,13 @@
     "export:film": "node scripts/export-film.mjs"
   },
   "dependencies": {
+    "@remotion/media": "4.0.548",
     "@remotion/player": "^4.0.548",
     "@remotion/web-renderer": "^4.0.548",
     "clsx": "^2.1.1",
     "dompurify": "^3.2.4",
     "edge-tts-universal": "^1.4.0",
+    "esbuild": "^0.25.10",
     "framer-motion": "^13.1.1",
     "isomorphic-dompurify": "^3.2.4",
     "lucide-react": "^0.487.0",
@@ -24,8 +26,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-hot-toast": "^2.6.0",
-    "remotion": "^4.0.548",
-    "esbuild": "^0.25.10"
+    "remotion": "^4.0.548"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.0",
@@ -36,6 +37,7 @@
     "@types/react-dom": "^19.1.0",
     "eslint": "^9.25.0",
     "eslint-config-next": "^15.3.0",
+    "fake-indexeddb": "^6.2.9",
     "postcss": "^8.5.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.3"
