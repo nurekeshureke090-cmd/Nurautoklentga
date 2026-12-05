@@ -70,12 +70,12 @@ export class ImageService {
    * 600s / 6s = 100 kadr. SECONDS_PER_SHOT va MAX_SHOTS_PER_PART env
    * orqali o'zgartiriladi.
    */
-  private planShotCount(partDurationSeconds: number, requested?: number): number {
+  private planShotCount(partDurationSeconds: number, requested?: number, secondsPerShot?: number): number {
     if (requested && requested > 0) {
       return Math.min(Math.max(Math.round(requested), 1), MAX_SHOTS_PER_PART);
     }
 
-    const byDuration = Math.ceil((partDurationSeconds || 30) / SECONDS_PER_SHOT);
+    const byDuration = Math.ceil((partDurationSeconds || 30) / (secondsPerShot ?? SECONDS_PER_SHOT));
     return Math.min(Math.max(byDuration, MIN_SHOTS_PER_PART), MAX_SHOTS_PER_PART);
   }
 
@@ -205,7 +205,7 @@ export class ImageService {
     const planned = structure.map((part) => ({
       part: part.part,
       visual: part.visual,
-      shotCount: this.planShotCount(part.durationSeconds ?? 30, request.shotsPerPart),
+      shotCount: this.planShotCount(part.durationSeconds ?? 30, request.shotsPerPart, request.secondsPerShot),
     }));
 
     const aiPrompts = await this.writePromptsWithAI(planned);

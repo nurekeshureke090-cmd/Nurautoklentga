@@ -120,3 +120,19 @@ test('cancelled operation does not initiate any request', async () => {
   await assert.rejects(() => aiOrderImages({ sources: ['a'], targets: [{ id: 1, text: 'x', prompt: 'x' }], key: 'key', signal: controller.signal, thumbnail: async () => 'abc', request: async () => { called = true; return Response.json({}); } }), { name: 'AbortError' });
   assert.equal(called, false);
 });
+
+test('Groq vision endpoint receives image content and limits batches to three', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions');
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.model, 'qwen/qwen3.8-27b');
+    assert.equal(body.messages[0].content[2].image_url.url, 'data:image/jpeg;base64,YWJj');
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ images: [{ id: 1, description: 'castle' }] }) } }] });
+  };
+  const req = (images: unknown[]) => new NextRequest('http://localhost/api/visual-match', { method: 'POST', body: JSON.stringify({ provider: 'groq', action: 'describe', key: 'test', images }) });
+  try {
+    assert.equal((await POST(req([{ id: 1, data: 'YWJj' }]))).status, 200);
+    assert.equal((await POST(req([1,2,3,4].map(id => ({ id, data: 'YWJj' }))))).status, 400);
+  } finally { globalThis.fetch = original; }
+});

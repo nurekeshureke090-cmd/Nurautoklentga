@@ -85,6 +85,8 @@ export class ScriptController {
         idea: validatedData.idea as unknown as ScriptRequest['idea'],
         research: validatedData.research as unknown as ScriptRequest['research'],
         analysis: normalizeAnalysis(validatedData.analysis),
+        durationMinutes: validatedData.durationMinutes,
+        language: validatedData.language,
       });
 
       res.status(200).json({

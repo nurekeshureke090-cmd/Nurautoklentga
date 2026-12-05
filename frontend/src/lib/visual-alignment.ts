@@ -69,14 +69,14 @@ export async function makeVisionThumbnail(src: string): Promise<string> {
 }
 
 export async function aiOrderImages(options: {
-  sources: string[]; targets: VisualTarget[]; key: string; signal: AbortSignal;
+  sources: string[]; targets: VisualTarget[]; key: string; signal: AbortSignal; provider?: 'gemini' | 'groq';
   onProgress?: (done: number, total: number) => void;
   thumbnail?: (src: string) => Promise<string>;
   request?: typeof fetch;
   cache?: Map<string, string>;
 }): Promise<number[]> {
   const { sources, targets, key, signal } = options;
-  if (!key.trim()) throw new Error('Sozlamalarda Gemini kalitini kiriting.');
+  if (!key.trim()) throw new Error('Sozlamalarda tanlangan AI kalitini kiriting.');
   if (sources.length !== targets.length || !sources.length || sources.length > 200) throw new Error('Rasm va ssenariy ro‘yxati mos emas.');
   const request = options.request ?? fetch;
   const thumbnail = options.thumbnail ?? makeVisionThumbnail;
@@ -96,14 +96,16 @@ export async function aiOrderImages(options: {
       return result;
     }
   };
-  for (let i = 0; i < sources.length; i += 4) {
+  const provider = options.provider ?? 'gemini';
+  const batchSize = provider === 'groq' ? 3 : 4;
+  for (let i = 0; i < sources.length; i += batchSize) {
     if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
-    const batch = sources.slice(i, i + 4);
+    const batch = sources.slice(i, i + batchSize);
     const missing = batch.flatMap((src, j) => options.cache?.has(src) ? [] : [{ id: i + j + 1, src }]);
     if (missing.length) {
       const images = await Promise.all(missing.map(async ({ id, src }) => ({ id, data: await thumbnail(src) })));
       if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
-      const data = await post({ action: 'describe', key, images });
+      const data = await post({ action: 'describe', provider, key, images });
       if (!Array.isArray(data.images) || data.images.length !== images.length) throw new Error('AI barcha rasmlarni tahlil qilmadi.');
       for (const image of images) {
         const matches = data.images.filter((x: VisualDescription) => x.id === image.id && typeof x.description === 'string' && x.description.trim());
@@ -121,11 +123,11 @@ export async function aiOrderImages(options: {
         if (description) descriptions.push({ id, description });
       }
     });
-    options.onProgress?.(Math.min(i + 4, sources.length), sources.length);
+    options.onProgress?.(Math.min(i + batchSize, sources.length), sources.length);
   }
   descriptions.sort((a, b) => a.id - b.id);
   if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
-  const data = await post({ action: 'match', key, targets, descriptions });
+  const data = await post({ action: 'match', provider, key, targets, descriptions });
   const ids = data.imageIdsBySlot;
   if (!Array.isArray(ids) || ids.length !== sources.length || ids.some((id: unknown) => !Number.isInteger(id) || (id as number) < 1 || (id as number) > sources.length) || new Set(ids).size !== sources.length) throw new Error('AI noto‘g‘ri tartib qaytardi. Mavjud rasmlar o‘zgartirilmadi.');
   return ids.map((id: number) => id - 1);

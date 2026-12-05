@@ -9,6 +9,7 @@ export interface ImageGenerationRequest {
   analysis: AIAnalysisResponse;
   /** Har bir qism uchun nechta kadr (1..12). Berilmasa davomiylikdan hisoblanadi */
   shotsPerPart?: number;
+  secondsPerShot?: number;
 }
 
 export interface ImagePart {
@@ -41,4 +42,5 @@ export const ImageGenerationSchema = z.object({
   research: z.any().optional(),
   analysis: z.any().optional(),
   shotsPerPart: z.number().int().min(1).max(12).optional(),
+  secondsPerShot: z.number().min(2).max(15).optional(),
 });

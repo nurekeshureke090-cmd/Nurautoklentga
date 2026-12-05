@@ -166,6 +166,11 @@ export default function DashboardPage() {
         </button>
       </section>
 
+      <Link href="/dashboard/studio" className="card mb-5 flex items-center justify-between gap-4 border-yellow-400/30 bg-yellow-400/5 transition-colors hover:border-yellow-400/60">
+        <div><p className="text-xs font-bold tracking-widest text-yellow-400">YANGI · YAGONA ISH JOYI</p><h2 className="mt-1 text-lg font-bold text-white">Videoni bir joyda yarating</h2><p className="mt-1 text-sm text-gray-400">Nisha, g‘oya, ovoz, rasmlar va MP4 — bir jarayonda.</p></div>
+        <ChevronRight className="shrink-0 text-yellow-400" size={20} />
+      </Link>
+
       {/* ── Filtr chiplar ── */}
       <div className="filter-chips mb-5">
         {filterChips.map((chip) => (

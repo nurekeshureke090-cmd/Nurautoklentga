@@ -29,7 +29,9 @@ export class ScriptService {
       const userPrompt = this.promptBuilder.buildUserPrompt(
         request.idea,
         request.research,
-        request.analysis
+        request.analysis,
+        request.durationMinutes,
+        request.language
       );
 
       const response = await this.geminiClient.generate(
@@ -43,8 +45,8 @@ export class ScriptService {
           retryRateLimit: false,
           pollinationsPrompt: {
             systemPrompt: 'You are a YouTube scriptwriter. Return only spoken narration in plain text.',
-            userPrompt: this.promptBuilder.buildFreePrompt(request.idea, request.research, request.analysis),
-            maxOutputTokens: 900,
+            userPrompt: this.promptBuilder.buildFreePrompt(request.idea, request.research, request.analysis, request.durationMinutes, request.language),
+            maxOutputTokens: request.durationMinutes ? Math.min(6000, Math.max(900, Math.ceil(request.durationMinutes * 210))) : 900,
             plainText: true,
           },
         }

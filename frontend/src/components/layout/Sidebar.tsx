@@ -28,6 +28,7 @@ import {
   Film,
   BarChart3,
   Radar,
+  Sparkles,
 } from 'lucide-react';
 
 type CheckKey = 'youtube' | 'research' | 'analysis' | 'ideas' | 'script' | 'thumbnail' | 'voiceover' | 'image' | 'video' | 'upload';
@@ -67,7 +68,10 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const groups: Array<{ title: string; items: NavItem[] }> = [
     {
       title: t.projects,
-      items: [{ href: '/dashboard', label: t.projects, icon: FolderKanban }],
+      items: [
+        { href: '/dashboard', label: t.projects, icon: FolderKanban },
+        { href: '/dashboard/studio', label: 'Yagona ish joyi', icon: Sparkles },
+      ],
     },
     {
       title: t.scenePlan,
