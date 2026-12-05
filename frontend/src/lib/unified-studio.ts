@@ -1,4 +1,4 @@
-import type { AIAnalysisResponse, ImageGenerationResponse, ResearchResult, Script, VideoIdea, VideoIdeasResponse, VoiceoverPart, VoiceoverResponse, VoiceSettings } from '@/types';
+import type { AIAnalysisResponse, ImageGenerationResponse, ResearchResult, Script, Thumbnail, VideoIdea, VideoIdeasResponse, VoiceoverPart, VoiceoverResponse, VoiceSettings } from '@/types';
 import type { FlowItem, FlowMedia } from './flow-extension';
 
 /** A studio work item is independent of the existing pipeline and its media. */
@@ -20,6 +20,11 @@ export interface StudioWork {
   prompts?: FlowItem[];
   media: FlowMedia[];
   image?: ImageGenerationResponse;
+  thumbnail?: Thumbnail;
+  thumbnailVersions?: Thumbnail[];
+  thumbnailImageSource?: string;
+  /** Persisted before submitting the thumbnail to Flow. */
+  thumbnailFlowStarted?: boolean;
   /** 1-based timeline positions, reset when the image order changes. */
   motionFrames?: number[];
   /** Persisted before starting Flow: interrupted/ambiguous runs cannot be replayed. */

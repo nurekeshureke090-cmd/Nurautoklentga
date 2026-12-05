@@ -64,6 +64,7 @@ export default function ThumbnailPage() {
   const [showOverlay, setShowOverlay] = useState(true);
 
   const cancelFlowRef = useRef<(() => void) | null>(null);
+  const cancelConceptRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const checkExtension = useCallback(async () => {
@@ -117,33 +118,40 @@ export default function ThumbnailPage() {
     if (!idea) { setError(t.noIdea); return; }
     setLoading(true);
     setError('');
+    const controller = new AbortController();
+    cancelConceptRef.current = controller;
     try {
       let research = pipelineResearch;
       let analysis = pipelineAnalysis?.analysis;
 
       if (!research) {
         toast.loading('Tadqiqot ma\'lumotlari olinmoqda...', { id: 'thumb-research' });
-        research = await researchApi.analyzeNiche(idea.contentGapUsed || 'horror');
+        research = await researchApi.analyzeNiche(idea.contentGapUsed || 'horror', controller.signal);
         toast.success('Tadqiqot tayyor', { id: 'thumb-research' });
       }
 
+      if (controller.signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
       if (!analysis) {
         toast.loading('AI tahlil bajarilmoqda...', { id: 'thumb-ai' });
-        analysis = (await aiApi.analyze(research)).analysis;
+        analysis = (await aiApi.analyze(research, controller.signal)).analysis;
         toast.success('Tahlil tayyor', { id: 'thumb-ai' });
       }
 
+      if (controller.signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
       toast.loading('Miniatyura konseptsiyasi yaratilmoqda...', { id: 'thumb-gen' });
-      const result = await thumbnailApi.generate(idea, research, analysis);
+      const result = await thumbnailApi.generate(idea, research, analysis, controller.signal);
+      if (controller.signal.aborted) return;
       setThumb(result.thumbnail);
       setCustomPrompt(result.thumbnail.prompt);
       setPipelineThumbnail(result.thumbnail);
       toast.success('Miniatyura konseptsiyasi va Flow prompti tayyor!', { id: 'thumb-gen' });
     } catch (e) {
-      const msg = e instanceof Error ? e.message : uz.errors.thumbFailed;
+      const msg = e instanceof DOMException && e.name === 'AbortError' ? 'Miniatyura yaratish to‘xtatildi.' : e instanceof Error ? e.message : uz.errors.thumbFailed;
       setError(msg);
       toast.error(msg, { id: 'thumb-gen' });
     } finally {
+      cancelConceptRef.current = null;
+      toast.dismiss('thumb-research'); toast.dismiss('thumb-ai');
       setLoading(false);
     }
   }, [idea, pipelineResearch, pipelineAnalysis, setPipelineThumbnail]);
@@ -411,7 +419,7 @@ export default function ThumbnailPage() {
     setTimeout(() => setCopiedText(false), 2000);
   };
 
-  if (loading) return <ThumbnailLoader />;
+  if (loading) return <div><ThumbnailLoader /><div className="mt-4 text-center"><button type="button" className="btn btn-secondary" onClick={() => cancelConceptRef.current?.abort()}>To‘xtatish</button><p className="mt-2 text-xs text-gray-400">To‘xtatish brauzerdagi kutishni yakunlaydi; yuborilgan so‘rov xizmatda davom etishi mumkin.</p></div></div>;
 
   if (!thumb) return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-3xl space-y-6">
