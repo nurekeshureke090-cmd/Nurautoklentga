@@ -44,5 +44,15 @@ export function swapImageOrder(image: ImageGenerationResponse, script: Script | 
   });
   const sceneFrames = image.sceneFrames ? [...image.sceneFrames] : undefined;
   if (sceneFrames) { sceneFrames[first] = b.src; sceneFrames[second] = a.src; }
-  return { ...image, images, ...(sceneFrames ? { sceneFrames } : {}), orderSlots: slots.map(({ part, shot }) => ({ part, shot })), orderVerified: false };
+  return { ...image, images, ...(sceneFrames ? { sceneFrames } : {}), orderSlots: slots.map(({ part, shot }) => ({ part, shot })), orderVerified: false, orderMethod: undefined };
+}
+
+/** Apply a complete permutation atomically; index describes the original image for each target slot. */
+export function applyImagePermutation(image: ImageGenerationResponse, script: Script | null, sourceIndexes: number[]): ImageGenerationResponse {
+  const slots = imageOrderSlots(image, script);
+  if (!slots || sourceIndexes.length !== slots.length || new Set(sourceIndexes).size !== slots.length || sourceIndexes.some((n) => !Number.isInteger(n) || n < 0 || n >= slots.length)) throw new Error('AI rasm tartibi to‘liq emas. Mavjud rasmlar o‘zgartirilmadi.');
+  const byPart = new Map(image.images.map((part) => [part.part, part.shots?.length ? [...part.shots] : part.imageUrl ? [part.imageUrl] : []]));
+  const ordered = sourceIndexes.map((index) => slots[index]!.src);
+  slots.forEach((slot, index) => { byPart.get(slot.part)![slot.shot] = ordered[index]!; });
+  return { ...image, images: image.images.map((part) => { const shots = byPart.get(part.part)!; return { ...part, shots, imageUrl: shots[0] }; }), ...(image.sceneFrames ? { sceneFrames: ordered } : {}), orderSlots: slots.map(({ part, shot }) => ({ part, shot })), orderVerified: true, orderMethod: 'ai' };
 }

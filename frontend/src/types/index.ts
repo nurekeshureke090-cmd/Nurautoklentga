@@ -353,6 +353,7 @@ export interface ImageGenerationResponse {
   sceneFrames?: Array<string | null>;
   /** Flow arrives in discovery order, which may differ from numbered prompt order. */
   orderVerified?: boolean;
+  orderMethod?: 'ai' | 'manual';
   orderSlots?: Array<{ part: number; shot: number }>;
 }
 
