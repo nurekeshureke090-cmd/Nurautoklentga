@@ -297,3 +297,33 @@ test('a later unreadable image does not discard an already captured image or res
   void onPortMessage({type:'START',jobId:'test',items:[{id:'one',prompt:'a'},{id:'two',prompt:'b'}]});await finished;
   assert.equal(sends,1);assert.equal(reads,4);assert.deepEqual(events.filter(e=>e.type==='ITEM').map(e=>e.id),['one']);assert.equal(events.at(-1).type,'ERROR');
 });
+
+async function recoveryJob({ tabCount=1, tabUrl='https://labs.google/fx/tools/flow/project/example', senderUrl='https://nurautoklentga.vercel.app/dashboard/studio' }={}) {
+ let onConnect,onMessage; const events=[]; const actions=[];let finish;
+ const finished=new Promise(resolve=>{finish=resolve});
+ const chrome={tabs:{query:async()=>Array.from({length:tabCount},(_,i)=>({id:i+1,url:tabUrl})),sendMessage:async(_id,msg)=>{
+   actions.push(msg.type);
+   if(msg.type==='FLOW_SNAPSHOT_URLS')return {ok:true,urls:['https://attacker.example/secret','blob:https://evil.example/image','blob:https://labs.google/private-old','blob:https://labs.google/private-current']};
+   if(msg.type==='FLOW_FETCH_IMAGE')return {ok:true,base64:msg.src.endsWith('current')?'cG5n':'cG5nMg==',mimeType:'image/png'};
+   throw new Error('must not send or create');
+ }},runtime:{onConnect:{addListener(fn){onConnect=fn}},onMessage:{addListener(){}}}};
+ vm.runInNewContext(source,{chrome,console,URL,Date,setTimeout,clearTimeout});
+ const port={name:'nurauto',sender:{url:senderUrl},onMessage:{addListener(fn){onMessage=fn}},postMessage(event){events.push(event);if(['RECOVERY_DONE','RECOVERY_ERROR'].includes(event.type))finish();}};
+ onConnect(port); const op=onMessage({type:'RECOVER_IMAGES',jobId:'recover-test'});
+ await op;
+ if(senderUrl==='https://nurautoklentga.vercel.app/dashboard/studio')await finished;
+ return {events,actions};
+}
+
+test('read-only recovery scans one Flow tab without creating or resubmitting and keeps signed URLs private', async()=>{
+ const {events,actions}=await recoveryJob();
+ assert.deepEqual(actions,['FLOW_SNAPSHOT_URLS','FLOW_FETCH_IMAGE','FLOW_FETCH_IMAGE']);
+ assert.equal(events.filter(e=>e.type==='RECOVERY_ITEM').length,2);
+ assert.equal(events.at(-1).type,'RECOVERY_DONE');
+ assert.doesNotMatch(JSON.stringify(events),/private-current|labs\.google/);
+});
+test('recovery refuses ambiguous tabs and untrusted calling sites', async()=>{
+ const many=await recoveryJob({tabCount:2});assert.equal(many.events.at(-1).type,'RECOVERY_ERROR');assert.equal(many.actions.length,0);
+ const otherTab=await recoveryJob({tabUrl:'https://labs.google/other'});assert.equal(otherTab.events.at(-1).type,'RECOVERY_ERROR');assert.equal(otherTab.actions.length,0);
+ const other=await recoveryJob({senderUrl:'https://attacker.vercel.app/dashboard/studio'});assert.equal(other.actions.length,0);assert.equal(other.events.length,0);
+});

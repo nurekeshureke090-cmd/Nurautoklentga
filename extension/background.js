@@ -369,6 +369,50 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   });
 }
 
+// User-initiated, read-only recovery: no project creation, prompt or click.
+// Previously failed legacy jobs have no trustworthy provenance, so candidates
+// are never attached automatically; the user must choose the right one.
+async function recoverVisibleImages(jobId, emit) {
+  const state = { cancelled: false }; jobs.set(jobId, state);
+  try {
+    const tabs = (await findFlowTabs()).filter(tab => {
+      try {
+        const url = new URL(tab.url);
+        return url.protocol === 'https:' && (url.hostname === 'flow.google.com' || (url.hostname === 'labs.google' && /^\/fx\/(?:[^/]+\/)?tools\/flow(?:\/|$)/.test(url.pathname)));
+      } catch { return false; }
+    });
+    if (tabs.length !== 1) { emit({ type: 'RECOVERY_ERROR', error: tabs.length ? 'Faqat kerakli bitta Flow tabini ochiq qoldiring.' : 'Flow tabini oching va mavjud rasmingizni ko‘rsating.' }); return; }
+    const tab = tabs[0];
+    const snap = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
+    if (!snap?.ok || !Array.isArray(snap.urls)) { emit({ type: 'RECOVERY_ERROR', error: 'Flow oynasiga ulanib bo‘lmadi. Flow Bridge v1.4.5 ni yoqing.' }); return; }
+    const sources = [...new Set(snap.urls.filter(src => {
+      if (typeof src !== 'string' || src.length > 8192) return false;
+      if (allowedMediaUrl(src)) return true;
+      try { return src.startsWith('blob:') && allowedMediaUrl(new URL(src).origin + '/'); } catch { return false; }
+    }))].slice(-6).reverse();
+    let count = 0, chars = 0;
+    for (const src of sources) {
+      if (state.cancelled) break;
+      let result = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_FETCH_IMAGE', src }).catch(() => null);
+      if (!result?.ok || !result.base64) result = await fetchObservedImage(src);
+      if (state.cancelled) break;
+      if (!result?.ok || !result.base64 || !/^image\/(png|jpeg|webp|gif)$/i.test(result.mimeType || '') || result.base64.length > 15 * 1024 * 1024 * 4 / 3 + 8) continue;
+      chars += result.base64.length;
+      if (chars > 24 * 1024 * 1024) break;
+      count++;
+      emit({ type: 'RECOVERY_ITEM', id: String(count), base64: result.base64, mimeType: result.mimeType });
+    }
+    emit({ type: 'RECOVERY_DONE', count, cancelled: state.cancelled });
+  } catch { emit({ type: 'RECOVERY_ERROR', error: 'Flow rasmlari o‘qilmadi. Flow oynasidagi rasmni tekshiring.' }); }
+  finally { jobs.delete(jobId); }
+}
+function trustedRecoverySender(port) {
+  try {
+    const url = new URL(port.sender?.url || '');
+    return url.protocol === 'https:' && url.hostname === 'nurautoklentga.vercel.app' && !url.username && !url.password && (!url.port || url.port === '443');
+  } catch { return false; }
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'nurauto') return;
 
@@ -381,6 +425,14 @@ chrome.runtime.onConnect.addListener((port) => {
     if (msg?.type === 'CANCEL') {
       const state = jobs.get(msg.jobId);
       if (state) state.cancelled = true;
+      return;
+    }
+
+    if (msg?.type === 'RECOVER_IMAGES') {
+      const jobId = msg.jobId;
+      if (typeof jobId !== 'string' || !/^recover-[a-zA-Z0-9-]{1,100}$/.test(jobId) || !trustedRecoverySender(port)) return;
+      const emit = payload => { try { port.postMessage({ ...payload, jobId }); } catch {} };
+      await recoverVisibleImages(jobId, emit);
       return;
     }
 

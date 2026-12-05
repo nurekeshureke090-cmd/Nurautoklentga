@@ -339,3 +339,37 @@ export function runFlow(
 
   return { promise, cancel: () => cancel() };
 }
+
+/** Read existing images from an already-open Flow tab. Does not submit prompts. */
+export function recoverFlowImages(onCandidate: (media: FlowMedia) => void): { promise: Promise<number>; cancel: () => void } {
+  const jobId = `recover-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  let cancel = () => {};
+  const promise = new Promise<number>((resolve, reject) => {
+    let done = false, count = 0;
+    const cleanup = () => { window.removeEventListener('message', onMessage); clearTimeout(timer); };
+    const fail = (message: string) => { if (done) return; done = true; cleanup(); reject(new Error(message)); };
+    const onMessage = (event: MessageEvent<ExtMessage & { count?: number; cancelled?: boolean }>) => {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const msg = event.data;
+      if (msg?.source !== EXT || msg.jobId !== jobId) return;
+      if (msg.type === 'RECOVERY_ITEM' && msg.id && msg.base64 && /^image\/(png|jpeg|webp|gif)$/i.test(msg.mimeType ?? '') && count < 6 && msg.base64.length <= 21 * 1024 * 1024) {
+        count++; onCandidate({ id: msg.id, mimeType: msg.mimeType!, base64: msg.base64, isVideo: false });
+      } else if (msg.type === 'RECOVERY_DONE') {
+        if (done) return; done = true; cleanup(); resolve(count);
+      } else if (msg.type === 'RECOVERY_ERROR') fail(msg.error || 'Flow rasmlari o‘qilmadi.');
+    };
+    const timer = setTimeout(() => { post({ type: 'CANCEL', jobId }); fail('Flow’dan rasm olish vaqtida tugamadi. Flow oynasini tekshiring.'); }, 120000);
+    window.addEventListener('message', onMessage);
+    cancel = () => { post({ type: 'CANCEL', jobId }); fail('Flow rasmlarini o‘qish to‘xtatildi.'); };
+    post({ type: 'RECOVER_IMAGES', jobId });
+  });
+  return { promise, cancel: () => cancel() };
+}
+
+/** Read-only recovery protocol was added to desktop Chrome bridge 1.4.5. */
+export function supportsFlowImageRecovery(version: string | null): boolean {
+  const match = version?.match(/^(\d+)\.(\d+)\.(\d+)$/);
+  if (!match) return false;
+  const [, a, b, c] = match.map(Number);
+  return a! > 1 || (a === 1 && (b! > 4 || (b === 4 && c! >= 5)));
+}
