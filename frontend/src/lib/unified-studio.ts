@@ -1,4 +1,5 @@
 import type { AIAnalysisResponse, ImageGenerationResponse, ResearchResult, Script, Thumbnail, VideoIdea, VideoIdeasResponse, VoiceoverPart, VoiceoverResponse, VoiceSettings } from '@/types';
+import type { CinematicCardSelection } from './cinematic-card';
 import type { FlowItem, FlowMedia } from './flow-extension';
 
 /** A studio work item is independent of the existing pipeline and its media. */
@@ -27,6 +28,8 @@ export interface StudioWork {
   thumbnailFlowStarted?: boolean;
   /** 1-based timeline positions, reset when the image order changes. */
   motionFrames?: number[];
+  /** User-selected floating image cards; reset if the image order changes. */
+  cinematicCards?: CinematicCardSelection[];
   /** Persisted before starting Flow: interrupted/ambiguous runs cannot be replayed. */
   flowStarted: boolean;
 }

@@ -6,12 +6,14 @@ import { ArrowRight, Check, Film, FolderPlus, Loader2, Sparkles } from 'lucide-r
 import { aiApi, audioApi, audioFileUrl, imageApi, imageFileUrl, researchApi, scriptApi, videoIdeasApi } from '@/lib/api';
 import { usePipeline } from '@/context/PipelineContext';
 import ImageOrderReview from '@/components/dashboard/ImageOrderReview';
+import StudioCinematicCards from '@/components/studio/StudioCinematicCards';
 import StudioUpload from '@/components/studio/StudioUpload';
 import ExperientialSettings from '@/components/ai/ExperientialSettings';
 import StudioThumbnail from '@/components/studio/StudioThumbnail';
 import RemotionPreview from '@/components/montage/RemotionPreview';
 import { useMp4Export } from '@/components/montage/useMp4Export';
 import { imageOrderSlots } from '@/lib/image-order';
+import { applyCinematicCards, type CinematicCardSelection } from '@/lib/cinematic-card';
 import { applyDocumentaryMotion } from '@/lib/documentary-motion';
 import { buildFlowMasterTemplate, cleanSceneDescription, DEFAULT_FLOW_STYLE, pingExtension, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
 import { buildFlowResults } from '@/lib/flow-media-results';
@@ -260,7 +262,7 @@ export default function UnifiedStudioPage() {
       setProgress('Ovoz va rasmlar vaqti tekshirilmoqda…');
       await writes.current;
       const result = await buildSynchronizedTimeline(current.script, current.voiceover, current.image, measureAudioDuration, audioFileUrl, imageFileUrl);
-      const withMotion = { ...result, frames: applyDocumentaryMotion(result.frames, current.motionFrames ?? []) };
+      const withMotion = { ...result, frames: applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []) };
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
       const video = await mp4.start({ frames: withMotion.frames, audioTracks: withMotion.audio, fps: 24, width: 1280, height: 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
@@ -278,6 +280,13 @@ export default function UnifiedStudioPage() {
     setTimeline(null);
     if (mp4.url) setVideoOutdated(true);
     void update({ motionFrames: enabled ? [...new Set([...selected, num])].sort((a, b) => a - b) : selected.filter(n => n !== num) }).catch(() => {});
+  };
+
+  const changeCards = (cards: CinematicCardSelection[]) => {
+    if (!workRef.current || busy || matching || operation.current || storageError) return;
+    setTimeline(null);
+    if (mp4.url) setVideoOutdated(true);
+    void update({ cinematicCards: cards }).catch(() => {});
   };
 
   const currentVoices = languages?.[work?.voice.language ?? 'en']?.voices ?? [];
@@ -327,7 +336,8 @@ export default function UnifiedStudioPage() {
         {work.flowStarted && !work.image && work.media.length === work.prompts.length && <button className="btn btn-secondary" disabled={!!busy || !!storageError} onClick={() => void recoverImages()}>Saqlangan rasmlarni tiklash</button>}
       </section>}
       {(partialImage || (work.image && work.image.complete === false)) && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Olingan rasmlar: {(partialImage ?? work.image)!.totalImages}</h2><p className="text-xs text-amber-200">Natija to‘liq emas. Mavjud rasmlarni saqlab oling; Flow’ga qayta yuborilmaydi.</p><div className="grid max-h-72 grid-cols-2 gap-2 overflow-auto sm:grid-cols-4">{(partialImage ?? work.image)!.images.flatMap(p => (p.shots ?? []).map((src, i) => <a key={`${p.part}-${i}`} href={imageFileUrl(src)} download={`qism-${p.part}-rasm-${i+1}.png`}><img src={imageFileUrl(src)} alt={`${p.part}-qism`} className="aspect-video w-full rounded object-cover"/><span className="text-xs text-yellow-300">Yuklab olish</span></a>))}</div></section>}
-      {work.image && work.image.complete !== false && <section className="space-y-4"><div className={`${section} space-y-2`}><p className="text-xs font-bold text-yellow-400">05 · MOSLASH VA VIDEO</p><p className="text-sm text-gray-300">AI rasm mazmunini ovoz matniga moslaydi. Natija taxminiy; tartib tasdiqlangach ixtiyoriy harakatni tanlab, videoni yig‘ing.</p></div><ImageOrderReview image={work.image} script={work.script ?? null} voiceoverOverride={work.voiceover ?? null} onBusyChange={setMatching} disabled={!!busy} onChange={(image) => { setTimeline(null); setPreviewPosition(null); if (mp4.url) setVideoOutdated(true); void update({ image, motionFrames: [] }).catch(() => {}); }}/>
+      {work.image && work.image.complete !== false && <section className="space-y-4"><div className={`${section} space-y-2`}><p className="text-xs font-bold text-yellow-400">05 · MOSLASH VA VIDEO</p><p className="text-sm text-gray-300">AI rasm mazmunini ovoz matniga moslaydi. Natija taxminiy; tartib tasdiqlangach ixtiyoriy harakatni tanlab, videoni yig‘ing.</p></div><ImageOrderReview image={work.image} script={work.script ?? null} voiceoverOverride={work.voiceover ?? null} onBusyChange={setMatching} disabled={!!busy} onChange={(image) => { setTimeline(null); setPreviewPosition(null); if (mp4.url) setVideoOutdated(true); void update({ image, motionFrames: [], cinematicCards: [] }).catch(() => {}); }}/>
+        {motionSlots && <StudioCinematicCards key={work.id} slots={motionSlots} selections={work.cinematicCards ?? []} motionFrames={selectedMotion} disabled={!!busy || matching || !!storageError} onChange={changeCards}/>}
         {motionSlots && <div className={`${section} space-y-4`}>
           <div><p className="text-xs font-bold text-yellow-400">06 · HUJJATLI KADR HARAKATI</p><h2 className="mt-1 text-lg font-bold text-white">Ayrim rasmlarga yengil aylanish</h2><p className="mt-1 text-sm text-gray-400">Obyekt markazda joylashgan rasmlarni tanlang. Rasmning markazi va xira foni turlicha siljiydi; bu taxminiy 2.5D effekt. Obyekt aniq ajratilmaydi, orqa tomoni yaratilmaydi va bu haqiqiy 180° 3D aylanish emas. Qolgan kadrlar avvalgidek qoladi.</p></div>
           <p className="text-xs text-gray-300">Tanlangan: {selectedMotion.length} ta. Harakat ovoz vaqtini va rasm tartibini o‘zgartirmaydi.</p>
