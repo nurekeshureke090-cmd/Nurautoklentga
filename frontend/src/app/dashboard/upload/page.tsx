@@ -29,8 +29,9 @@ import NextStepCard from '@/components/dashboard/NextStepCard';
 import { ACCENTS } from '@/components/dashboard/accents';
 import UploadLoader from '@/components/animations/UploadLoader';
 import UploadReviewModal from '@/components/dashboard/UploadReviewModal';
-import { videoFileUrl, imageFileUrl, type UploadProgressInfo } from '@/lib/api';
+import { videoFileUrl, imageFileUrl, aiApi, type UploadProgressInfo } from '@/lib/api';
 import { uz } from '@/lib/translations';
+import { metadataFromScript, metadataFromFilename } from '@/lib/upload-metadata';
 import { scriptSignature } from '@/lib/synchronized-timeline';
 import type { PrivacyStatus } from '@/types';
 
@@ -85,6 +86,8 @@ export default function UploadStudioPage() {
   const [privacy, setPrivacy] = useState<PrivacyStatus>('private');
   const [uploading, setUploading] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [metadataBusy, setMetadataBusy] = useState(false);
+  const metadataSource = useRef('');
   const [progress, setProgress] = useState<UploadProgressInfo | null>(null);
   const [etaSeconds, setEtaSeconds] = useState<number | null>(null);
   const [error, setError] = useState('');
@@ -114,37 +117,54 @@ export default function UploadStudioPage() {
   const sourceName = file ? 'Kompyuter' : video ? 'Video studiya' : '—';
   const scriptMatchesVideo = Boolean(!file && video?.scriptSignature && script && video.scriptSignature === scriptSignature(script));
 
+  metadataSource.current = file ? `file:${file.name}:${file.size}:${file.lastModified}` : scriptMatchesVideo && script ? `script:${scriptSignature(script)}` : '';
+
   const effectiveTitle = title.trim() || (scriptMatchesVideo ? script?.title : '') || '';
   const canUpload = (video || file) && effectiveTitle.length > 0 && !uploading;
 
-  /** Pre-fill title/description/tags from the generated script & thumbnail palette */
-  const fillFromScript = useCallback(() => {
-    if (!script) {
-      toast.error(uz.errors.noScript);
+  // Only automatically managed fields may change when the source changes.
+  // Once a field has been edited by the user, even clearing it is intentional.
+  const touched = useRef({ title: false, description: false, tags: false });
+  useEffect(() => {
+    const draft = file ? metadataFromFilename(file.name) : scriptMatchesVideo && script ? metadataFromScript(script) : null;
+    if (!draft) {
+      if (!touched.current.title) setTitle('');
+      if (!touched.current.description) setDescription('');
+      if (!touched.current.tags) setTags([]);
       return;
     }
-    setTitle((prev) => prev || script.title.slice(0, MAX_TITLE));
-    setDescription((prev) => {
-      if (prev) return prev;
-      const hookLine = script.hook ? `${script.hook}\n\n` : '';
-      const partsList = script.structure
-        .map((p) => `${String(p.part).padStart(2, '0')}: ${p.content.split(/[.!?]/)[0]?.trim() ?? ''}`)
-        .join('\n');
-      const credits = '\n\n— NurAuto AI studiya yordamida yaratildi';
-      return `${hookLine}${partsList}${credits}`.slice(0, MAX_DESC);
-    });
-    setTags((prev) => {
-      if (prev.length > 0) return prev;
-      const base = ['hikoyalar', 'qiziqarli', 'uzbekistan'];
-      const words = script.title
-        .toLowerCase()
-        .split(/[^a-zа-яё0-9]+/)
-        .filter((w) => w.length > 3)
-        .slice(0, 4);
-      return [...new Set([...base, ...words])].slice(0, 8);
-    });
-    toast.success('Ma\u2019lumotlar ssenariydan to\u2019ldirildi');
-  }, [script]);
+    if (!touched.current.title) setTitle(draft.title);
+    if (!touched.current.description) setDescription(draft.description);
+    if (!touched.current.tags) setTags(draft.tags);
+  }, [file, scriptMatchesVideo, script]);
+
+  const fillFromScript = useCallback(() => {
+    if (!script || !scriptMatchesVideo) {
+      toast.error('Ssenariy ushbu videoga tegishli ekani tasdiqlanmagan.');
+      return;
+    }
+    const draft = metadataFromScript(script);
+    if (!touched.current.title) setTitle(draft.title);
+    if (!touched.current.description) setDescription(draft.description);
+    if (!touched.current.tags) setTags(draft.tags);
+    toast.success('Tahrirlanmagan maydonlar ssenariydan to‘ldirildi.');
+  }, [script, scriptMatchesVideo]);
+
+  const improveMetadata = async () => {
+    if (!script || !scriptMatchesVideo || metadataBusy) return;
+    if (!window.confirm('Ssenariy matni Experiential Labs’ga yuboriladi. Bu so‘rov pullik bo‘lishi mumkin. Davom etilsinmi?')) return;
+    const source = metadataSource.current;
+    setMetadataBusy(true);
+    try {
+      const result = await aiApi.uploadMetadata(script.title.slice(0, 200), script.structure.map(p => p.audio || p.content || '').join('\n').slice(0, 20000));
+      if (metadataSource.current !== source) { toast.error('Video o‘zgargani uchun AI natijasi qo‘llanmadi.'); return; }
+      if (!touched.current.title) setTitle(result.title);
+      if (!touched.current.description) setDescription(result.description);
+      if (!touched.current.tags) setTags(result.tags);
+      toast.success('AI ma’lumotlari tayyor. Tekshirib chiqing.');
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'AI metadata yaratib bo‘lmadi.'); }
+    finally { setMetadataBusy(false); }
+  };
 
   const onPickFile = (event: ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0] ?? null;
@@ -158,10 +178,6 @@ export default function UploadStudioPage() {
       return;
     }
     setFile(picked);
-    if (!title.trim()) {
-      const clean = picked.name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').trim();
-      if (clean) setTitle(clean.slice(0, MAX_TITLE));
-    }
   };
 
   const addTag = () => {
@@ -175,6 +191,7 @@ export default function UploadStudioPage() {
       toast.error('Ko\u2019pi bilan 12 ta belgi');
       return;
     }
+    touched.current.tags = true;
     setTags((prev) => [...prev, value]);
     setTagDraft('');
   };
@@ -401,7 +418,7 @@ export default function UploadStudioPage() {
         title={t.studioTitle}
         desc={t.studioDesc}
         actions={
-          script ? (
+          scriptMatchesVideo ? (
             <button type="button" onClick={fillFromScript} className="btn btn-secondary btn-sm">
               <Wand2 size={14} /> {t.fillFromScript}
             </button>
@@ -409,6 +426,7 @@ export default function UploadStudioPage() {
         }
       />
 
+      {scriptMatchesVideo && <div className="flex flex-wrap items-center gap-3"><button type="button" disabled={metadataBusy} onClick={() => void improveMetadata()} className="btn btn-secondary btn-sm">{metadataBusy ? 'AI tayyorlamoqda…' : 'Experiential AI bilan yaxshilash'}</button><span className="text-xs text-gray-400">Ixtiyoriy, pullik bo‘lishi mumkin. Avval studiyada Experiential ni yoqing.</span></div>}
       {/* Selected video card */}
       <motion.div
         initial={{ opacity: 0, y: 14 }}
@@ -463,6 +481,7 @@ export default function UploadStudioPage() {
         </button>
       </motion.div>
 
+      <p className="text-sm text-gray-300">{scriptMatchesVideo ? "Sarlavha, tavsif va taglar ushbu videoga bog‘langan ssenariy matnidan avtomatik tuzildi; videoning o‘zi AI bilan tahlil qilinmadi." : file ? "Sarlavha va taglar faqat fayl nomidan tuzildi. Tavsifni o‘zingiz yozing; video mazmuni tahlil qilinmadi." : "Video mazmuni aniqlanmagan; ma’lumotlarni o‘zingiz kiriting."} Tahrirlangan maydonlar avtomatik almashtirilmaydi.</p>
       {!scriptMatchesVideo && <p className="text-sm text-amber-200">Tanlangan video va joriy ssenariy o‘zaro tasdiqlanmagan. Yuklashdan oldin sarlavha, tavsif va videoni tekshiring.</p>}
       {/* Metadata */}
       <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }} className="card">
@@ -478,7 +497,7 @@ export default function UploadStudioPage() {
             <input
               id="upload-title"
               value={title}
-              onChange={(e) => setTitle(e.target.value.slice(0, MAX_TITLE))}
+              onChange={(e) => { touched.current.title = true; setTitle(e.target.value.slice(0, MAX_TITLE)); }}
               placeholder={t.titlePlaceholder}
               maxLength={MAX_TITLE}
               className="input mt-2 w-full"
@@ -496,7 +515,7 @@ export default function UploadStudioPage() {
             <textarea
               id="upload-desc"
               value={description}
-              onChange={(e) => setDescription(e.target.value.slice(0, MAX_DESC))}
+              onChange={(e) => { touched.current.description = true; setDescription(e.target.value.slice(0, MAX_DESC)); }}
               placeholder={t.descPlaceholder}
               rows={5}
               maxLength={MAX_DESC}
@@ -522,7 +541,7 @@ export default function UploadStudioPage() {
                   #{tag}
                   <button
                     type="button"
-                    onClick={() => setTags((prev) => prev.filter((x) => x !== tag))}
+                    onClick={() => { touched.current.tags = true; setTags((prev) => prev.filter((x) => x !== tag)); }}
                     aria-label={`${tag} o'chirish`}
                     className="opacity-60 transition-opacity hover:opacity-100"
                   >
@@ -540,6 +559,7 @@ export default function UploadStudioPage() {
                     addTag();
                   }
                   if (e.key === 'Backspace' && !tagDraft && tags.length > 0) {
+                    touched.current.tags = true;
                     setTags((prev) => prev.slice(0, -1));
                   }
                 }}

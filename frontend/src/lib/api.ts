@@ -1,3 +1,4 @@
+import { gatewayHeaders } from '@/lib/experiential';
 import { narrationOf } from '@/lib/synchronized-timeline';
 /**
  * API Client for NurAuto Backend
@@ -195,6 +196,7 @@ async function apiFetch<T>(
     'Content-Type': 'application/json',
     'X-CSRF-Token': csrfToken,
     'X-Requested-With': 'XMLHttpRequest',
+    ...(['/ai/analyze', '/ai/experiential/models', '/ai/experiential/upload-metadata', '/video-ideas/generate', '/script/generate', '/script/wizard'].includes(endpoint) ? gatewayHeaders() : {}),
     ...(options.headers as Record<string, string>),
   };
 
@@ -387,7 +389,7 @@ export const youtubeApi = {
           if (token) h['Authorization'] = `Bearer ${token}`;
           return h;
         })(),
-        body: JSON.stringify({ videoId, imageUrl }),
+        body: JSON.stringify({ videoId, ...(imageUrl.startsWith('data:image/') ? { imageBase64: imageUrl } : { imageUrl }) }),
       });
       const json = await res.json().catch(() => null);
       return {
@@ -700,6 +702,8 @@ export const researchApi = {
 
 // ===== AI API =====
 export const aiApi = {
+  async uploadMetadata(title: string, script: string): Promise<{title: string; description: string; tags: string[]}> { return apiFetch('/ai/experiential/upload-metadata', { method: 'POST', body: JSON.stringify({ title, script }) }); },
+  async experientialModels(): Promise<{ models: string[] }> { return apiFetch('/ai/experiential/models', { method: 'GET' }); },
   async analyze(research: ResearchResult, signal?: AbortSignal): Promise<AIAnalysisResponse> {
     return apiFetch('/ai/analyze', {
       method: 'POST',

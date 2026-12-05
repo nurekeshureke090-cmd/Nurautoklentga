@@ -1,5 +1,6 @@
 import { AnalysisService } from './analysis.service.js';
 import { GeminiClient } from './gemini.client.js';
+import { GatewayError } from './experiential.client.js';
 import { type ResearchResult } from '../research/research.types.js';
 import { type AIAnalysisResponse, type AnalysisMetrics } from './ai.types.js';
 import { logger } from '../../utils/logger.js';
@@ -18,6 +19,7 @@ export class AIService {
     try {
       return await this.analysisService.analyzeResearch(research);
     } catch (error) {
+      if (error instanceof GatewayError) throw error;
       logger.error('AI analysis failed:', {
         niche: research.niche,
         error: error instanceof Error ? error.message : 'Unknown error',
