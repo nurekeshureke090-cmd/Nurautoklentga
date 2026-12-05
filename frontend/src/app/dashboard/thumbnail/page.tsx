@@ -246,6 +246,10 @@ export default function ThumbnailPage() {
               ? m.base64
               : `data:${m.mimeType || 'image/png'};base64,${m.base64}`;
             generatedDataUrl = dataUri;
+            // Preserve the actual result immediately even if the bridge later disconnects.
+            const updated: Thumbnail = { ...thumb, prompt: activePrompt, imageUrl: dataUri };
+            setThumb(updated);
+            setPipelineThumbnail(updated);
           },
         }
       );
@@ -312,6 +316,7 @@ export default function ThumbnailPage() {
         };
         setThumb(updated);
         setPipelineThumbnail(updated);
+        setError('');
         toast.success('Miniatyura rasmi yuklandi!');
       }
     };
