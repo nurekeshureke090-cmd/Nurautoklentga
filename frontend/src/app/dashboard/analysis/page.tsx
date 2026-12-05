@@ -2,6 +2,8 @@
 
 import { useState, useCallback } from 'react';
 import { aiApi, researchApi } from '@/lib/api';
+import ExperientialSettings from '@/components/ai/ExperientialSettings';
+import { readGateway } from '@/lib/experiential';
 import AnalysisLoader from '@/components/animations/AnalysisLoader';
 import type { AIAnalysisResponse, Niche } from '@/types';
 import { motion } from 'framer-motion';
@@ -51,6 +53,7 @@ export default function AnalysisPage() {
   const [progress, setProgress] = useState<'research' | 'ai'>('research');
   const [error, setError] = useState('');
   const [selectedNiche, setSelectedNiche] = useState('');
+  const [activeProvider, setActiveProvider] = useState('Tanlangan AI');
   const { research: pipelineResearch, setResearch: setPipelineResearch, setAnalysis: setPipelineAnalysis } = usePipeline();
 
   const handleStart = useCallback(async (nicheId: string) => {
@@ -64,6 +67,8 @@ export default function AnalysisPage() {
         research = await researchApi.analyzeNiche(nicheId);
         setPipelineResearch(research);
       }
+      const gateway = readGateway();
+      setActiveProvider(gateway.enabled ? `Experiential · ${gateway.model}` : 'Standart AI');
       setProgress('ai');
       const result = await aiApi.analyze(research);
       setAnalysis(result);
@@ -88,7 +93,7 @@ export default function AnalysisPage() {
           <p className="section-desc mx-auto max-w-md">
             {progress === 'research'
               ? `${t.collectData} ${nicheNamesUz[selectedNiche] ?? selectedNiche}`
-              : t.geminiAnalyzing}
+              : `${activeProvider} ma’lumotlarni tahlil qilmoqda`}
           </p>
         </div>
         <AnalysisLoader />
@@ -115,6 +120,8 @@ export default function AnalysisPage() {
           title={t.aiMarket}
           desc={t.selectDesc}
         />
+
+        <ExperientialSettings/>
 
         {pipelineResearch && (
           <div className="card border-emerald-500/[0.12] bg-emerald-500/[0.03] flex items-center gap-4">

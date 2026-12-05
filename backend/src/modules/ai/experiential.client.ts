@@ -14,7 +14,9 @@ export function gatewaySelection(req: Request): { key: string; model: string } |
 }
 function statusError(status: number): GatewayError {
   if (status === 401 || status === 403) return new GatewayError('Experiential kaliti yoki modelga ruxsatni tekshiring.', 403);
-  if (status === 402 || status === 429) return new GatewayError('Experiential balans yoki so‘rov limiti tugagan.', 429);
+  if (status === 402) return new GatewayError('Experiential to‘lovni talab qildi (HTTP 402). Hisobingizdagi balans va to‘lov holatini tekshiring.', 402);
+  if (status === 429) return new GatewayError('Experiential so‘rovni chekladi (HTTP 429). Biroz kuting; davom etsa hisob limiti yoki tanlangan model holatini tekshiring.', 429);
+  if (status === 400 || status === 404) return new GatewayError(`Experiential so‘rovni yoki modelni qabul qilmadi (HTTP ${status}). Model ID va hisobga ruxsatni tekshiring.`, 502);
   return new GatewayError(`Experiential xizmati javob bermadi (HTTP ${status}).`, 502);
 }
 export class ExperientialClient extends GeminiClient {

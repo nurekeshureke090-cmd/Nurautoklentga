@@ -26,13 +26,14 @@ export default function ExperientialSettings() {
   };
   const input = 'mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white';
   return <details className="rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6">
-    <summary className="cursor-pointer font-semibold text-white">Matn AI · Experiential Labs gateway</summary>
+    <summary className="cursor-pointer font-semibold text-white"><span>Matn AI · Experiential Labs gateway</span><span className="mt-2 block text-sm font-normal text-gray-300" role="status">{settings.enabled ? <>Tanlangan: <strong className="text-violet-300">Experiential · {settings.model || 'model kiritilmagan'}</strong>{!settings.key.trim() && ' — API kalit kiritilmagan'}</> : 'Tanlangan: standart AI (server sozlamalari)'}</span></summary>
     <div className="mt-4 space-y-3 text-sm text-gray-300">
+      <p>Experiential yoqilganida xato chiqsa, Gemini yoki boshqa xizmatga avtomatik o‘tilmaydi.</p>
       <p>Yoqilsa, tadqiqot tahlili, g‘oyalar va ssenariy shu gatewayga yuboriladi. Har bir yaratish pullik bo‘lishi mumkin; mavjud loyihalarni ko‘rish to‘lov qilmaydi. Model mavjudligi hisobingizga bog‘liq.</p>
       <label className="flex items-center gap-2"><input type="checkbox" checked={settings.enabled} onChange={e => change({enabled: e.target.checked})}/> Experiential ni yoqish va yaratiladigan so‘rovlar xarajatini qabul qilish</label>
       <label className="block">Yangi API kalit (chatga yubormang)<input className={input} type="password" autoComplete="off" value={settings.key} onChange={e => change({key: e.target.value})}/></label>
       <p className="text-xs text-amber-200">Kalit faqat shu tabning sessiya xotirasida saqlanadi va AI so‘rovlarida sayt serveri orqali Experiential’ga yuboriladi. Brauzerdagi skriptlar unga kira olishi mumkin; umumiy qurilmada foydalanmang. Tab yopilganda tozalanadi.</p>
-      <label className="block">Model ID<input className={input} value={settings.model} onChange={e => change({model: e.target.value})} list="experiential-models" placeholder="gpt-6-luna"/></label>
+      <label className="block">Model ID<input className={input} value={settings.model} maxLength={120} onChange={e => change({model: e.target.value})} list="experiential-models" placeholder="gpt-6-luna"/></label>
       <datalist id="experiential-models">{models.map(m => <option value={m} key={m}/>)}</datalist>
       <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={() => void fetchModels()}>{loading ? 'Yuklanmoqda…' : 'Hisobimdagi modellarni olish'}</button>
       <p className="text-xs">Ro‘yxatdan tanlang yoki gateway katalogidagi model ID sini kiriting. gpt-6-luna — gateway modeli; Claude deb ko‘rsatilmaydi.</p>
