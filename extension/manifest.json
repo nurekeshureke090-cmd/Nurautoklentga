@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NurAuto Flow Bridge",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "description": "NurAuto studiyasidan Google Flow (flow.google.com) ga barcha promptlarni bitta ro'yxatda (20 talik batch) yuborib, limitdan so'ng avtomatik 'Next' (8 tadan) bosib rasmlarni qaytaradi.",
   "permissions": ["tabs", "storage", "scripting"],
   "host_permissions": [

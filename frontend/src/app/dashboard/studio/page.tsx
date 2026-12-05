@@ -184,7 +184,7 @@ export default function UnifiedStudioPage() {
     if (!workRef.current || busy || matching || operation.current || storageError) throw new Error('Avval joriy ish tugashini kuting va xotirani tekshiring.');
     operation.current = true; setBusy(kind); setError(''); setProgress('Miniatyura tayyorlanmoqda…');
     try { await task(setProgress); setProgress('Miniatyura bo‘limi tayyor.'); }
-    catch (e) { if (!(e instanceof DOMException && e.name === 'AbortError')) setError(e instanceof Error ? e.message : 'Miniatyura ishi tugamadi.'); else setProgress('Miniatyura ishi to‘xtatildi.'); throw e; }
+    catch (e) { if (!(e instanceof DOMException && e.name === 'AbortError')) { setProgress(''); setError(e instanceof Error ? e.message : 'Miniatyura ishi tugamadi.'); } else setProgress('Miniatyura ishi to‘xtatildi.'); throw e; }
     finally { operation.current = false; setBusy(''); }
   };
 
