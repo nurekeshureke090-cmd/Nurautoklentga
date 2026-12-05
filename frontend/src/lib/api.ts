@@ -208,6 +208,9 @@ async function apiFetch<T>(
   }
 
   const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (options.signal?.aborted) controller.abort();
+  else options.signal?.addEventListener('abort', onAbort, { once: true });
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
@@ -217,8 +220,6 @@ async function apiFetch<T>(
       signal: controller.signal,
       credentials: 'include', // for httpOnly cookies (refresh token)
     });
-
-    clearTimeout(timeoutId);
 
     // Handle token refresh on 401
     if (response.status === 401 && endpoint !== '/auth/refresh') {
@@ -241,12 +242,15 @@ async function apiFetch<T>(
 
     return data.data;
   } catch (error) {
-    clearTimeout(timeoutId);
     if (error instanceof ApiError) throw error;
+    if (options.signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
     if (error instanceof DOMException && error.name === 'AbortError') {
       throw new ApiError(408, 'Request timed out. Please try again.');
     }
     throw new ApiError(0, 'Network error. Please check your connection.');
+  } finally {
+    clearTimeout(timeoutId);
+    options.signal?.removeEventListener('abort', onAbort);
   }
 }
 
@@ -676,7 +680,7 @@ export const researchApi = {
     return apiFetch('/research/niches');
   },
 
-  async analyzeNiche(niche: string): Promise<ResearchResult> {
+  async analyzeNiche(niche: string, signal?: AbortSignal): Promise<ResearchResult> {
     const token = isYouTubeConnected() ? loadToken()?.accessToken : undefined;
     if (token && typeof window !== 'undefined') {
       const backend = new URL(API_BASE, window.location.origin);
@@ -689,16 +693,18 @@ export const researchApi = {
       method: 'POST',
       headers: token ? { 'X-YouTube-Access-Token': token } : {},
       body: JSON.stringify({ niche: sanitizeInput(niche) }),
+      signal,
     }, API_BASE, 180_000);
   },
 };
 
 // ===== AI API =====
 export const aiApi = {
-  async analyze(research: ResearchResult): Promise<AIAnalysisResponse> {
+  async analyze(research: ResearchResult, signal?: AbortSignal): Promise<AIAnalysisResponse> {
     return apiFetch('/ai/analyze', {
       method: 'POST',
       body: JSON.stringify({ research }),
+      signal,
     });
   },
 };
@@ -777,11 +783,13 @@ export const thumbnailApi = {
   async generate(
     idea: VideoIdeasResponse['ideas'][0],
     research: ResearchResult,
-    analysis: AIAnalysisResponse['analysis']
+    analysis: AIAnalysisResponse['analysis'],
+    signal?: AbortSignal
   ): Promise<{ thumbnail: Thumbnail }> {
     return apiFetch('/thumbnail/generate', {
       method: 'POST',
       body: JSON.stringify({ idea, research, analysis }),
+      signal,
     });
   },
 };

@@ -6,6 +6,7 @@ import { ArrowRight, Check, Film, FolderPlus, Loader2, Sparkles } from 'lucide-r
 import { aiApi, audioApi, audioFileUrl, imageApi, imageFileUrl, researchApi, scriptApi, videoIdeasApi } from '@/lib/api';
 import { usePipeline } from '@/context/PipelineContext';
 import ImageOrderReview from '@/components/dashboard/ImageOrderReview';
+import StudioThumbnail from '@/components/studio/StudioThumbnail';
 import RemotionPreview from '@/components/montage/RemotionPreview';
 import { useMp4Export } from '@/components/montage/useMp4Export';
 import { imageOrderSlots } from '@/lib/image-order';
@@ -83,6 +84,7 @@ export default function UnifiedStudioPage() {
       ideas: pipeline.ideas ?? undefined, idea: pipeline.selectedIdea ?? undefined,
       script: pipeline.script ?? undefined, voiceover: pipeline.voiceover ?? undefined,
       audioParts: pipeline.voiceover?.parts ?? [], image: pipeline.image ?? undefined,
+      thumbnail: pipeline.thumbnail ?? undefined,
       flowStarted: Boolean(pipeline.image),
     } : base;
     try {
@@ -171,6 +173,14 @@ export default function UnifiedStudioPage() {
       }
       await refreshList(); setProgress('Ssenariy va ovoz tayyor. Flow yuborishni tasdiqlashingiz kutilmoqda.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Tayyorlash tugamadi.'); }
+    finally { operation.current = false; setBusy(''); }
+  };
+
+  const runThumbnailTask = async (kind: string, task: (progress: (message: string) => void) => Promise<void>) => {
+    if (!workRef.current || busy || matching || operation.current || storageError) throw new Error('Avval joriy ish tugashini kuting va xotirani tekshiring.');
+    operation.current = true; setBusy(kind); setError(''); setProgress('Miniatyura tayyorlanmoqda…');
+    try { await task(setProgress); setProgress('Miniatyura bo‘limi tayyor.'); }
+    catch (e) { if (!(e instanceof DOMException && e.name === 'AbortError')) setError(e instanceof Error ? e.message : 'Miniatyura ishi tugamadi.'); else setProgress('Miniatyura ishi to‘xtatildi.'); throw e; }
     finally { operation.current = false; setBusy(''); }
   };
 
@@ -279,9 +289,9 @@ export default function UnifiedStudioPage() {
     <header className="space-y-2"><p className="text-xs font-bold tracking-[0.2em] text-yellow-400">NURAUTO · YAGONA ISH JOYI</p><h1 className="text-2xl font-extrabold text-white sm:text-3xl">Bitta joyda video yarating</h1><p className="max-w-3xl text-sm text-gray-400">Nisha va davomiylikni tanlang. G‘oyani siz tanlaysiz; ssenariy, ovoz va kadr rejasi ketma-ket tayyorlanadi. Flow va AI uchun avval tasdiq so‘raladi.</p></header>
     <div className={`${section} flex flex-wrap items-end gap-3`}>
       <button type="button" className="btn btn-primary" disabled={!!busy || matching} onClick={() => void makeWork()}><FolderPlus size={16}/> Yangi ish</button>
-      <button type="button" className="btn btn-secondary" disabled={!!busy || matching || !pipeline.script} onClick={() => void makeWork(true)}>Mavjud ssenariy va rasmlarni olish</button>
+      <button type="button" className="btn btn-secondary" disabled={!!busy || matching || !pipeline.script} onClick={() => void makeWork(true)}>Mavjud ishni olish</button>
       {works.length > 0 && <label className="min-w-48 flex-1 text-xs text-gray-300">Saqlangan ishlar<select aria-label="Saqlangan ishlar" className={field} disabled={!!busy || matching} value={work?.id ?? ''} onChange={(e) => void switchWork(e.target.value)}>{works.map((item) => <option key={item.id} value={item.id}>{item.label} · {item.images} rasm</option>)}</select></label>}
-      <p className="w-full text-xs text-gray-400">Yangi ish alohida saqlanadi; avvalgi loyihalaringiz o‘chirilmaydi. Brauzer ma’lumotlari tozalansa saqlangan fayllar ham o‘chishi mumkin.</p>
+      <a href="#miniatyura" className="text-sm text-yellow-300 underline">Miniatyuraga o‘tish ↓</a><p className="w-full text-xs text-gray-400">Mavjud ishni olsangiz, ssenariy, ovoz, rasmlar va miniatyurasi nusxalanadi; avvalgi loyihalaringiz o‘chirilmaydi. Brauzer ma’lumotlari tozalansa saqlangan fayllar ham o‘chishi mumkin.</p>
     </div>
     {storageError && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{storageError}</p>}
     {error && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{error}</p>}
@@ -306,6 +316,7 @@ export default function UnifiedStudioPage() {
         {!work.voiceover && <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ovozni yaratishda davom etish</button>}
         {imported && !work.image && <p className="text-xs text-amber-300">Kadr rejasi uchun avval tadqiqot va tahlil kerak. Mavjud loyiha alohida bo‘limda o‘zgarishsiz qoladi.</p>}
       </section>}
+      <StudioThumbnail key={work.id} work={work} update={update} runTask={runThumbnailTask} disabled={!!busy || matching || !!storageError} active={busy.startsWith('thumbnail-')} progress={progress}/>
       {work.voiceover && !work.prompts && !work.image && <section className={`${section} space-y-3`}><p className="text-xs font-bold text-yellow-400">04 · KADR REJASI</p><label className="block text-sm text-gray-300">Bir kadr uchun maqsadli soniya<input className={`${field} max-w-40`} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label><p className="text-xs text-gray-400">Haqiqiy ovoz uzunligidan hisoblanadi; qismlar chegarasi va 200 rasm limiti sabab vaqt taxminiy.</p><button className="btn btn-primary" disabled={!!busy || !!storageError || imported} onClick={() => void prepare()}>Kadr rejasini tayyorlash</button></section>}
       {work.prompts && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">04 · GOOGLE FLOW</p><h2 className="text-lg font-bold text-white">{work.prompts.length} ta rasm rejada</h2><label className="block text-xs text-gray-300">Rasm uslubi<textarea className={`${field} min-h-24`} value={work.style} disabled={!!busy || work.flowStarted} onChange={e => void update({ style: e.target.value })}/></label><details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Kadr promptlarini ko‘rish</summary><div className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs">{work.prompts.map(p => p.prompt).join('\n\n')}</div></details>
         {!work.flowStarted ? <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void startFlow()}>Flow’da rasmlarni yaratish</button> : <p className="text-sm text-amber-200">Flow ishga tushirilgan: {work.image?.totalImages ?? work.media.length}/{work.prompts.length} rasm olindi. Takroriy yuborish avtomatik qilinmaydi; to‘xtab qolsa Flow oynasidagi rasmlarni saqlang.</p>}
