@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         NurAuto Flow Bridge (v1.4.0 — #01..#NN Shablon + Auto "continue" har 6 ta rasmda)
 // @namespace    https://nurautoklentga.vercel.app/
-// @version      1.5.1
+// @version      1.5.2
 // @description  flow.google.com da "+ Новый проект" bosadi, #01..#NN shablonni bitta xabarda yuboradi va har 6 ta rasmdan keyin avtomatik "continue" yozib oxirigacha generatsiya qiladi.
 // @author       NurAuto
 // @match        https://nurautoklentga.vercel.app/*
@@ -21,7 +21,7 @@
 (function () {
   'use strict';
 
-  const VERSION = '1.5.1';
+  const VERSION = '1.5.2';
   const JOB_KEY = 'nurauto_flow_job_v1';
   const EVENT_KEY = 'nurauto_flow_event_v1';
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
@@ -649,7 +649,8 @@
         for (const src of currentUrls) {
           if (baselineSet.has(src) || capturedSet.has(src)) continue;
           const itemIndex = job.capturedCount || 0;
-          const targetItem = job.items[Math.min(itemIndex, job.items.length - 1)];
+          if (itemIndex >= job.items.length) break;
+          const targetItem = job.items[itemIndex];
 
           try {
             const mediaData = await fetchAsBase64(src);
@@ -667,8 +668,8 @@
               isVideo: false,
             });
           } catch {
-            // Do not count a media item until it was actually fetched.
-            continue;
+            // Retry this result first; skipping it shifts every later image.
+            break;
           }
 
           emitToStudio({

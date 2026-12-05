@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
+import Link from 'next/link';
 import toast from 'react-hot-toast';
 import {
   Play,
@@ -99,6 +100,10 @@ export default function MontagePage() {
     setSyncError('');
     setSyncLoading(false);
     if (!project || !scenes.length || !matchingFlowFrames) return;
+    if (!flowImages?.orderVerified) {
+      setSyncError('Rasm tartibi tasdiqlanmagan. Rasm studiyasida kadrlarni tekshirib, kerak bo‘lsa almashtiring.');
+      return;
+    }
     if (!voiceover || voiceover.sceneProjectId !== project.id) {
       setSyncError('Bu sahna rejasi uchun ovoz kerak. Ovoz studiyasida «Sahnalar uchun ovoz»ni yarating.');
       return;
@@ -109,7 +114,7 @@ export default function MontagePage() {
       .catch((err) => { if (!cancelled) setSyncError(err instanceof Error ? err.message : String(err)); })
       .finally(() => { if (!cancelled) setSyncLoading(false); });
     return () => { cancelled = true; };
-  }, [project, scenes, matchingFlowFrames, voiceover]);
+  }, [project, scenes, matchingFlowFrames, flowImages?.orderVerified, voiceover]);
 
   /** Preview uchun kadrlar (har 6s) */
   const montageFrames: MontageFrameItem[] = useMemo(() => {
@@ -236,7 +241,7 @@ export default function MontagePage() {
         </p>
       )}
       {syncLoading && <p className="text-sm text-violet-200">Sahna ovozlari davomiyligi tekshirilmoqda…</p>}
-      {syncError && <p role="alert" className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-200">{syncError}</p>}
+      {syncError && <p role="alert" className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-200">{syncError} <Link href="/dashboard/image" className="underline">Rasm studiyasiga o‘tish</Link></p>}
       {!matchingFlowFrames && <p className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-200">Shu sahna rejasidan Flow’ga o‘tib olingan rasmlar talab qilinadi. Eksportdan oldin kadrlar tartibini tekshiring.</p>}
       {sync && <p className="text-sm text-violet-200">Ovoz va sahnalar ulandi. Har sahnadagi kadrlar shu sahna ovozi davomiyligiga teng taqsimlanadi.</p>}
       {/* ── Preview ── */}

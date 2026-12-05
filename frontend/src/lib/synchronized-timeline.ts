@@ -25,11 +25,13 @@ export async function buildSynchronizedTimeline(
     throw new Error('Rasmlar bu ssenariyga bog‘lanmagan. Ularni ssenariydan qayta tanlang yoki yarating. Sahna rejasidan yaratilgan rasmlar Montaj uchun.');
   }
   if (image.complete === false) throw new Error('Ba’zi rasmlar olinmagan. To‘liq kadrlar kerak.');
+  if (!image.orderVerified) throw new Error('Rasm tartibi tasdiqlanmagan. Rasm studiyasida har bir raqamni tekshirib, kerak bo‘lsa almashtiring.');
   const audioMap = new Map(voiceover.parts.map((p) => [p.part, p]));
   const imageMap = new Map(image.images.map((p) => [p.part, p]));
   if (audioMap.size !== voiceover.parts.length || imageMap.size !== image.images.length || new Set(script.structure.map((p) => p.part)).size !== script.structure.length) {
     throw new Error('Takrorlangan qism raqami bor — ssenariy va natijalarni tekshiring.');
   }
+  if (image.images.some((part) => !script.structure.some((p) => p.part === part.part))) throw new Error('Rasmlar orasida bu ssenariyga tegishli bo‘lmagan qism bor.');
   const frames: SyncFrame[] = [];
   const audio: SyncAudio[] = [];
   let cursor = 0;

@@ -13,7 +13,7 @@ const script: Script = {
 const voice = (part: number, text: string, url: string) => ({ part, text, audioUrl: url, audioPath: url, voice: 'x', language: 'en', format: 'mp3', size: 1 });
 const voiceover: VoiceoverResponse = { parts: [voice(1, 'spoken one', 'a'), voice(2, 'spoken two', 'b')], totalParts: 2, totalSize: 2, language: 'en', generatedAt: '' };
 const image: ImageGenerationResponse = {
-  sourceKind: 'script', scriptSignature: scriptSignature(script), complete: true, totalImages: 3,
+  orderVerified: true, sourceKind: 'script', scriptSignature: scriptSignature(script), complete: true, totalImages: 3,
   images: [
     { ...script.structure[0]!, imagePrompt: 'first', shots: ['i1', 'i2'] },
     { ...script.structure[1]!, imagePrompt: 'second', shots: ['i3'] },

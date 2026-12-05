@@ -50,6 +50,7 @@ import {
 import { uz } from '@/lib/translations';
 import { buildFlowResults } from '@/lib/flow-media-results';
 import { scriptSignature } from '@/lib/synchronized-timeline';
+import ImageOrderReview from '@/components/dashboard/ImageOrderReview';
 
 const t = uz.image;
 const VIOLET = ACCENTS.violet;
@@ -304,7 +305,7 @@ export default function ImageStudioPage() {
       }
 
       const finalCount = imageParts.reduce((sum, p) => sum + (p.shots?.length ?? 0), 0);
-      setImage({ images: imageParts, totalImages: finalCount, sourceKind: 'script', scriptSignature: scriptSignature(script), complete: finalCount === totalShots });
+      setImage({ images: imageParts, totalImages: finalCount, sourceKind: 'script', scriptSignature: scriptSignature(script), complete: finalCount === totalShots, orderVerified: finalCount === totalShots });
       setActiveShot({});
       toast.success(`${imageParts.length} ${t.partsCount} · ${finalCount} ${t.shotsCount}`, { id: 'image-gen' });
     } catch (err) {
@@ -682,6 +683,7 @@ export default function ImageStudioPage() {
           </p>
         </motion.div>
 
+        <ImageOrderReview image={image} script={script} onChange={setImage} />
         <div className="space-y-4">
           <p className="section-eyebrow">{t.partsTitle}</p>
           <div className="grid gap-5 sm:grid-cols-2">

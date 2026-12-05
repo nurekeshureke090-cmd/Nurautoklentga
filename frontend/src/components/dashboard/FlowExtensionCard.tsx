@@ -82,7 +82,7 @@ export default function FlowExtensionCard({ status, version, onRecheck, accent }
               href="/extension/nurauto-flow.user.js"
               className="btn btn-secondary btn-sm justify-center"
             >
-              <Download size={13} /> Tampermonkey skriptini o‘rnatish / yangilash (v1.5.1)
+              <Download size={13} /> Tampermonkey skriptini o‘rnatish / yangilash (v1.5.2)
             </a>
             <a
               href="/extension/nurauto-flow-extension.zip"
