@@ -115,12 +115,12 @@ test('truncated prompt is not accepted as complete', async () => {
 });
 
 const monitoring = source.slice(source.indexOf('  let busy = false;'), source.indexOf('\n  setInterval(processActiveJob'));
-function monitor(job) {
+function monitor(job, urls = [], fetchMedia = async () => ({ base64: 'YQ==', mimeType: 'image/png' })) {
   const calls = { messages: [], sends: [], banners: [] };
   const context = vm.createContext({
     getStore: () => job,
     setStore: (_key, value) => { job = value; },
-    JOB_KEY: 'job', getGeneratedImageUrls: () => [], findPromptInput: () => ({}),
+    JOB_KEY: 'job', getGeneratedImageUrls: () => urls, fetchAsBase64: fetchMedia, findPromptInput: () => ({}),
     findNewProjectButton: () => null, isFlowGenerating: () => false,
     showFloatingBanner: (text) => calls.banners.push(text),
     emitToStudio: (message) => calls.messages.push(message),
@@ -154,4 +154,23 @@ test('continue is sent once after six captured images', async () => {
   assert.equal(calls.sends.join(','), 'continue');
   await context.run();
   assert.equal(calls.sends.length, 1);
+});
+
+
+test('failed first image is retried without assigning later images to the wrong prompt', async () => {
+  const now = Date.now();
+  const { calls, context } = monitor({ id: 'a', items: [{ id: '1' }, { id: '2' }], stage: 'monitoring_batches', createdAt: now, lastSentAt: now, lastNewImageAt: now }, ['first', 'second'], async (src) => {
+    if (src === 'first') throw new Error('failed');
+    return { base64: 'YQ==', mimeType: 'image/png' };
+  });
+  await context.run();
+  assert.equal(calls.messages.filter((message) => message.type === 'ITEM').length, 0);
+});
+
+test('extra Flow images do not get assigned repeatedly to the last prompt', async () => {
+  const now = Date.now();
+  const { calls, context } = monitor({ id: 'a', items: [{ id: '1' }], stage: 'monitoring_batches', createdAt: now, lastSentAt: now, lastNewImageAt: now }, ['first', 'extra']);
+  await context.run();
+  assert.equal(calls.messages.filter((message) => message.type === 'ITEM').length, 1);
+  assert.equal(calls.messages.find((message) => message.type === 'ITEM').id, '1');
 });

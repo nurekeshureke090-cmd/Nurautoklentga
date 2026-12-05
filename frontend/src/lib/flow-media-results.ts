@@ -35,7 +35,17 @@ export function buildFlowResults(
       shots: entries.map((e) => e.url), shotPrompts: entries.map((e) => e.prompt),
     };
   });
+  // Keep the original prompt sequence, even if part numbers or delivery order differ.
+  // The bridge cannot prove which Flow result corresponds to which number.
+  const slotsById = new Map<string, { part: number; shot: number }>();
+  for (const [part, entries] of groups) {
+    entries.sort((a, b) => a.index - b.index);
+    entries.forEach((entry, shot) => slotsById.set(`${part}-${entry.index}`, { part, shot }));
+  }
+  const orderSlots = items.map((item) => slotsById.get(item.id));
   return {
+    orderVerified: false,
+    ...(orderSlots.every((slot) => slot != null) ? { orderSlots: orderSlots as Array<{ part: number; shot: number }> } : {}),
     images, totalImages: images.reduce((n, p) => n + (p.shots?.length ?? 0), 0),
     ...(sceneProjectId && scenePromptList ? { sceneProjectId, scenePromptList, sceneFrames } : {}),
   };

@@ -447,7 +447,7 @@ export default function VideoStudioPage() {
       )}
 
       {timelineLoading && <p className="text-sm text-violet-200">Ovoz fayllari va davomiylik tekshirilmoqda…</p>}
-      {timelineError && <div role="alert" className="rounded-xl border border-amber-500/30 p-4 text-sm text-amber-200">{timelineError}</div>}
+      {timelineError && <div role="alert" className="rounded-xl border border-amber-500/30 p-4 text-sm text-amber-200">{timelineError} <Link href="/dashboard/image" className="underline">Rasm studiyasiga o‘tish</Link></div>}
       {timeline && (
         <div className="card space-y-3">
           <p className="text-sm text-violet-200">Ssenariy va ovoz qismlar bo‘yicha tekshirildi. Har qismdagi kadrlar shu qism ovozining haqiqiy davomiyligiga teng taqsimlanadi; aniq gapga mosligini ko‘rib chiqing.</p>

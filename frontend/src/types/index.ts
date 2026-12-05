@@ -351,6 +351,9 @@ export interface ImageGenerationResponse {
   sceneProjectId?: string;
   scenePromptList?: string;
   sceneFrames?: Array<string | null>;
+  /** Flow arrives in discovery order, which may differ from numbered prompt order. */
+  orderVerified?: boolean;
+  orderSlots?: Array<{ part: number; shot: number }>;
 }
 
 // Video (final assembly module — FFmpeg)
