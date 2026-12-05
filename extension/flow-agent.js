@@ -294,6 +294,27 @@
     return false;
   }
 
+  function normalizePrompt(text) {
+    return String(text || '').normalize('NFKC').replace(/[\s\u200b-\u200d\ufeff]+/gu, '');
+  }
+
+  function countPromptMessages(text) {
+    const needle = normalizePrompt(text);
+    if (!needle || !document.body) return 0;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const parts = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const parent = node.parentElement;
+      if (!parent || parent.closest('textarea, input, [contenteditable]:not([contenteditable="false"])')) continue;
+      parts.push(node.nodeValue || '');
+    }
+    const haystack = normalizePrompt(parts.join(''));
+    let count = 0, offset = 0;
+    while ((offset = haystack.indexOf(needle, offset)) !== -1) { count++; offset += needle.length; }
+    return count;
+  }
+
   function setInputValue(el, text) {
     el.focus();
 
@@ -422,16 +443,18 @@
       return { ok: false, busy: true, error: 'Flow band' };
     }
 
+    // Exclude older identical messages before inserting or clicking.
+    const beforeMessages = countPromptMessages(text);
+    const messageAppeared = () => countPromptMessages(text) > beforeMessages;
     setInputValue(input, text);
     await sleep(600);
 
-    if (isFlowGenerating()) {
-      return { ok: false, busy: true, error: 'Flow band' };
+    if (isFlowGenerating() || messageAppeared()) {
+      return { ok: true };
     }
 
-    const normalize = (value) => value.replace(/\s+/g, ' ').trim();
     const readInput = () => input.isContentEditable ? (input.innerText || input.textContent || '') : input.value || '';
-    if (normalize(readInput()) !== normalize(text)) {
+    if (normalizePrompt(readInput()) !== normalizePrompt(text) && normalizePrompt(input.textContent || '') !== normalizePrompt(text)) {
       return { ok: false, error: 'Prompt maydonga to‘liq kiritilmadi. Flow oynasini tekshiring.' };
     }
     const btn = findSubmitButton(input);
@@ -440,11 +463,13 @@
     simulateClick(btn); // exactly once; never retry an unconfirmed submission
     for (let i = 0; i < 20; i++) {
       await sleep(250);
-      if (isFlowGenerating() || normalize(readInput()) !== normalize(text) || getGeneratedImageUrls().some((url) => !baselineUrls.includes(url))) {
+      if (isFlowGenerating() || messageAppeared() || normalizePrompt(readInput()) !== normalizePrompt(text) || getGeneratedImageUrls().some((url) => !baselineUrls.includes(url))) {
         return { ok: true, urls: baselineUrls };
       }
     }
-    return { ok: false, error: 'Flow yuborishni tasdiqlamadi. Qayta yuborishdan oldin Flow oynasini tekshiring.' };
+    // A click happened. Do not send again: the background must keep watching
+    // the pre-send snapshot for a late Flow result rather than declaring failure.
+    return { ok: false, clicked: true, error: 'Yuborish tasdiqlanmadi; Flow natijasi kutilmoqda.' };
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, respond) => {

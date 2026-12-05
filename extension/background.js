@@ -173,7 +173,12 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
 
   // Snapshot baseline URLs before sending master prompt
   const snapRes = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
-  const baselineSet = new Set(snapRes?.urls || []);
+  if (!snapRes?.ok || !Array.isArray(snapRes.urls)) {
+    emit({ type: 'ERROR', error: 'Flow rasmlari holatini aniqlab bo‘lmadi. Prompt yuborilmadi; Flow sahifasini yangilang.' });
+    jobs.delete(jobId);
+    return;
+  }
+  const baselineSet = new Set(snapRes.urls);
   const capturedSet = new Set();
   let capturedCount = 0;
   const fetchFailures = new Map();
@@ -184,9 +189,9 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   const masterPrompt = buildMasterBatchPrompt(items, customMasterPrompt, flowConfig);
   const sendRes = await chrome.tabs
     .sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: masterPrompt, flowConfig })
-    .catch((err) => ({ ok: false, error: err?.message }));
+    .catch((err) => ({ ok: false, clicked: true, error: err?.message }));
 
-  if (!sendRes?.ok) {
+  if (!sendRes?.ok && !sendRes?.clicked) {
     emit({
       type: 'ERROR',
       error: sendRes?.error || 'Master promptni yuborib bo\'lmadi',
@@ -204,7 +209,9 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     done: 0,
     total,
     batchSize: flowConfig.batchSize,
-    message: `#01..#${String(total).padStart(2, '0')} shablon yuborildi (har 6 ta rasmdan keyin avto "continue")...`,
+    message: sendRes?.ok
+      ? `#01..#${String(total).padStart(2, '0')} shablon yuborildi (har 6 ta rasmdan keyin avto "continue")...`
+      : 'Yuborish tasdiqlanmadi; Flow natijasi qayta yubormasdan kutilmoqda...',
   });
 
   while (capturedCount < total && !state.cancelled) {
@@ -287,14 +294,14 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
 
     const nextRes = await chrome.tabs
       .sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: replyText })
-      .catch(() => null);
+      .catch(() => ({ ok: false, clicked: true }));
 
-    if (!nextRes?.ok) {
+    if (!nextRes?.ok && !nextRes?.clicked) {
       emit({ type: 'ERROR', error: nextRes?.error || 'Flow davom ettirish tasdiqlanmadi. Flow oynasini tekshiring.' });
       jobs.delete(jobId);
       return;
     }
-    if (nextRes?.ok) {
+    if (nextRes?.ok || nextRes?.clicked) {
       batchesSent++;
       capturedAtLastContinue = capturedCount;
       lastProgressAt = Date.now();
@@ -304,7 +311,8 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
         done: capturedCount,
         total,
         batchSize: flowConfig.batchSize,
-        message: asking
+        message: !nextRes.ok ? 'Davom ettirish tasdiqlanmadi, natija qayta yubormasdan kutilmoqda...'
+          : asking
           ? `Flow so'radi — "${replyText}" yuborildi (${capturedCount}/${total})`
           : `Davom etish yuborildi (${capturedCount}/${total})...`,
       });

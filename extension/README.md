@@ -15,4 +15,4 @@ Rasmlar NurAuto brauzeriga kelib, IndexedDB xotirasiga saqlanadi; Vercel serveri
 
 Sahna rejasidan Flow'ga o'tilsa, shu loyiha va o'zgarmagan rejaning kadrlari Montaj ko'rinishiga ulanadi. Flow natijalarni qanday tartibda ko'rsatishiga qarab, eksportdan oldin ularning tartibini tekshiring. Montaj MP4 eksporti brauzerning WebCodecs imkoniyatiga bog'liq; alohida server video yig'uvchisi brauzerdagi rasmlarni ko'ra olmaydi.
 
-Kengaytma yuborishni tasdiqlay olmasa qayta bosmaydi. Xatoda qayta generatsiya boshlashdan oldin Flow oynasida rasmlar allaqachon yaratilganini tekshirib, zarur bo'lsa saqlang. Google Flow sozlamalari va kredit xarajatlarini o'zingiz tekshiring; bepul generatsiya kafolatlanmaydi.
+Kengaytma yuborishni tasdiqlay olmasa qayta bosmaydi: mavjud rasmlar ro‘yxatini solishtirib, yangi natijani kutadi. Xatoda qayta generatsiya boshlashdan oldin Flow oynasida rasmlar allaqachon yaratilganini tekshirib, zarur bo'lsa saqlang. Google Flow sozlamalari va kredit xarajatlarini o'zingiz tekshiring; bepul generatsiya kafolatlanmaydi.
