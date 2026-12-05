@@ -8,6 +8,8 @@ import { usePipeline } from '@/context/PipelineContext';
 import ImageOrderReview from '@/components/dashboard/ImageOrderReview';
 import RemotionPreview from '@/components/montage/RemotionPreview';
 import { useMp4Export } from '@/components/montage/useMp4Export';
+import { imageOrderSlots } from '@/lib/image-order';
+import { applyDocumentaryMotion } from '@/lib/documentary-motion';
 import { buildFlowMasterTemplate, cleanSceneDescription, DEFAULT_FLOW_STYLE, pingExtension, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
 import { buildFlowResults } from '@/lib/flow-media-results';
 import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature, type SyncTimeline } from '@/lib/synchronized-timeline';
@@ -36,6 +38,8 @@ export default function UnifiedStudioPage() {
   const [error, setError] = useState('');
   const [storageError, setStorageError] = useState('');
   const [timeline, setTimeline] = useState<SyncTimeline | null>(null);
+  const [previewPosition, setPreviewPosition] = useState<number | null>(null);
+  const [videoOutdated, setVideoOutdated] = useState(false);
   const mp4 = useMp4Export();
 
   const refreshList = useCallback(async () => { setWorks(await listStudioWorks()); }, []);
@@ -72,7 +76,7 @@ export default function UnifiedStudioPage() {
   const makeWork = async (copyExisting = false) => {
     if (busy || matching || operation.current) return;
     if (copyExisting && !pipeline.script) { setError('Avval mavjud ssenariyni oching.'); return; }
-    setError(''); setTimeline(null); mp4.reset();
+    setError(''); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset();
     const base = newStudioWork(crypto.randomUUID(), defaultVoice, DEFAULT_FLOW_STYLE);
     const next: StudioWork = copyExisting ? {
       ...base, research: pipeline.research ?? undefined, analysis: pipeline.analysis ?? undefined,
@@ -94,7 +98,7 @@ export default function UnifiedStudioPage() {
     try {
       await writes.current.catch(() => {});
       const next = await loadStudioWork(id);
-      if (next) { workRef.current = next; setWork(next); setTimeline(null); mp4.reset(); setError(''); }
+      if (next) { workRef.current = next; setWork(next); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset(); setError(''); }
     } catch { setStorageError('Loyihani ochib bo‘lmadi.'); }
   };
 
@@ -235,23 +239,41 @@ export default function UnifiedStudioPage() {
     try { await update({ image, media: [] }); await refreshList(); setError(''); } catch { setError('Rasmlarni tiklab saqlab bo‘lmadi.'); }
   };
 
-  const exportVideo = async (nextImage = workRef.current?.image) => {
+  const prepareTimeline = async (mode: 'preview' | 'export') => {
     const current = workRef.current;
-    if (!current?.script || !current.voiceover || !nextImage?.orderVerified || busy || operation.current) return;
+    if (!current?.script || !current.voiceover || !current.image?.orderVerified || busy || matching || operation.current || storageError) return;
     operation.current = true;
-    setBusy('video'); setError(''); setTimeline(null);
+    setBusy(mode); setError('');
     try {
       setProgress('Ovoz va rasmlar vaqti tekshirilmoqda…');
-      const result = await buildSynchronizedTimeline(current.script, current.voiceover, nextImage, measureAudioDuration, audioFileUrl, imageFileUrl);
-      setTimeline(result);
-      const video = await mp4.start({ frames: result.frames, audioTracks: result.audio, fps: 24, width: 1280, height: 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
+      await writes.current;
+      const result = await buildSynchronizedTimeline(current.script, current.voiceover, current.image, measureAudioDuration, audioFileUrl, imageFileUrl);
+      const withMotion = { ...result, frames: applyDocumentaryMotion(result.frames, current.motionFrames ?? []) };
+      setTimeline(withMotion);
+      if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
+      const video = await mp4.start({ frames: withMotion.frames, audioTracks: withMotion.audio, fps: 24, width: 1280, height: 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
+      if (video) setVideoOutdated(false);
       setProgress(video ? 'Video tayyor. MP4 faylni yuklab oling.' : '');
     } catch (e) { setError(e instanceof Error ? e.message : 'Video yig‘ilmadi.'); }
     finally { operation.current = false; setBusy(''); }
   };
 
+  const changeMotion = (num: number, enabled: boolean) => {
+    const current = workRef.current;
+    if (!current || busy || matching || operation.current) return;
+    const selected = current.motionFrames ?? [];
+    setPreviewPosition(enabled ? num : null);
+    setTimeline(null);
+    if (mp4.url) setVideoOutdated(true);
+    void update({ motionFrames: enabled ? [...new Set([...selected, num])].sort((a, b) => a - b) : selected.filter(n => n !== num) }).catch(() => {});
+  };
+
   const currentVoices = languages?.[work?.voice.language ?? 'en']?.voices ?? [];
   const imported = !!work?.script && !work?.research;
+  const motionSlots = work?.image?.orderVerified ? imageOrderSlots(work.image, work.script ?? null) : null;
+  const selectedMotion = work?.motionFrames ?? [];
+  const sampleNum = previewPosition && selectedMotion.includes(previewPosition) ? previewPosition : selectedMotion[0];
+  const sampleSlot = sampleNum ? motionSlots?.[sampleNum - 1] : undefined;
   const partialImage = work && !work.image && work.script && work.prompts && work.media.length ? buildFlowResults(work.prompts, new Map(work.media.map((m) => [m.id, m])), work.script) : null;
   return <div className="mx-auto max-w-5xl space-y-6 pb-16">
     <header className="space-y-2"><p className="text-xs font-bold tracking-[0.2em] text-yellow-400">NURAUTO · YAGONA ISH JOYI</p><h1 className="text-2xl font-extrabold text-white sm:text-3xl">Bitta joyda video yarating</h1><p className="max-w-3xl text-sm text-gray-400">Nisha va davomiylikni tanlang. G‘oyani siz tanlaysiz; ssenariy, ovoz va kadr rejasi ketma-ket tayyorlanadi. Flow va AI uchun avval tasdiq so‘raladi.</p></header>
@@ -263,7 +285,7 @@ export default function UnifiedStudioPage() {
     </div>
     {storageError && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{storageError}</p>}
     {error && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{error}</p>}
-    {busy && <div role="status" className="flex items-center gap-3 rounded-xl border border-yellow-400/20 bg-yellow-400/5 p-4 text-sm text-yellow-100"><Loader2 size={17} className="animate-spin"/>{busy === 'video' ? `${mp4.state.message || progress} ${Math.round(mp4.state.progress * 100)}%` : progress}</div>}
+    {busy && <div role="status" className="flex items-center gap-3 rounded-xl border border-yellow-400/20 bg-yellow-400/5 p-4 text-sm text-yellow-100"><Loader2 size={17} className="animate-spin"/>{busy === 'export' ? `${mp4.state.message || progress} ${Math.round(mp4.state.progress * 100)}%` : progress}</div>}
     {!busy && progress && <p role="status" className="text-sm text-violet-200">{progress}</p>}
     {!work && <div className={`${section} text-sm text-gray-300`}>Boshlash uchun «Yangi ish»ni bosing yoki mavjud ssenariyingizni oling.</div>}
     {work && <>
@@ -291,11 +313,26 @@ export default function UnifiedStudioPage() {
         {work.flowStarted && !work.image && work.media.length === work.prompts.length && <button className="btn btn-secondary" disabled={!!busy || !!storageError} onClick={() => void recoverImages()}>Saqlangan rasmlarni tiklash</button>}
       </section>}
       {(partialImage || (work.image && work.image.complete === false)) && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Olingan rasmlar: {(partialImage ?? work.image)!.totalImages}</h2><p className="text-xs text-amber-200">Natija to‘liq emas. Mavjud rasmlarni saqlab oling; Flow’ga qayta yuborilmaydi.</p><div className="grid max-h-72 grid-cols-2 gap-2 overflow-auto sm:grid-cols-4">{(partialImage ?? work.image)!.images.flatMap(p => (p.shots ?? []).map((src, i) => <a key={`${p.part}-${i}`} href={imageFileUrl(src)} download={`qism-${p.part}-rasm-${i+1}.png`}><img src={imageFileUrl(src)} alt={`${p.part}-qism`} className="aspect-video w-full rounded object-cover"/><span className="text-xs text-yellow-300">Yuklab olish</span></a>))}</div></section>}
-      {work.image && work.image.complete !== false && <section className="space-y-4"><div className={`${section} space-y-2`}><p className="text-xs font-bold text-yellow-400">05 · MOSLASH VA VIDEO</p><p className="text-sm text-gray-300">AI rasm mazmunini ovoz matniga moslaydi. Natija taxminiy; video yig‘ilgach albatta tekshiring. AI yoki qo‘lda tasdiqlashdan so‘ng video yig‘ilishi boshlanadi.</p></div><ImageOrderReview image={work.image} script={work.script ?? null} voiceoverOverride={work.voiceover ?? null} onBusyChange={setMatching} onChange={(image) => { void update({ image }).then(() => { if (image.orderVerified) void exportVideo(image); }).catch(() => {}); }}/>
-        {work.image.orderVerified && !mp4.url && <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void exportVideo()}>Videoni yig‘ish / qayta urinish</button>}
+      {work.image && work.image.complete !== false && <section className="space-y-4"><div className={`${section} space-y-2`}><p className="text-xs font-bold text-yellow-400">05 · MOSLASH VA VIDEO</p><p className="text-sm text-gray-300">AI rasm mazmunini ovoz matniga moslaydi. Natija taxminiy; tartib tasdiqlangach ixtiyoriy harakatni tanlab, videoni yig‘ing.</p></div><ImageOrderReview image={work.image} script={work.script ?? null} voiceoverOverride={work.voiceover ?? null} onBusyChange={setMatching} disabled={!!busy} onChange={(image) => { setTimeline(null); setPreviewPosition(null); if (mp4.url) setVideoOutdated(true); void update({ image, motionFrames: [] }).catch(() => {}); }}/>
+        {motionSlots && <div className={`${section} space-y-4`}>
+          <div><p className="text-xs font-bold text-yellow-400">06 · HUJJATLI KADR HARAKATI</p><h2 className="mt-1 text-lg font-bold text-white">Ayrim rasmlarga yengil aylanish</h2><p className="mt-1 text-sm text-gray-400">Obyekt markazda joylashgan rasmlarni tanlang. Rasmning markazi va xira foni turlicha siljiydi; bu taxminiy 2.5D effekt. Obyekt aniq ajratilmaydi, orqa tomoni yaratilmaydi va bu haqiqiy 180° 3D aylanish emas. Qolgan kadrlar avvalgidek qoladi.</p></div>
+          <p className="text-xs text-gray-300">Tanlangan: {selectedMotion.length} ta. Harakat ovoz vaqtini va rasm tartibini o‘zgartirmaydi.</p>
+          <div className="grid max-h-80 grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4">
+            {motionSlots.map((slot, index) => {
+              const num = index + 1;
+              const isVideo = slot.src.startsWith('data:video/') || slot.src.includes('/storage/videos/');
+              return <label key={`${slot.part}-${slot.shot}`} className={`rounded-lg border p-2 ${selectedMotion.includes(num) ? 'border-yellow-400 bg-yellow-400/5' : 'border-white/10'} ${isVideo ? 'opacity-50' : 'cursor-pointer'}`}>
+                {isVideo ? <div className="grid aspect-video place-items-center bg-black text-xs text-gray-400">Video kadr</div> : <img src={imageFileUrl(slot.src)} loading="lazy" alt={`${num}-kadr`} className="aspect-video w-full rounded object-cover"/>}
+                <span className="mt-2 flex items-center gap-2 text-xs text-white"><input type="checkbox" aria-label={`${num}-kadrga perspektiva harakati`} checked={selectedMotion.includes(num)} disabled={isVideo || !!busy || matching || !!storageError} onChange={e => changeMotion(num, e.target.checked)}/> #{String(num).padStart(2, '0')} · 2.5D effekt</span>
+              </label>;
+            })}
+          </div>
+          {sampleSlot && sampleNum && <div className="space-y-2"><p className="text-xs text-gray-300">#{sampleNum} kadr harakatini sinash (ovozsiz namuna)</p><RemotionPreview key={`${work.id}-${sampleNum}`} frames={[{ num: sampleNum, prompt: sampleSlot.prompt, src: imageFileUrl(sampleSlot.src), startSec: 0, durationSec: 3.5, sceneNum: sampleSlot.part, motion: 'perspective-sweep' }]} aspectRatio="16:9" subtitles={false}/></div>}
+          <div className="flex flex-wrap gap-2"><button className="btn btn-secondary" disabled={!!busy || matching || !!storageError} onClick={() => void prepareTimeline('preview')}>Ovoz bilan oldindan ko‘rish</button><button className="btn btn-primary" disabled={!!busy || matching || !!storageError} onClick={() => void prepareTimeline('export')}>{mp4.url ? 'MP4 qayta yig‘ish' : 'Videoni yig‘ish'}</button></div>
+        </div>}
         {mp4.state.stage === 'error' && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{mp4.state.message}</p>}
-        {timeline && !mp4.url && !busy && <RemotionPreview frames={timeline.frames} audioTracks={timeline.audio} aspectRatio="16:9" subtitles={false}/>}
-        {mp4.url && <div className={`${section} space-y-3`}><p className="flex items-center gap-2 text-emerald-300"><Check size={17}/> Video tayyor</p><video controls src={mp4.url} className="w-full rounded-xl bg-black"/><a className="btn btn-primary" href={mp4.url} download={mp4.fileName}><Film size={16}/> MP4 yuklab olish</a><p className="text-xs text-amber-200">MP4 vaqtincha shu oynada. Sahifani yangilashdan oldin yuklab oling.</p></div>}
+        {timeline && !busy && <div className="space-y-2"><p className="text-sm text-gray-300">Ovoz bilan oldindan ko‘rish</p><RemotionPreview frames={timeline.frames} audioTracks={timeline.audio} aspectRatio="16:9" subtitles={false}/></div>}
+        {mp4.url && <div className={`${section} space-y-3`}><p className="flex items-center gap-2 text-emerald-300"><Check size={17}/> {videoOutdated ? 'Oldingi MP4: yangi o‘zgarishlar kiritilmagan' : 'Video tayyor'}</p><video controls src={mp4.url} className="w-full rounded-xl bg-black"/><a className="btn btn-primary" href={mp4.url} download={mp4.fileName}><Film size={16}/> MP4 yuklab olish</a><p className="text-xs text-amber-200">MP4 vaqtincha shu oynada. Sahifani yangilashdan oldin yuklab oling.</p></div>}
       </section>}
       <div className="text-xs text-gray-400">Qo‘shimcha sozlamalar va avvalgi ishlar eski bo‘limlarda ham mavjud. <Link className="text-yellow-300 underline" href="/dashboard/settings">API sozlamalari</Link></div>
     </>}
