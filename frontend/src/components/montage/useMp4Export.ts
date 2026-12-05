@@ -11,6 +11,7 @@
 import { useCallback, useRef, useState, type ComponentType } from 'react';
 import { canRenderMediaOnWeb, renderMediaOnWeb } from '@remotion/web-renderer';
 import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
+import { checkExportImages, formatMp4Error } from '@/lib/mp4-export-diagnostics';
 import {
   MontageComposition,
   aspectToSize,
@@ -149,11 +150,21 @@ export function useMp4Export() {
             renderedFrames: 0,
             totalFrames,
             etaSec: null,
-            message: `MP4 eksport mumkin emas: ${reason}. Chrome yoki Edge (eng yangi versiya) da ochib ko\u2018ring.`,
+            message: formatMp4Error(`Brauzer bu sozlamada MP4 kodlay olmaydi: ${reason}`),
           });
           return null;
         }
 
+        setState({
+          stage: 'checking',
+          progress: 0,
+          renderedFrames: 0,
+          totalFrames,
+          etaSec: null,
+          message: 'Rasm fayllari tekshirilmoqda…',
+        });
+        await checkExportImages(frames, controller.signal);
+        if (controller.signal.aborted) return null;
         setState({
           stage: 'rendering',
           progress: 0,
@@ -229,7 +240,7 @@ export function useMp4Export() {
         return { blob, fileName: name };
       } catch (err) {
         const aborted = controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError');
-        if (!aborted) console.error('MP4 export failed:', err);
+        if (!aborted) console.error(formatMp4Error(err));
         if (abortRef.current !== controller) return null;
         abortRef.current = null;
         setState({
@@ -238,9 +249,7 @@ export function useMp4Export() {
           renderedFrames: 0,
           totalFrames,
           etaSec: null,
-          message: aborted
-            ? 'Bekor qilindi'
-            : `Eksport xatosi: ${err instanceof Error ? err.message : String(err)}`,
+          message: aborted ? 'Bekor qilindi' : formatMp4Error(err),
         });
         return null;
       }
