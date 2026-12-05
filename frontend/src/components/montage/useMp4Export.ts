@@ -163,7 +163,7 @@ export function useMp4Export() {
           etaSec: null,
           message: 'Rasm fayllari tekshirilmoqda…',
         });
-        await checkExportImages(frames, controller.signal);
+        await checkExportImages([...frames, ...frames.flatMap(frame => frame.card ? [{ num: frame.num, src: frame.card.src }] : [])], controller.signal);
         if (controller.signal.aborted) return null;
         setState({
           stage: 'rendering',

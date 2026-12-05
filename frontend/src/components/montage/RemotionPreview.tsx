@@ -13,6 +13,7 @@ import { Audio, Video } from '@remotion/media';
 import { AbsoluteFill, Img, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { useCallback, useMemo, useRef } from 'react';
 import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
+import { cinematicCardMotion, type CinematicCard } from '@/lib/cinematic-card';
 import { perspectiveBackground, perspectiveSweep, type DocumentaryMotion } from '@/lib/documentary-motion';
 
 export interface MontageFrameItem {
@@ -33,6 +34,8 @@ export interface MontageFrameItem {
   voiceText?: string;
   /** Optional, flat-image perspective illusion for selected documentary shots. */
   motion?: DocumentaryMotion;
+  /** An explicitly chosen image card, composited over this shot. */
+  card?: CinematicCard;
 }
 
 export interface MontageCompositionProps {
@@ -82,6 +85,7 @@ function FrameShot({
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
+  const cardMotion = cinematicCardMotion(frame, shotFrames, fps);
   const textIn = spring({ frame, fps, config: { damping: 200 } });
   const badge = spring({ frame: frame - durationInFrames * 0.5, fps, config: { damping: 14 } });
 
@@ -122,8 +126,21 @@ function FrameShot({
         </AbsoluteFill>
       )}
 
+      {item.card && <div style={{
+        position: 'absolute', top: '23%', width: '42%', aspectRatio: '16 / 9',
+        ...(item.card.side === 'right' ? { right: '6%' } : { left: '6%' }),
+        opacity: cardMotion.opacity,
+        transform: `perspective(1400px) translateX(${item.card.side === 'right' ? cardMotion.offset : -cardMotion.offset}%) scale(${cardMotion.scale}) rotateY(${item.card.side === 'right' ? -cardMotion.rotation : cardMotion.rotation}deg)`,
+        borderRadius: 14, padding: item.card.style === 'light' ? 8 : 4,
+        background: item.card.style === 'light' ? '#f5f5f1' : '#c8f8ff',
+        boxShadow: item.card.style === 'light' ? '0 18px 45px rgba(0,0,0,0.55)' : '0 0 18px #67e8f9, 0 0 42px rgba(99,102,241,0.7), 0 18px 45px rgba(0,0,0,0.5)',
+        overflow: 'hidden',
+      }}>
+        <Img src={item.card.src} style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover', borderRadius: 7 }} />
+      </div>}
+
       {/* Lower third — kadr matni */}
-      <AbsoluteFill style={{ justifyContent: 'flex-end', padding: 28 }}>
+      {subtitles && <AbsoluteFill style={{ justifyContent: 'flex-end', padding: 28 }}>
         <div
           style={{
             transform: `translateY(${(1 - textIn) * 24}px)`,
@@ -152,7 +169,7 @@ function FrameShot({
             </div>
           )}
         </div>
-      </AbsoluteFill>
+      </AbsoluteFill>}
 
       {/* Subscribe eslatmasi */}
       {subscribeReminder && isReminder && (
