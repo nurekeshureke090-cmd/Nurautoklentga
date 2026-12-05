@@ -296,30 +296,26 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
       .sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: replyText })
       .catch(() => ({ ok: false, clicked: true }));
 
-    if (!nextRes?.ok && !nextRes?.clicked) {
-      emit({ type: 'ERROR', error: nextRes?.error || 'Flow davom ettirish tasdiqlanmadi. Flow oynasini tekshiring.' });
-      jobs.delete(jobId);
-      return;
-    }
-    if (nextRes?.ok || nextRes?.clicked) {
-      batchesSent++;
-      capturedAtLastContinue = capturedCount;
-      lastProgressAt = Date.now();
-      lastSentAt = Date.now();
-      emit({
-        type: 'PROGRESS',
-        done: capturedCount,
-        total,
-        batchSize: flowConfig.batchSize,
-        message: !nextRes.ok ? 'Davom ettirish tasdiqlanmadi, natija qayta yubormasdan kutilmoqda...'
-          : asking
-          ? `Flow so'radi — "${replyText}" yuborildi (${capturedCount}/${total})`
-          : `Davom etish yuborildi (${capturedCount}/${total})...`,
-      });
+    // Keep watching even if continuation failed: Flow may already be working
+    // or the user may continue it manually. Never retry until a new image arrives.
+    batchesSent++;
+    capturedAtLastContinue = capturedCount;
+    lastProgressAt = Date.now();
+    lastSentAt = Date.now();
+    emit({
+      type: 'PROGRESS',
+      done: capturedCount,
+      total,
+      batchSize: flowConfig.batchSize,
+      message: !nextRes?.ok
+        ? 'Davom ettirish tasdiqlanmadi. Flow oynasini tekshiring; yangi rasmlar kuzatilmoqda, qayta yuborilmaydi.'
+        : asking
+        ? `Flow so'radi — "${replyText}" yuborildi (${capturedCount}/${total})`
+        : `Davom etish yuborildi (${capturedCount}/${total})...`,
+    });
 
-      if (asking) {
-        console.log('[NurAuto] Flow savoli:', recheck.question.context);
-      }
+    if (asking) {
+      console.log('[NurAuto] Flow savoli:', recheck.question.context);
     }
   }
 

@@ -458,9 +458,28 @@
       return { ok: false, error: 'Prompt maydonga to‘liq kiritilmadi. Flow oynasini tekshiring.' };
     }
     const btn = findSubmitButton(input);
-    if (!btn) return { ok: false, error: 'Aniq yuborish tugmasi topilmadi. Flow oynasini tekshiring.' };
     const baselineUrls = getGeneratedImageUrls();
-    simulateClick(btn); // exactly once; never retry an unconfirmed submission
+    if (!btn && isFlowGenerating()) return { ok: false, busy: true, error: 'Flow band; Flow oynasini tekshiring.' };
+    try {
+      if (btn) {
+        simulateClick(btn);
+      } else {
+        // Some Flow chat layouts expose an unlabelled icon instead of a
+        // recognizable button. Send Enter to the verified editor once, just as
+        // the mobile bridge does. A synthetic Enter may not be accepted by
+        // every editor; an unconfirmed send must never be retried blindly.
+        input.focus();
+        input.dispatchEvent(new KeyboardEvent('keydown', {
+          key: 'Enter', code: 'Enter', keyCode: 13, which: 13,
+          bubbles: true, cancelable: true,
+        }));
+      }
+    } catch (err) {
+      // A handler may throw after processing the event. It is unsafe to assume
+      // the send failed or to submit a second time.
+      return { ok: false, clicked: true, error: err?.message || 'Yuborish tasdiqlanmadi' };
+    }
+    // Exactly one submission attempt; never retry an unconfirmed send.
     for (let i = 0; i < 20; i++) {
       await sleep(250);
       if (isFlowGenerating() || messageAppeared() || normalizePrompt(readInput()) !== normalizePrompt(text) || getGeneratedImageUrls().some((url) => !baselineUrls.includes(url))) {
