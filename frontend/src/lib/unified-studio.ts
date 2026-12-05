@@ -20,6 +20,8 @@ export interface StudioWork {
   prompts?: FlowItem[];
   media: FlowMedia[];
   image?: ImageGenerationResponse;
+  /** 1-based timeline positions, reset when the image order changes. */
+  motionFrames?: number[];
   /** Persisted before starting Flow: interrupted/ambiguous runs cannot be replayed. */
   flowStarted: boolean;
 }

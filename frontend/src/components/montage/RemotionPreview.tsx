@@ -13,6 +13,7 @@ import { Audio, Video } from '@remotion/media';
 import { AbsoluteFill, Img, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { useCallback, useMemo, useRef } from 'react';
 import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
+import { perspectiveBackground, perspectiveSweep, type DocumentaryMotion } from '@/lib/documentary-motion';
 
 export interface MontageFrameItem {
   /** Global kadr raqami (#01, #02 ...) */
@@ -30,6 +31,8 @@ export interface MontageFrameItem {
   act?: string;
   /** Ovoz matni bo'lagi — huashu-motion filmida ekranga chiqadi */
   voiceText?: string;
+  /** Optional, flat-image perspective illusion for selected documentary shots. */
+  motion?: DocumentaryMotion;
 }
 
 export interface MontageCompositionProps {
@@ -71,6 +74,9 @@ function FrameShot({
   const { fps, durationInFrames } = useVideoConfig();
 
   const zoom = interpolate(frame, [0, durationInFrames], [1.04, 1.1], { extrapolateRight: 'clamp' });
+  const videoSource = item.src?.startsWith('data:video/') || item.src?.includes('/storage/videos/');
+  const sweep = item.motion === 'perspective-sweep' && item.src && !videoSource;
+  const shotFrames = frameRange(item.startSec, item.durationSec, fps).durationInFrames;
   const fade = Math.min(8, Math.max(0.25, durationInFrames / 3));
   const opacity = interpolate(frame, [0, fade, durationInFrames - fade, durationInFrames], [0, 1, 1, 0], {
     extrapolateLeft: 'clamp',
@@ -84,13 +90,16 @@ function FrameShot({
       style={{
         opacity,
         backgroundColor: '#0c0c11',
-        transform: `scale(${zoom})`,
+        ...(sweep ? { overflow: 'hidden' } : { transform: `scale(${zoom})` }),
       }}
     >
-      {item.src?.startsWith('data:video/') || item.src?.includes('/storage/videos/') ? (
+      {videoSource && item.src ? (
         <Video src={item.src} muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       ) : item.src ? (
-        <Img src={item.src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        sweep ? <>
+          <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(3px)', transform: perspectiveBackground(frame, shotFrames) }} />
+          <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', transform: perspectiveSweep(frame, shotFrames), transformOrigin: 'center center', maskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)', WebkitMaskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)' }} />
+        </> : <Img src={item.src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
       ) : (
         <AbsoluteFill
           style={{
