@@ -398,25 +398,46 @@
     return urls;
   }
 
+  function imageMime(bytes) {
+    if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((n, i) => bytes[i] === n)) return 'image/png';
+    if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
+    if (bytes.length >= 6 && String.fromCharCode(...bytes.slice(0, 6)).match(/^GIF8[79]a$/)) return 'image/gif';
+    if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') return 'image/webp';
+    return null;
+  }
+
   async function fetchAsBase64(src) {
-    const res = await fetch(src, { credentials: 'include' });
-    if (!res.ok) throw new Error(`Media yuklanmadi: HTTP ${res.status}`);
-
+    const res = await fetch(src, { credentials: 'include', signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error('Media yuklanmadi');
     const blob = await res.blob();
-    const buf = await blob.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-
+    if (!blob.size || blob.size > 15 * 1024 * 1024) throw new Error('Rasm hajmi noto‘g‘ri');
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const mimeType = imageMime(bytes);
+    if (!mimeType) throw new Error('Rasm formati qo‘llanmaydi');
     let binary = '';
-    const CHUNK = 0x8000;
-    for (let i = 0; i < bytes.length; i += CHUNK) {
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
-    }
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return { base64: btoa(binary), mimeType, size: blob.size };
+  }
 
-    return {
-      base64: btoa(binary),
-      mimeType: blob.type || 'image/png',
-      size: blob.size,
-    };
+  // If the displayed image is already decoded, canvas can sometimes recover
+  // it when a second fetch is blocked. Cross-origin tainted canvases throw;
+  // in that case the worker may try the exact URL with host permission.
+  function readVisibleImage(src) {
+    const img = [...document.querySelectorAll('img[src]')].find(el => (el.currentSrc || el.src || el.getAttribute('src')) === src);
+    if (!img?.complete || !img.naturalWidth || !img.naturalHeight || img.naturalWidth * img.naturalHeight > 25000000) throw new Error('Rasm mavjud emas');
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas ishlamaydi');
+    ctx.drawImage(img, 0, 0);
+    const data = canvas.toDataURL('image/png');
+    if (!data.startsWith('data:image/png;base64,') || data.length > 21 * 1024 * 1024) throw new Error('Rasm hajmi noto‘g‘ri');
+    return { base64: data.slice('data:image/png;base64,'.length), mimeType: 'image/png' };
+  }
+
+  async function recoverImage(src) {
+    try { return await fetchAsBase64(src); }
+    catch { return readVisibleImage(src); }
   }
 
   /** Sozlash har loyihada bir marta bajariladi */
@@ -538,7 +559,7 @@
     }
 
     if (msg?.type === 'FLOW_FETCH_IMAGE') {
-      fetchAsBase64(msg.src)
+      recoverImage(msg.src)
         .then((data) => respond({ ok: true, ...data }))
         .catch((err) => respond({ ok: false, error: err?.message || String(err) }));
       return true;

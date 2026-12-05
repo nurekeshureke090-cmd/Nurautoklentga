@@ -131,6 +131,48 @@ function buildMasterBatchPrompt(items, customMasterPrompt, cfg) {
   ].join('\n');
 }
 
+// Retry a read, never a generation. Only the exact image URL already observed
+// on the Flow tab is eligible; do not follow redirects or expose signed URLs.
+function allowedMediaUrl(src) {
+  try {
+    const url = new URL(src);
+    const host = url.hostname.toLowerCase();
+    return typeof src === 'string' && src.length <= 8192 && url.protocol === 'https:' && !url.username && !url.password && (!url.port || url.port === '443') &&
+      (host === 'googleusercontent.com' || host.endsWith('.googleusercontent.com') || host === 'flow.google.com' || host.endsWith('.flow.google.com') || host === 'labs.google' || host.endsWith('.labs.google'));
+  } catch { return false; }
+}
+function imageMime(bytes) {
+  if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((n, i) => bytes[i] === n)) return 'image/png';
+  if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
+  if (bytes.length >= 6 && String.fromCharCode(...bytes.slice(0, 6)).match(/^GIF8[79]a$/)) return 'image/gif';
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') return 'image/webp';
+  return null;
+}
+async function fetchObservedImage(src) {
+  if (!allowedMediaUrl(src)) return null;
+  try {
+    const res = await fetch(src, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(15000) });
+    if (!res.ok || !res.body || Number(res.headers.get('content-length') || 0) > 15 * 1024 * 1024) return null;
+    const reader = res.body.getReader();
+    const chunks = []; let total = 0;
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > 15 * 1024 * 1024) { await reader.cancel(); return null; }
+      chunks.push(value);
+    }
+    if (!total) return null;
+    const bytes = new Uint8Array(total); let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+    const mimeType = imageMime(bytes);
+    if (!mimeType) return null;
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return { ok: true, base64: btoa(binary), mimeType };
+  } catch { return null; }
+}
+
 async function runJob(jobId, items, emit, customMasterPrompt) {
   const state = { cancelled: false };
   jobs.set(jobId, state);
@@ -232,15 +274,16 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
       const targetItem = items[capturedCount];
       if (!targetItem) break;
 
-      const imgRes = await chrome.tabs
+      let imgRes = await chrome.tabs
         .sendMessage(tab.id, { type: 'FLOW_FETCH_IMAGE', src })
         .catch(() => null);
 
+      if (!imgRes?.ok || !imgRes.base64) imgRes = await fetchObservedImage(src);
       if (!imgRes?.ok || !imgRes.base64) {
         const failures = (fetchFailures.get(src) || 0) + 1;
         fetchFailures.set(src, failures);
         if (failures >= 3) {
-          emit({ type: 'ERROR', error: 'Flow rasmni o‘qib bo‘lmadi. Flow oynasidagi natijani qo‘lda saqlang.' });
+          emit({ type: 'ERROR', error: 'Flow rasmni olib bo‘lmadi. Flow oynasida tayyor rasmni yuklab olib, shu loyihadagi Rasm yuklash tugmasi bilan qo‘shing. Yangi so‘rov yuborilmadi.' });
           jobs.delete(jobId);
           return;
         }

@@ -194,3 +194,106 @@ test('failed continuation keeps watching and captures later results without retr
   assert.ok(events.some((e) => e.type === 'PROGRESS' && /Davom ettirish tasdiqlanmadi/.test(e.message)));
   assert.equal(events.at(-1).type, 'DONE');
 });
+
+function mediaHarness(fetchImpl) {
+  const context = vm.createContext({
+    chrome: {runtime:{onConnect:{addListener(){}},onMessage:{addListener(){}}}},
+    console, URL, Uint8Array, AbortSignal, fetch: fetchImpl, btoa, setTimeout, clearTimeout,
+  });
+  vm.runInContext(`${source}\nthis.allowedMediaUrl = allowedMediaUrl; this.fetchObservedImage = fetchObservedImage;`, context);
+  return context;
+}
+
+test('desktop worker fallback reads only an observed, allowlisted Google HTTPS image without redirects', async () => {
+  let calls = 0;
+  const png = new Uint8Array([137,80,78,71,13,10,26,10,1,2,3]);
+  const ctx = mediaHarness(async (url, init) => {
+    calls++; assert.equal(url, 'https://lh3.googleusercontent.com/image?signature=private');
+    assert.equal(init.redirect, 'error'); assert.equal(init.credentials, 'include');
+    return new Response(png, {status: 200, headers:{'content-type':'application/octet-stream'}});
+  });
+  const result = await ctx.fetchObservedImage('https://lh3.googleusercontent.com/image?signature=private');
+  assert.equal(result.mimeType, 'image/png'); assert.equal(result.base64, Buffer.from(png).toString('base64'));
+  for (const bad of ['https://evil.googleusercontent.com.attacker.test/image', 'http://lh3.googleusercontent.com/a', 'https://user@lh3.googleusercontent.com/a', 'https://lh3.googleusercontent.com:444/a', 'blob:https://labs.google/123', 'data:image/png;base64,a']) {
+    assert.equal(ctx.allowedMediaUrl(bad), false); assert.equal(await ctx.fetchObservedImage(bad), null);
+  }
+  assert.equal(calls, 1);
+});
+
+test('desktop fallback rejects non-images, oversized results and network errors', async () => {
+  for (const response of [new Response('<html>error</html>'), new Response(new Uint8Array([137,80,78,71,13,10,26,10]),{headers:{'content-length':String(16*1024*1024)}})]) {
+    const ctx = mediaHarness(async () => response);
+    assert.equal(await ctx.fetchObservedImage('https://lh3.googleusercontent.com/image'), null);
+  }
+  const ctx = mediaHarness(async () => { throw new Error('signed url or secret'); });
+  assert.equal(await ctx.fetchObservedImage('https://lh3.googleusercontent.com/image'), null);
+});
+
+test('desktop agent uses only the exact already-displayed image for canvas recovery', async () => {
+  const start = agentSource.indexOf('  function imageMime('), end = agentSource.indexOf('  /** Sozlash har loyihada', start);
+  const img = {currentSrc:'blob:https://labs.google/existing', complete:true, naturalWidth:5, naturalHeight:3};
+  let draws = 0;
+  const context = vm.createContext({
+    Uint8Array, AbortSignal, btoa,
+    fetch: async () => { throw new Error('fetch blocked'); },
+    document: {querySelectorAll: () => [img], createElement: () => ({getContext: () => ({drawImage: (value) => { assert.equal(value,img); draws++; }}), toDataURL: () => 'data:image/png;base64,cG5n'})},
+  });
+  vm.runInContext(`${agentSource.slice(start,end)}\nthis.recoverImage = recoverImage;`, context);
+  const result = await context.recoverImage(img.currentSrc);
+  assert.equal(result.base64,'cG5n'); assert.equal(result.mimeType,'image/png'); assert.equal(draws,1);
+  await assert.rejects(() => context.recoverImage('blob:https://labs.google/unrelated'));
+});
+
+test('blocked image read falls back to worker without sending the prompt twice', async () => {
+  let onConnect, onPortMessage, sends=0, snapshots=0, fetches=0;
+  const events=[]; let resolveFinished;
+  const finished=new Promise(resolve => { resolveFinished=resolve; });
+  const chrome={
+    tabs:{query:async()=>[{id:1}],update:async()=>{},sendMessage:async(_id,msg)=>{
+      if(msg.type==='FLOW_PING'||msg.type==='FLOW_ENSURE_PROJECT')return {ok:true};
+      if(msg.type==='FLOW_SNAPSHOT_URLS')return {ok:true,urls:++snapshots===1?[]:['https://lh3.googleusercontent.com/observed'],generating:false};
+      if(msg.type==='FLOW_SEND_TEXT'){sends++;return {ok:true};}
+      if(msg.type==='FLOW_FETCH_IMAGE')return {ok:false};
+      throw new Error('unexpected message');
+    }},
+    storage:{local:{get:async()=>({settings:{}}),set:async()=>{}}},
+    runtime:{onConnect:{addListener(fn){onConnect=fn;}},onMessage:{addListener(){}}},
+  };
+  const png=new Uint8Array([137,80,78,71,13,10,26,10,1]);
+  vm.runInNewContext(source,{chrome,console,URL,Uint8Array,AbortSignal,btoa,fetch:async(url)=>{fetches++; assert.equal(url,'https://lh3.googleusercontent.com/observed'); return new Response(png);},setTimeout:fn=>queueMicrotask(fn),clearTimeout,Date});
+  onConnect({name:'nurauto',onMessage:{addListener(fn){onPortMessage=fn;}},postMessage(event){events.push(event);if(event.type==='DONE'||event.type==='ERROR')resolveFinished();}});
+  void onPortMessage({type:'START',jobId:'test',items:[{id:'thumbnail-1',prompt:'prompt'}]});
+  await finished;
+  assert.equal(sends,1);assert.equal(fetches,1);assert.equal(events.find(e=>e.type==='ITEM')?.mimeType,'image/png');assert.equal(events.at(-1).type,'DONE');
+});
+
+test('unreadable result fails without retrying generation or fabricating an image', async () => {
+  let onConnect,onPortMessage,sends=0,snapshots=0,reads=0; const events=[];let finish;
+  const finished=new Promise(resolve=>{finish=resolve;});
+  const chrome={tabs:{query:async()=>[{id:1}],update:async()=>{},sendMessage:async(_id,msg)=>{
+    if(msg.type==='FLOW_PING'||msg.type==='FLOW_ENSURE_PROJECT')return {ok:true};
+    if(msg.type==='FLOW_SNAPSHOT_URLS')return {ok:true,urls:++snapshots===1?[]:['blob:https://labs.google/unreadable'],generating:false};
+    if(msg.type==='FLOW_SEND_TEXT'){sends++;return {ok:true};}
+    if(msg.type==='FLOW_FETCH_IMAGE'){reads++;return {ok:false};}
+  }},storage:{local:{get:async()=>({settings:{}})}},runtime:{onConnect:{addListener(fn){onConnect=fn;}},onMessage:{addListener(){}}}};
+  vm.runInNewContext(source,{chrome,console,URL,setTimeout:fn=>queueMicrotask(fn),clearTimeout,Date});
+  onConnect({name:'nurauto',onMessage:{addListener(fn){onPortMessage=fn;}},postMessage(event){events.push(event);if(event.type==='DONE'||event.type==='ERROR')finish();}});
+  void onPortMessage({type:'START',jobId:'test',items:[{id:'1',prompt:'p'}]});await finished;
+  assert.equal(sends,1);assert.equal(reads,3);assert.equal(events.filter(e=>e.type==='ITEM').length,0);
+  assert.match(events.at(-1).error,/Rasm yuklash/);assert.doesNotMatch(events.at(-1).error,/blob:/);
+});
+
+test('a later unreadable image does not discard an already captured image or resubmit', async () => {
+  let onConnect,onPortMessage,sends=0,snapshots=0,reads=0;const events=[];let finish;
+  const finished=new Promise(resolve=>{finish=resolve;});
+  const chrome={tabs:{query:async()=>[{id:1}],update:async()=>{},sendMessage:async(_id,msg)=>{
+    if(msg.type==='FLOW_PING'||msg.type==='FLOW_ENSURE_PROJECT')return {ok:true};
+    if(msg.type==='FLOW_SNAPSHOT_URLS')return {ok:true,urls:++snapshots===1?[]:['blob:https://labs.google/one','blob:https://labs.google/two'],generating:false};
+    if(msg.type==='FLOW_SEND_TEXT'){sends++;return {ok:true};}
+    if(msg.type==='FLOW_FETCH_IMAGE'){reads++;return msg.src.endsWith('one') ? {ok:true,base64:'cG5n',mimeType:'image/png'} : {ok:false};}
+  }},storage:{local:{get:async()=>({settings:{}})}},runtime:{onConnect:{addListener(fn){onConnect=fn;}},onMessage:{addListener(){}}}};
+  vm.runInNewContext(source,{chrome,console,URL,setTimeout:fn=>queueMicrotask(fn),clearTimeout,Date});
+  onConnect({name:'nurauto',onMessage:{addListener(fn){onPortMessage=fn;}},postMessage(event){events.push(event);if(event.type==='DONE'||event.type==='ERROR')finish();}});
+  void onPortMessage({type:'START',jobId:'test',items:[{id:'one',prompt:'a'},{id:'two',prompt:'b'}]});await finished;
+  assert.equal(sends,1);assert.equal(reads,4);assert.deepEqual(events.filter(e=>e.type==='ITEM').map(e=>e.id),['one']);assert.equal(events.at(-1).type,'ERROR');
+});
