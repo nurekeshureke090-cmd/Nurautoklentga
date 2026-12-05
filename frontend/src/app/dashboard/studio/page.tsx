@@ -6,6 +6,8 @@ import { ArrowRight, Check, Film, FolderPlus, Loader2, Sparkles } from 'lucide-r
 import { aiApi, audioApi, audioFileUrl, imageApi, imageFileUrl, researchApi, scriptApi, videoIdeasApi } from '@/lib/api';
 import { usePipeline } from '@/context/PipelineContext';
 import ImageOrderReview from '@/components/dashboard/ImageOrderReview';
+import StudioUpload from '@/components/studio/StudioUpload';
+import ExperientialSettings from '@/components/ai/ExperientialSettings';
 import StudioThumbnail from '@/components/studio/StudioThumbnail';
 import RemotionPreview from '@/components/montage/RemotionPreview';
 import { useMp4Export } from '@/components/montage/useMp4Export';
@@ -286,6 +288,7 @@ export default function UnifiedStudioPage() {
   const sampleSlot = sampleNum ? motionSlots?.[sampleNum - 1] : undefined;
   const partialImage = work && !work.image && work.script && work.prompts && work.media.length ? buildFlowResults(work.prompts, new Map(work.media.map((m) => [m.id, m])), work.script) : null;
   return <div className="mx-auto max-w-5xl space-y-6 pb-16">
+    <ExperientialSettings/>
     <header className="space-y-2"><p className="text-xs font-bold tracking-[0.2em] text-yellow-400">NURAUTO · YAGONA ISH JOYI</p><h1 className="text-2xl font-extrabold text-white sm:text-3xl">Bitta joyda video yarating</h1><p className="max-w-3xl text-sm text-gray-400">Nisha va davomiylikni tanlang. G‘oyani siz tanlaysiz; ssenariy, ovoz va kadr rejasi ketma-ket tayyorlanadi. Flow va AI uchun avval tasdiq so‘raladi.</p></header>
     <div className={`${section} flex flex-wrap items-end gap-3`}>
       <button type="button" className="btn btn-primary" disabled={!!busy || matching} onClick={() => void makeWork()}><FolderPlus size={16}/> Yangi ish</button>
@@ -345,6 +348,7 @@ export default function UnifiedStudioPage() {
         {timeline && !busy && <div className="space-y-2"><p className="text-sm text-gray-300">Ovoz bilan oldindan ko‘rish</p><RemotionPreview frames={timeline.frames} audioTracks={timeline.audio} aspectRatio="16:9" subtitles={false}/></div>}
         {mp4.url && <div className={`${section} space-y-3`}><p className="flex items-center gap-2 text-emerald-300"><Check size={17}/> {videoOutdated ? 'Oldingi MP4: yangi o‘zgarishlar kiritilmagan' : 'Video tayyor'}</p><video controls src={mp4.url} className="w-full rounded-xl bg-black"/><a className="btn btn-primary" href={mp4.url} download={mp4.fileName}><Film size={16}/> MP4 yuklab olish</a><p className="text-xs text-amber-200">MP4 vaqtincha shu oynada. Sahifani yangilashdan oldin yuklab oling.</p></div>}
       </section>}
+      {mp4.url && !videoOutdated && work.script && <StudioUpload key={`${work.id}-${mp4.url}`} videoUrl={mp4.url} fileName={mp4.fileName} script={work.script} thumbnailUrl={work.thumbnail?.imageUrl} disabled={!!busy || matching} onBusyChange={value => setBusy(value ? 'upload' : '')}/>}
       <div className="text-xs text-gray-400">Qo‘shimcha sozlamalar va avvalgi ishlar eski bo‘limlarda ham mavjud. <Link className="text-yellow-300 underline" href="/dashboard/settings">API sozlamalari</Link></div>
     </>}
   </div>;

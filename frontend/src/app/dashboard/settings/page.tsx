@@ -17,6 +17,7 @@ import {
   Languages,
   SunMoon,
 } from 'lucide-react';
+import ExperientialSettings from '@/components/ai/ExperientialSettings';
 import StepHeader from '@/components/dashboard/StepHeader';
 import { ACCENTS } from '@/components/dashboard/accents';
 import { useSettings, type AppLanguage, type AppTheme } from '@/context/SettingsContext';
@@ -146,6 +147,7 @@ export default function SettingsPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl space-y-6">
+      <ExperientialSettings/>
       <StepHeader
         kicker="SOZLAMALAR"
         step="10"

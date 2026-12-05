@@ -2,6 +2,7 @@ import { type Request, type Response, type NextFunction, type RequestHandler } f
 import { hasTextAiKey } from './ai-keys.js';
 import { ZodError } from 'zod';
 import { AIService } from './ai.service.js';
+import { clientForRequest, gatewaySelection, listExperientialModels, GatewayError } from './experiential.client.js';
 import { GeminiClient } from './gemini.client.js';
 import { AIAnalysisSchema } from './ai.types.js';
 import { logger } from '../../utils/logger.js';
@@ -15,6 +16,38 @@ const geminiClient = new GeminiClient({
 const aiService = new AIService(geminiClient);
 
 export class AIController {
+  listModels: RequestHandler = async (req, res) => {
+    try {
+      const selected = gatewaySelection(req);
+      if (!selected) { res.status(400).json({ success: false, message: 'Experiential tanlanmagan.' }); return; }
+      const models = await listExperientialModels(selected.key);
+      res.json({ success: true, data: { models } });
+    } catch (error) {
+      res.status(error instanceof GatewayError ? error.status : 502).json({ success: false, message: error instanceof GatewayError ? error.message : 'Model ro‘yxatini olib bo‘lmadi.' });
+    }
+  };
+
+  uploadMetadata: RequestHandler = async (req, res) => {
+    try {
+      const selected = gatewaySelection(req);
+      if (!selected) { res.status(400).json({ success: false, message: 'Experiential ni yoqing.' }); return; }
+      const title = req.body?.title, script = req.body?.script;
+      if (typeof title !== 'string' || !title.trim() || title.length > 200 || typeof script !== 'string' || !script.trim() || script.length > 20000) {
+        res.status(400).json({ success: false, message: 'Ssenariy ma’lumotlari noto‘g‘ri.' }); return;
+      }
+      const client = clientForRequest(req, geminiClient);
+      const raw = await client.generateJSON<{title: unknown; description: unknown; tags: unknown}>(
+        'Create accurate YouTube metadata in the language of the script. Never invent facts or claim to have watched the video. Return only JSON: {"title":"...","description":"...","tags":["..."]}. Title max 100 characters; description max 5000; up to 12 relevant short tags.',
+        JSON.stringify({ title, script }), { maxOutputTokens: 2048 },
+      );
+      if (typeof raw.title !== 'string' || !raw.title.trim() || typeof raw.description !== 'string' || !raw.description.trim() || !Array.isArray(raw.tags)) throw new GatewayError('AI yaroqli metadata qaytarmadi.');
+      const tags = [...new Set(raw.tags.filter((v): v is string => typeof v === 'string').map(v => v.trim().replace(/,/g, '')).filter(Boolean))].slice(0, 12).map(v => v.slice(0, 40));
+      res.json({ success: true, data: { title: raw.title.trim().slice(0, 100), description: raw.description.trim().slice(0, 5000), tags } });
+    } catch (error) {
+      res.status(error instanceof GatewayError ? error.status : 502).json({ success: false, message: error instanceof GatewayError ? error.message : 'AI metadata yaratib bo‘lmadi.' });
+    }
+  };
+
   analyzeResearch: RequestHandler = async (
     req: Request,
     res: Response,
@@ -32,7 +65,8 @@ export class AIController {
 
       const validatedData = AIAnalysisSchema.parse(req.body);
 
-      if (!hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
+      const selected = gatewaySelection(req);
+      if (!selected && !hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
         logger.error('GEMINI_API_KEY is not configured');
         res.status(500).json({
           success: false,
@@ -41,7 +75,8 @@ export class AIController {
         return;
       }
 
-      const result = await aiService.analyzeResearch(validatedData.research);
+      const result = await (selected ? new AIService(clientForRequest(req, geminiClient)) : aiService).analyzeResearch(validatedData.research);
+      if (selected) result.metrics.model = selected.model;
 
       res.status(200).json({
         success: true,
@@ -62,6 +97,7 @@ export class AIController {
         stack: error instanceof Error ? error.stack : undefined,
       });
 
+      if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
       if (error instanceof Error) {
         // zod v4: ZodError.message obyekt dumpi — instanceof bilan tekshirish kerak
         if (error instanceof ZodError) {

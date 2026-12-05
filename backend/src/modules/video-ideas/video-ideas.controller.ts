@@ -1,4 +1,5 @@
 import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
+import { clientForRequest, gatewaySelection, GatewayError } from '../ai/experiential.client.js';
 import { hasTextAiKey } from '../ai/ai-keys.js';
 import { ZodError } from 'zod';
 import { VideoIdeaService } from './video-ideas.service.js';
@@ -66,7 +67,8 @@ export class VideoIdeaController {
         return;
       }
 
-      if (!hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
+      const selected = gatewaySelection(req);
+      if (!selected && !hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
         logger.error('GEMINI_API_KEY is not configured');
         res.status(500).json({
           success: false,
@@ -75,7 +77,7 @@ export class VideoIdeaController {
         return;
       }
 
-      const result = await videoIdeaService.generateIdeas({
+      const result = await (selected ? new VideoIdeaService(clientForRequest(req, geminiClient)) : videoIdeaService).generateIdeas({
         research: validatedData.research as unknown as ResearchResult,
         analysis: normalizeAnalysis(validatedData.analysis),
       });
@@ -90,6 +92,7 @@ export class VideoIdeaController {
         stack: error instanceof Error ? error.stack : undefined,
       });
 
+      if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
       if (error instanceof ZodError) {
         res.status(400).json({ success: false, message: 'Tadqiqot ma’lumotlari to‘liq emas. Tadqiqotni qayta bajaring.' });
         return;

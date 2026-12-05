@@ -1,4 +1,5 @@
 import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
+import { clientForRequest, gatewaySelection, GatewayError } from '../ai/experiential.client.js';
 import { freeTextFallbackEnabled, hasTextAiKey } from '../ai/ai-keys.js';
 import { normalizeAnalysis } from '../ai/normalize-analysis.js';
 import type { ScriptRequest } from './script.types.js';
@@ -72,7 +73,8 @@ export class ScriptController {
         return;
       }
 
-      if (!hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
+      const selected = gatewaySelection(req);
+      if (!selected && !hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
         logger.error('GEMINI_API_KEY is not configured');
         res.status(500).json({
           success: false,
@@ -81,7 +83,7 @@ export class ScriptController {
         return;
       }
 
-      const result = await scriptService.generateScript({
+      const result = await (selected ? new ScriptService(clientForRequest(req, geminiClient)) : scriptService).generateScript({
         idea: validatedData.idea as unknown as ScriptRequest['idea'],
         research: validatedData.research as unknown as ScriptRequest['research'],
         analysis: normalizeAnalysis(validatedData.analysis),
@@ -99,6 +101,7 @@ export class ScriptController {
         stack: error instanceof Error ? error.stack : undefined,
       });
 
+      if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
       if (error instanceof ZodError) {
         res.status(400).json({ success: false, message: 'G‘oya yoki tadqiqot ma’lumotlari to‘liq emas.' });
         return;
@@ -106,7 +109,7 @@ export class ScriptController {
       const message = error instanceof Error ? error.message.toLowerCase() : '';
       const pollinations = message.includes('bepul matn xizmati') || message.includes('bepul matn xizmatiga');
       const invalid = /json|invalid script|failed to generate script/.test(message);
-      const code = freeTextFallbackEnabled() && (pollinations || invalid) ? 'POLLINATIONS_SCRIPT_FALLBACK' : undefined;
+      const code = req.header('x-nurauto-provider') !== 'experiential' && freeTextFallbackEnabled() && (pollinations || invalid) ? 'POLLINATIONS_SCRIPT_FALLBACK' : undefined;
       if (/quota|rate.limit|\b402\b|\b429\b/.test(message)) {
         res.status(429).json({ success: false, code, message: 'AI xizmati band. Birozdan so‘ng qayta urinib ko‘ring.' });
       } else if (invalid) {
@@ -149,10 +152,10 @@ export class ScriptController {
         logger.info("Wizard: kalit yo'q — bepul AI zaxirasi ishlatiladi");
       }
 
-      const gemini = new GeminiClient({
+      const gemini = clientForRequest(req, new GeminiClient({
         apiKey,
         model: process.env.MODEL || 'gemini-2.5-flash',
-      });
+      }));
 
       const result = await generateWizardScript(gemini, {
         topic: data.topic,
@@ -168,6 +171,7 @@ export class ScriptController {
 
       res.status(200).json({ success: true, data: result });
     } catch (error) {
+      if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
       if (error instanceof ZodError) {
         res.status(400).json({ success: false, message: "Noto'g'ri so'rov" });
         return;
