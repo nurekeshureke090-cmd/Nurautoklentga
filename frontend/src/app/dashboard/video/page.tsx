@@ -286,8 +286,6 @@ export default function VideoStudioPage() {
         setVideo({ scriptSignature: scriptSignature(script), videoPath: '', videoUrl, size: result.blob.size, duration: timeline.durationSec, parts: script.structure.length, shots: timeline.frames.length, resolution, generatedAt: new Date().toISOString() });
         setLocalResult(true);
         toast.success('Ovozli MP4 tayyor. Uni qurilmangizga yuklab oling.');
-      } else {
-        setError('MP4 tayyorlanmadi. Brauzer WebCodecs imkoniyatini yoki fayllarni tekshiring.');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : uz.errors.videoFailed);
@@ -305,7 +303,18 @@ export default function VideoStudioPage() {
   }, [video]);
 
   if (generating) {
-    return <VideoLoader title={t.generating} desc={t.generatingDesc} parts={script?.structure.length ?? 0} />;
+    const progress = browserExport.state;
+    return (
+      <div>
+        <VideoLoader title={t.generating} desc={progress.message || t.generatingDesc} parts={script?.structure.length ?? 0} />
+        {progress.totalFrames > 0 && (
+          <p role="status" className="text-center text-sm text-white">
+            {Math.round(progress.progress * 100)}% · {progress.renderedFrames}/{progress.totalFrames} kadr
+          </p>
+        )}
+        <div className="mt-4 text-center"><button type="button" className="btn btn-secondary" onClick={browserExport.cancel}>Bekor qilish</button></div>
+      </div>
+    );
   }
 
   if (localResult && browserExport.url) {
@@ -440,9 +449,9 @@ export default function VideoStudioPage() {
         desc={t.studioDesc}
       />
 
-      {error && (
-        <div className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">
-          {error}
+      {(error || browserExport.state.stage === 'error') && (
+        <div role="alert" className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">
+          {error || browserExport.state.message}
         </div>
       )}
 
