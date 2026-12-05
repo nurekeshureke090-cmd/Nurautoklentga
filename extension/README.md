@@ -16,3 +16,9 @@ Rasmlar NurAuto brauzeriga kelib, IndexedDB xotirasiga saqlanadi; Vercel serveri
 Sahna rejasidan Flow'ga o'tilsa, shu loyiha va o'zgarmagan rejaning kadrlari Montaj ko'rinishiga ulanadi. Flow natijalarni qanday tartibda ko'rsatishiga qarab, eksportdan oldin ularning tartibini tekshiring. Montaj MP4 eksporti brauzerning WebCodecs imkoniyatiga bog'liq; alohida server video yig'uvchisi brauzerdagi rasmlarni ko'ra olmaydi.
 
 Yuborish tugmasi aniq topilmasa, kengaytma tekshirilgan prompt maydonida Enter tugmasini bir marta sinaydi; ayrim Flow interfeyslarida bu qabul qilinmasligi mumkin. Davom ettirish tasdiqlanmasa ham yangi rasmlar kuzatiladi. Kengaytma yuborishni tasdiqlay olmasa qayta bosmaydi: mavjud rasmlar ro‘yxatini solishtirib, yangi natijani kutadi. Xatoda qayta generatsiya boshlashdan oldin Flow oynasida rasmlar allaqachon yaratilganini tekshirib, zarur bo'lsa saqlang. Google Flow sozlamalari va kredit xarajatlarini o'zingiz tekshiring; bepul generatsiya kafolatlanmaydi.
+
+## Rasm Flow’da ko‘rinib, saytga kelmasa
+
+Flow oynasini yopmasdan mavjud rasmni kompyuterga saqlang. Yagona ish joyida «Rasm yuklash» orqali shu rasmni qo‘shing — avvalgi ssenariy va ovoz o‘zgarmaydi. Noaniq yoki uzilgan so‘rov avtomatik qayta yuborilmaydi.
+
+Chrome 1.4.4 ko‘rinayotgan ayni rasmni qo‘shimcha usullar bilan o‘qishga harakat qiladi: sahifa orqali, ruxsat berilgan Google manzillari uchun kengaytma orqali. URL yo‘naltirilsa, format noma’lum bo‘lsa, rasm o‘chgan yoki ruxsat bo‘lmasa bu ham ishlamasligi mumkin. Mavjud rasmni saqlab olgandan keyin kengaytmani yangilang va ikki sahifani qayta oching. Hech qachon mavjud ishni qayta generatsiya qilish deb hisoblamang.
