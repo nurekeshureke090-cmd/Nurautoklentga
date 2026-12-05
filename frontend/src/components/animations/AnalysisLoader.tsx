@@ -92,7 +92,7 @@ export default function AnalysisLoader() {
 
       <div className="text-center space-y-2">
         <p className="text-lg font-semibold text-violet-300 animate-pulse">AI Analyzing Market</p>
-        <p className="text-sm text-gray-400">Gemini AI is processing your research data...</p>
+        <p className="text-sm text-gray-400">Tanlangan AI tadqiqot ma’lumotlarini tahlil qilmoqda...</p>
       </div>
 
       {/* Typing indicator */}

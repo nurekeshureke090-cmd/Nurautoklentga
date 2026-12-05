@@ -72,3 +72,42 @@ test('authenticated metadata route uses selected provider and never exposes prov
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+test('analysis uses the explicitly selected gateway model without silently falling back on failure', async () => {
+  const { createApp } = await import('../src/app.js');
+  const { generateAccessToken } = await import('../src/modules/auth/jwt.js');
+  const { GeminiClient } = await import('../src/modules/ai/gemini.client.js');
+  const oldGuest = process.env.GUEST_MODE; process.env.GUEST_MODE = 'true';
+  const oldFetch = globalThis.fetch;
+  const oldGenerate = GeminiClient.prototype.generate;
+  let fallbackCalls = 0, gatewayCalls = 0, status = 200;
+  GeminiClient.prototype.generate = async () => { fallbackCalls++; throw new Error('Unexpected fallback'); };
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === 'https://api.experientiallabs.ai/v1/messages') {
+      gatewayCalls++;
+      assert.equal(new Headers(init?.headers).get('x-api-key'), 'safe-test-key');
+      assert.equal(JSON.parse(String(init?.body)).model, 'gpt-6-luna');
+      if (status !== 200) return new Response('private server message', { status });
+      const result = {marketSummary:'test',successfulPatterns:[],avoidPatterns:[],contentGaps:[],recommendedDirection:'history',audienceProfile:'',confidence:0.5};
+      return Response.json({content:[{type:'text',text:JSON.stringify(result)}], usage:{input_tokens:3,output_tokens:4}});
+    }
+    return oldFetch(url, init);
+  };
+  const server = createApp().listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  try {
+    const addr = server.address(); assert.ok(addr && typeof addr !== 'string');
+    const token = generateAccessToken({userId:1,email:'guest@nurauto.local',googleId:'guest-user'});
+    const research = {niche:'history',language:'en',videoCount:1,averageViews:1,averageLikes:0,averageComments:0,keywords:[],titlePatterns:[],competitors:[],videos:[],generatedAt:'2026-01-01'};
+    const post = () => oldFetch(`http://127.0.0.1:${addr.port}/ai/analyze`, {method:'POST',headers:{'content-type':'application/json','authorization':`Bearer ${token}`,'x-nurauto-provider':'experiential','x-experiential-key':'safe-test-key','x-experiential-model':'gpt-6-luna'},body:JSON.stringify({research})});
+    let res = await post(); assert.equal(res.status, 200, await res.clone().text());
+    let data = await res.json() as any; assert.equal(data.data.metrics.model,'gpt-6-luna'); assert.equal(data.data.metrics.totalTokens,7);
+    status = 429; res = await post(); assert.equal(res.status,429); data=await res.json(); assert.match(data.message,/HTTP 429/); assert.doesNotMatch(data.message,/private/);
+    status = 402; res = await post(); assert.equal(res.status,402); data=await res.json(); assert.match(data.message,/HTTP 402/);
+    assert.equal(gatewayCalls,3); assert.equal(fallbackCalls,0);
+  } finally {
+    globalThis.fetch=oldFetch; GeminiClient.prototype.generate=oldGenerate;
+    if (oldGuest === undefined) delete process.env.GUEST_MODE; else process.env.GUEST_MODE=oldGuest;
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
