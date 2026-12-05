@@ -22,3 +22,8 @@ Yuborish tugmasi aniq topilmasa, kengaytma tekshirilgan prompt maydonida Enter t
 Flow oynasini yopmasdan mavjud rasmni kompyuterga saqlang. Yagona ish joyida «Rasm yuklash» orqali shu rasmni qo‘shing — avvalgi ssenariy va ovoz o‘zgarmaydi. Noaniq yoki uzilgan so‘rov avtomatik qayta yuborilmaydi.
 
 Chrome 1.4.4 ko‘rinayotgan ayni rasmni qo‘shimcha usullar bilan o‘qishga harakat qiladi: sahifa orqali, ruxsat berilgan Google manzillari uchun kengaytma orqali. URL yo‘naltirilsa, format noma’lum bo‘lsa, rasm o‘chgan yoki ruxsat bo‘lmasa bu ham ishlamasligi mumkin. Mavjud rasmni saqlab olgandan keyin kengaytmani yangilang va ikki sahifani qayta oching. Hech qachon mavjud ishni qayta generatsiya qilish deb hisoblamang.
+
+
+## Mavjud rasmni yuklab olmasdan saytga qaytarish
+
+Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limida «Flow’dan mavjud rasmlarni olish» tugmasi faqat ko‘rinayotgan so‘nggi rasmlarni o‘qiydi; yangi so‘rov va generatsiya yubormaydi. Eski uzilgan so‘rovga qaysi rasm tegishli ekanini ishonchli aniqlab bo‘lmagani uchun, rasmlarni ko‘rib o‘zingiz tasdiqlang. Ayrim rasm manzillari yoki formati o‘qilmasligi mumkin; bunday holda mavjud rasmni Flow’da saqlash zaxira usuli bo‘lib qoladi.

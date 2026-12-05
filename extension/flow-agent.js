@@ -407,7 +407,7 @@
   }
 
   async function fetchAsBase64(src) {
-    const res = await fetch(src, { credentials: 'include', signal: AbortSignal.timeout(15000) });
+    const res = await fetch(src, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error('Media yuklanmadi');
     const blob = await res.blob();
     if (!blob.size || blob.size > 15 * 1024 * 1024) throw new Error('Rasm hajmi noto‘g‘ri');

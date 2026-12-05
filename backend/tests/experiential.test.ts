@@ -111,3 +111,27 @@ test('analysis uses the explicitly selected gateway model without silently falli
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+test('model-list authentication failures distinguish gateway 401 from gateway 403 without leaking secrets', async () => {
+  const { createApp } = await import('../src/app.js');
+  const { generateAccessToken } = await import('../src/modules/auth/jwt.js');
+  const guest = process.env.GUEST_MODE; process.env.GUEST_MODE = 'true';
+  const oldFetch = globalThis.fetch; let upstream = 401;
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === 'https://api.experientiallabs.ai/v1/models') {
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer key-for-test');
+      return new Response('secret gateway output', {status:upstream});
+    }
+    return oldFetch(url, init);
+  };
+  const server=createApp().listen(0,'127.0.0.1'); await new Promise<void>(resolve=>server.once('listening',resolve));
+  try {
+    const addr=server.address(); assert.ok(addr && typeof addr !== 'string');
+    const token=generateAccessToken({userId:1,email:'guest@nurauto.local',googleId:'guest-user'});
+    const get=()=>oldFetch(`http://127.0.0.1:${addr.port}/ai/experiential/models`,{headers:{authorization:`Bearer ${token}`,'x-nurauto-provider':'experiential','x-experiential-key':'key-for-test','x-experiential-model':'gpt-6-luna'}});
+    let res=await get(); assert.equal(res.status,403); let result=await res.json() as any;
+    assert.match(result.message,/HTTP 401/);assert.doesNotMatch(result.message,/secret|key-for-test/);
+    upstream=403; res=await get(); assert.equal(res.status,403); result=await res.json() as any;
+    assert.match(result.message,/HTTP 403/);assert.match(result.message,/ro‘yxatiga/);
+  } finally {globalThis.fetch=oldFetch; if(guest===undefined)delete process.env.GUEST_MODE;else process.env.GUEST_MODE=guest;await new Promise<void>(r=>server.close(()=>r()));}
+});

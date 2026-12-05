@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { thumbnailApi } from '@/lib/api';
-import { pingExtension, runFlow } from '@/lib/flow-extension';
+import { pingExtension, recoverFlowImages, runFlow, supportsFlowImageRecovery, type FlowMedia } from '@/lib/flow-extension';
 import { downloadStudioThumbnail, newThumbnailDraft, thumbnailWithImage } from '@/lib/studio-thumbnail';
 import type { StudioWork } from '@/lib/unified-studio';
 import type { Thumbnail } from '@/types';
@@ -20,6 +20,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   const [overlay, setOverlay] = useState(true);
   const [localError, setLocalError] = useState('');
   const [info, setInfo] = useState('');
+  const [candidates, setCandidates] = useState<FlowMedia[]>([]);
   const cancel = useRef<(() => void) | null>(null);
   // Only reset editor on a new concept; not on an ordinary text or image save.
   useEffect(() => { setPrompt(work.thumbnail?.prompt ?? ''); setPrimary(work.thumbnail?.textOverlay?.primary ?? ''); setSecondary(work.thumbnail?.textOverlay?.secondary ?? ''); }, [work.id, Boolean(work.thumbnail)]);
@@ -77,9 +78,33 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       try {
         const result = await promise;
         await pending;
-        if (!mediaSaved) throw new Error(result.cancelled ? 'Flow to‘xtatildi. Yuborilgan so‘rov takrorlanmaydi; rasm bo‘lsa Flow’dan saqlab yuklang.' : 'Flow’dan rasm olinmadi. Flow oynasini tekshirib, rasmni shu yerga yuklang.');
+        if (!mediaSaved) throw new Error(result.cancelled ? 'Flow to‘xtatildi. Yuborilgan so‘rov takrorlanmaydi; tayyor rasmni olish tugmasini bosing.' : 'Flow’dan rasm olinmadi. Flow oynasini tekshirib, «Flow’dan mavjud rasmlarni olish» tugmasini bosing.');
         setInfo('Flow’dan miniatyura saqlandi.');
       } finally { cancel.current = null; await pending; }
+    });
+  };
+  const recover = () => wrap('thumbnail-recover', async progress => {
+    if (!await pingExtension(2000)) throw new Error('Flow Bridge topilmadi. Chrome kengaytmasini yoqing.');
+    const chromeVersion = document.querySelector('meta[name="nurauto-flow-extension"]')?.getAttribute('content') ?? null;
+    if (!supportsFlowImageRecovery(chromeVersion)) throw new Error('Mavjud rasmlarni olish uchun Chrome Flow Bridge v1.4.5 ni o‘rnating va ikkala sahifani yangilang.');
+    setCandidates([]);
+    progress('Flow’dagi mavjud rasmlar o‘qilmoqda. Yangi so‘rov yuborilmaydi…');
+    const { promise, cancel: stop } = recoverFlowImages(media => setCandidates(prev => [...prev, media]));
+    cancel.current = stop;
+    try {
+      const count = await promise;
+      if (!count) throw new Error('Flow’dagi rasmni avtomatik o‘qib bo‘lmadi. Flow oynasida rasm ochiq va tayyor ekanini tekshiring.');
+      setInfo(`${count} ta rasm topildi. To‘g‘risini tanlang — eski natija qaysi loyihaga tegishli ekanini avtomatik tasdiqlab bo‘lmaydi.`);
+    } finally { cancel.current = null; }
+  });
+  const useCandidate = (candidate: FlowMedia) => {
+    if (!thumb || disabled) return;
+    if (!window.confirm('Bu aynan ushbu loyiha uchun yaratilgan miniatyura ekanini tasdiqlaysizmi?')) return;
+    wrap('thumbnail-recover-save', async () => {
+      const edited = await saveEdits();
+      const data = `data:${candidate.mimeType};base64,${candidate.base64}`;
+      await update(thumbnailWithImage(work, edited, data, 'flow-recovered'));
+      setCandidates([]); setInfo('Tanlangan Flow rasmi shu loyihaga saqlandi.');
     });
   };
   const direct = () => {
@@ -136,7 +161,9 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs text-gray-300">Asosiy matn<input className={field} value={primary} maxLength={120} disabled={disabled} onChange={e => setPrimary(e.target.value)} onBlur={() => { if (!disabled) void saveEdits().catch(() => {}); }}/></label><label className="text-xs text-gray-300">Qo‘shimcha matn<input className={field} value={secondary} maxLength={120} disabled={disabled} onChange={e => setSecondary(e.target.value)} onBlur={() => { if (!disabled) void saveEdits().catch(() => {}); }}/></label></div>
       <div className="flex flex-wrap items-center gap-2"><button type="button" className="btn btn-secondary" disabled={disabled} onClick={save}>Matn va promptni saqlash</button><label className="flex items-center gap-2 text-sm text-gray-300"><input type="checkbox" checked={overlay} onChange={e => setOverlay(e.target.checked)}/> Rasmga matn qo‘shish</label></div>
       <div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" disabled={disabled || !!work.thumbnailFlowStarted} onClick={onFlow}>Flow’da miniatyura yaratish</button><button type="button" className="btn btn-secondary" disabled={disabled} onClick={direct}>Shu yerda rasm yaratish</button><label className={`btn btn-secondary ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>Rasm yuklash<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={disabled} onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; upload(file); }}/></label><button type="button" className="btn btn-secondary" disabled={!thumb.imageUrl || disabled} onClick={() => void download()}>PNG yuklab olish</button></div>
-      {work.thumbnailFlowStarted && <div className="space-y-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200"><p>Flow so‘rovi avtomatik takrorlanmaydi. Rasm kelmagan bo‘lsa, Flow oynasini yopmang: tayyor rasmni kompyuterga saqlang va yuqoridagi «Rasm yuklash» orqali shu loyihaga qo‘shing.</p><p>Keyingi ishlarda rasm o‘qilishini yaxshilash uchun <a className="underline" href="/extension/nurauto-flow-extension.zip" download>Chrome kengaytmasi v1.4.4</a> ni o‘rnating. Avval mavjud rasmni saqlang, so‘ng kengaytmani yangilang va Flow hamda saytni yangilang. Bu yangi generatsiya boshlamaydi.</p></div>}
+      {work.thumbnailFlowStarted && <button type="button" className="btn btn-secondary" disabled={disabled} onClick={recover}>Flow’dan mavjud rasmlarni olish</button>}
+      {candidates.length > 0 && <div className="space-y-2"><p className="text-sm text-amber-200">Flow oynasidan topilgan rasmlar. To‘g‘risini tasdiqlang; eski natija avtomatik aralashtirilmaydi.</p><div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{candidates.map(item => <button key={item.id} type="button" disabled={disabled} onClick={() => useCandidate(item)} className="rounded-lg border border-white/10 p-2 text-left text-xs text-yellow-200"><img src={`data:${item.mimeType};base64,${item.base64}`} className="aspect-video w-full rounded object-cover" alt={`Flow natijasi ${item.id}`}/><span className="mt-1 block">Shu rasmni tanlash</span></button>)}</div></div>}
+      {work.thumbnailFlowStarted && <div className="space-y-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200"><p>Flow so‘rovi avtomatik takrorlanmaydi. Yuqoridagi tugma ochiq Flow oynasidagi tayyor rasmlarni yangi generatsiyasiz o‘qiydi. Topilgan rasmlardan ushbu loyihaga tegishlisini tasdiqlang.</p><p>Buning uchun <a className="underline" href="/extension/nurauto-flow-extension.zip" download>Chrome kengaytmasi v1.4.5</a> kerak. Yangilangandan keyin sayt va Flow sahifalarini qayta oching. Rasm o‘qilmasa, mavjud Flow natijasini yo‘qotmang; qo‘lda yuklash zaxira usulidir.</p></div>}
       {!!work.thumbnailVersions?.length && <details className="text-xs text-gray-300"><summary className="cursor-pointer text-yellow-200">Oldingi rasmlar ({work.thumbnailVersions.length})</summary><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">{work.thumbnailVersions.map((old, i) => old.imageUrl && <a key={i} href={old.imageUrl} download={`miniatyura-oldingi-${i + 1}`}><img src={old.imageUrl} alt={`Oldingi miniatyura ${i + 1}`} className="aspect-video w-full rounded object-cover"/><span className="text-yellow-300">Asl rasmni yuklab olish</span></a>)}</div></details>}
     </>}
   </section>;
