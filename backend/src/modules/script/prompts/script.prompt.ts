@@ -28,7 +28,9 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
   buildUserPrompt(
     idea: VideoIdea,
     research: ResearchResult,
-    analysis: AIAnalysisResponse
+    analysis: AIAnalysisResponse,
+    durationMinutes?: number,
+    language?: string
   ): string {
     // Extract top performing videos
     const topVideos = research.videos
@@ -48,7 +50,7 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
 
     const scope = research.source === 'channel' ? 'This is the user’s own channel, not a market or competitor study. Do not invent competitor findings.' : 'Do not invent research evidence.';
     return `Create a detailed YouTube video script based on this data. ${scope}
-Match the language of the chosen idea. For factual subjects distinguish uncertainty and do not invent facts.
+${language ? `Write in the requested language ${language}, even if the idea title is in another language.` : "Match the language of the chosen idea."} For factual subjects distinguish uncertainty and do not invent facts.
 
 === VIDEO IDEA ===
 Title: ${idea.title}
@@ -78,18 +80,19 @@ Recommended Direction: ${analysis.recommendedDirection}
 Audience Profile: ${analysis.audienceProfile}
 
 === SCRIPT REQUIREMENTS ===
-1. Write a complete video script for a LONG-FORM video: total spoken duration MUST be 10-15 minutes
-2. Split the script into 12-16 parts (sections). Each part must be 45-90 seconds long when read aloud
+${language ? `Write all spoken narration in ${language}.` : ""}
+1. Write a complete video script targeting ${durationMinutes ? `${durationMinutes} minutes` : "10-15 minutes"} of spoken narration; do not pad or truncate the narration.
+2. Split the script into coherent parts, each roughly 30-90 seconds when read aloud
 3. Hook must be attention-grabbing (first 30 seconds)
 4. Structure: intro → many story chapters → conclusion/outro (do NOT stop at 3 stories; use as many chapters as the duration requires)
 5. CRITICAL — the "audio" field is the ACTUAL NARRATION TEXT that a voice-over actor reads aloud, word for word.
-   It must be a full paragraph of 110-190 words. NEVER put sound-design or music notes there.
+   It must be a complete spoken paragraph appropriate for that part. NEVER put sound-design or music notes there.
    Example of a WRONG value: "eerie whispering, low drone".
    Example of a CORRECT value: "The hospital had been closed for fourteen years, but the lights on the third floor were still on..."
 6. The "content" field is a 1-2 sentence summary of what happens in that part (not read aloud)
 7. The "visual" field is ONE detailed cinematic image prompt for that part (lighting, subject, mood, camera)
 8. "durationSeconds" is your estimate of how many seconds the narration in that part takes (about words / 2.6)
-9. Word count across all parts: 1500-2200 words of narration
+9. Aim for ${durationMinutes ? `approximately ${Math.round(durationMinutes * 145)} words` : "1500-2200 words"} of narration; actual speech duration may differ.
 10. Choose a tone that fits the selected topic, not necessarily horror
 11. Include production tips
 
@@ -121,16 +124,16 @@ Return valid JSON with this structure:
   }
 }`;
   }
-  buildFreePrompt(idea: VideoIdea, research: ResearchResult, analysis: AIAnalysisResponse): string {
+  buildFreePrompt(idea: VideoIdea, research: ResearchResult, analysis: AIAnalysisResponse, durationMinutes?: number, language?: string): string {
     const titles = research.videos.slice(0, 5).map((v) => v.title.slice(0, 120)).join('; ');
     const scope = research.source === 'channel' ? 'These are the user’s own videos, not competitors or a market study.' : '';
-    return `Write a short complete YouTube voiceover script, using the language of the chosen title. ${scope}
+    return `Write a short complete YouTube voiceover script, using ${language ? `the language ${language}` : "the language of the chosen title"}. ${scope}
 Topic: ${idea.title.slice(0, 200)}
 Hook: ${(idea.hook || '').slice(0, 300)}
 Summary: ${(idea.summary || '').slice(0, 400)}
 Video titles for context: ${titles}
 Direction: ${(analysis.recommendedDirection || '').slice(0, 300)}
-For historical topics, do not invent facts; acknowledge uncertainty. Write a complete short script with a beginning, middle, and ending. 180-250 words total. Return only the exact spoken narration as plain text in 3 or 4 paragraphs. No JSON, headings, quotation marks, directions, sound effects, or explanations.`;
+For historical topics, do not invent facts; acknowledge uncertainty. Write a complete script with a beginning, middle, and ending. ${durationMinutes ? `Aim for approximately ${Math.round(durationMinutes * 145)} words for ${durationMinutes} minutes, if the service allows.` : "180-250 words total."} Return only the exact spoken narration as plain text in 3 or 4 paragraphs. No JSON, headings, quotation marks, directions, sound effects, or explanations.`;
   }
 
 }

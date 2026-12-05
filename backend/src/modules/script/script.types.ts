@@ -44,6 +44,8 @@ export interface ScriptRequest {
   idea: VideoIdea;
   research: ResearchResult;
   analysis: AIAnalysisResponse;
+  durationMinutes?: number;
+  language?: "en" | "uz" | "ru" | "es";
 }
 
 // Response
@@ -55,6 +57,8 @@ export interface ScriptResponse {
 // zod v4: missing key "nonoptional" xatosi olmasligi uchun .optional() shart
 export const ScriptRequestSchema = VideoIdeaSchema.extend({
   idea: z.object({ title: z.string().min(1).max(300) }).passthrough(),
+  durationMinutes: z.number().min(1).max(20).optional(),
+  language: z.enum(["en", "uz", "ru", "es"]).optional(),
 });
 
 export const ScriptPartSchema = z.object({

@@ -3,17 +3,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { imageFileUrl } from '@/lib/api';
 import { applyImagePermutation, imageOrderSlots, swapImageOrder } from '@/lib/image-order';
-import type { ImageGenerationResponse, Script } from '@/types';
+import type { ImageGenerationResponse, Script, VoiceoverResponse } from '@/types';
 import { buildFramePromptList, loadScenes } from '@/lib/projects';
 import { narrationOf } from '@/lib/synchronized-timeline';
 import { aiOrderImages, buildVisualTargets } from '@/lib/visual-alignment';
 import { useSettings } from '@/context/SettingsContext';
 import { usePipeline } from '@/context/PipelineContext';
 
-export default function ImageOrderReview({ image, script, onChange }: { image: ImageGenerationResponse; script: Script | null; onChange: (image: ImageGenerationResponse) => void }) {
+export default function ImageOrderReview({ image, script, onChange, voiceoverOverride, onBusyChange }: { image: ImageGenerationResponse; script: Script | null; onChange: (image: ImageGenerationResponse) => void; voiceoverOverride?: VoiceoverResponse | null; onBusyChange?: (busy: boolean) => void }) {
   const { apiKeys } = useSettings();
-  const { voiceover } = usePipeline();
+  const pipeline = usePipeline();
+  const voiceover = voiceoverOverride === undefined ? pipeline.voiceover : voiceoverOverride;
+  const [provider, setProvider] = useState<'groq' | 'gemini'>('groq');
+  useEffect(() => { if (!apiKeys.groqKey.trim() && apiKeys.geminiKey.trim()) setProvider('gemini'); }, [apiKeys.groqKey, apiKeys.geminiKey]);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { onBusyChange?.(busy); return () => onBusyChange?.(false); }, [busy, onBusyChange]);
   const [progress, setProgress] = useState('');
   const [beforeAI, setBeforeAI] = useState<ImageGenerationResponse | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -34,17 +38,18 @@ export default function ImageOrderReview({ image, script, onChange }: { image: I
   }, [image.sceneProjectId, image.scenePromptList]);
   const autoMatch = async () => {
     if (!slots || busy) return;
-    if (!apiKeys.geminiKey.trim()) { setError('Sozlamalarda Gemini API kalitini kiriting. Groq matn kaliti rasm ko‘rish uchun yetarli emas.'); return; }
+    const key = provider === 'groq' ? apiKeys.groqKey : apiKeys.geminiKey;
+    if (!key.trim()) { setError(`Sozlamalarda ${provider === 'groq' ? 'Groq' : 'Gemini'} API kalitini kiriting.`); return; }
     try {
       const scenes = image.sceneProjectId ? loadScenes(image.sceneProjectId) : undefined;
       if (scenes && buildFramePromptList(scenes) !== image.scenePromptList) throw new Error('Sahna rejasi o‘zgargan; shu reja uchun rasmlar va ovoz kerak.');
       const targets = buildVisualTargets(image, script, voiceover, scenes);
-      if (!window.confirm(`AI ${slots.length} ta rasmning kichraytirilgan nusxalarini va ssenariy matnini Google Gemini xizmatiga yuborib solishtiradi. API kvotasi yoki to‘lovi sarflanishi mumkin. Davom etilsinmi?`)) return;
+      if (!window.confirm(`AI ${slots.length} ta rasmning kichraytirilgan nusxalarini va ssenariy matnini ${provider === 'groq' ? 'Groq' : 'Google Gemini'} xizmatiga yuborib solishtiradi. API kvotasi yoki to‘lovi sarflanishi mumkin. Davom etilsinmi?`)) return;
       const controller = new AbortController(); abortRef.current = controller;
       setBusy(true); setError(''); setProgress(`0/${slots.length} rasm tahlil qilindi`);
       const indexes = await aiOrderImages({
         sources: slots.map((slot) => imageFileUrl(slot.src)), targets,
-        key: apiKeys.geminiKey, signal: controller.signal, cache: descriptionCache.current,
+        key, provider, signal: controller.signal, cache: descriptionCache.current,
         onProgress: (done, total) => setProgress(done === total ? 'Rasmlar ovoz matniga moslanmoqda…' : `${done}/${total} rasm tahlil qilindi`),
       });
       if (controller.signal.aborted) return;
@@ -66,10 +71,11 @@ export default function ImageOrderReview({ image, script, onChange }: { image: I
       <p className="mt-1 text-xs text-[var(--text-secondary)]">Bu rasmlarni qayta yaratmaydi. Videoda shu tartib ishlatiladi; kadr davomiyligi tegishli ovoz uzunligiga bo‘linadi.</p>
     </div>
     <div className="space-y-2 rounded-lg border border-violet-500/30 p-3">
+      <label className="mr-3 text-xs text-white">AI xizmati <select value={provider} disabled={busy} onChange={(event) => { setProvider(event.target.value as 'groq' | 'gemini'); descriptionCache.current.clear(); }} className="ml-2 rounded bg-black/40 p-2 text-white"><option value="groq">Groq</option><option value="gemini">Gemini</option></select></label>
       <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={autoMatch}>AI bilan ovozga moslab joylash</button>
       {busy && <button type="button" className="btn btn-ghost btn-sm ml-2" onClick={() => abortRef.current?.abort()}>Bekor qilish</button>}
       {!busy && beforeAI && image.orderMethod === 'ai' && <button type="button" className="btn btn-ghost btn-sm ml-2" onClick={() => { onChange(beforeAI); setBeforeAI(null); setProgress('Oldingi tartib tiklandi.'); }}>Oldingi tartibni tiklash</button>}
-      <p className="text-xs text-[var(--text-secondary)]">Gemini API kaliti Sozlamalarda bo‘lishi kerak. Rasmlarning kichraytirilgan nusxalari va ovoz matni Google Gemini xizmatiga yuboriladi. Vaqtlar matn asosida taxmin qilinadi, so‘zma-so‘z emas.</p>
+      <p className="text-xs text-[var(--text-secondary)]">Tanlangan xizmat API kaliti Sozlamalarda bo‘lishi kerak. Rasmlarning kichraytirilgan nusxalari va ovoz matni tanlangan xizmatga yuboriladi. Vaqtlar matn asosida taxmin qilinadi, so‘zma-so‘z emas.</p>
       {progress && <p role="status" className="text-xs text-violet-200">{progress}</p>}
     </div>
     <div className="flex flex-wrap items-end gap-2">

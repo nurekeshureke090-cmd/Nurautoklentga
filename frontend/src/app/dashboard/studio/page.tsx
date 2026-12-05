@@ -1,0 +1,303 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { ArrowRight, Check, Film, FolderPlus, Loader2, Sparkles } from 'lucide-react';
+import { aiApi, audioApi, audioFileUrl, imageApi, imageFileUrl, researchApi, scriptApi, videoIdeasApi } from '@/lib/api';
+import { usePipeline } from '@/context/PipelineContext';
+import ImageOrderReview from '@/components/dashboard/ImageOrderReview';
+import RemotionPreview from '@/components/montage/RemotionPreview';
+import { useMp4Export } from '@/components/montage/useMp4Export';
+import { buildFlowMasterTemplate, cleanSceneDescription, DEFAULT_FLOW_STYLE, pingExtension, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
+import { buildFlowResults } from '@/lib/flow-media-results';
+import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature, type SyncTimeline } from '@/lib/synchronized-timeline';
+import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
+import type { AudioLanguageCode, AudioLanguages, VideoIdea, VoiceSettings, VoiceoverPart } from '@/types';
+
+const defaultVoice: VoiceSettings = { language: 'en', voice: 'en-US-AriaNeural', rate: 0, pitch: 0, volume: 0 };
+const niches = [
+  { id: 'history', label: 'Tarix' }, { id: 'horror', label: 'Qo‘rqinchli hikoyalar' },
+  { id: 'horror_espanol', label: 'Ispancha qo‘rqinchli hikoyalar' }, { id: 'war_stories', label: 'Urush hikoyalari' },
+];
+const field = 'mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white';
+const section = 'rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6';
+
+export default function UnifiedStudioPage() {
+  const pipeline = usePipeline();
+  const [work, setWork] = useState<StudioWork | null>(null);
+  const workRef = useRef<StudioWork | null>(null);
+  const writes = useRef<Promise<void>>(Promise.resolve());
+  const operation = useRef(false);
+  const [matching, setMatching] = useState(false);
+  const [works, setWorks] = useState<StudioWorkSummary[]>([]);
+  const [languages, setLanguages] = useState<AudioLanguages | null>(null);
+  const [busy, setBusy] = useState('');
+  const [progress, setProgress] = useState('');
+  const [error, setError] = useState('');
+  const [storageError, setStorageError] = useState('');
+  const [timeline, setTimeline] = useState<SyncTimeline | null>(null);
+  const mp4 = useMp4Export();
+
+  const refreshList = useCallback(async () => { setWorks(await listStudioWorks()); }, []);
+  const update = useCallback((patch: Partial<StudioWork>) => {
+    const current = workRef.current;
+    if (!current) return Promise.reject(new Error('Loyiha tanlanmagan.'));
+    const next = { ...current, ...patch, updatedAt: Date.now() };
+    workRef.current = next;
+    setWork(next);
+    // Serial writes avoid an earlier slow save overwriting a newer Flow result.
+    const write = writes.current.catch(() => {}).then(() => saveStudioWork(next));
+    writes.current = write;
+    void write.then(() => setStorageError('')).catch(() => setStorageError('Brauzer xotirasiga saqlab bo‘lmadi. Muhim rasmlar va ovozni yuklab oling; yangi Flow ishini boshlamang.'));
+    return write;
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void audioApi.getLanguages().then((data) => { if (alive) setLanguages(data); });
+    void (async () => {
+      try {
+        const list = await listStudioWorks();
+        if (!alive) return;
+        setWorks(list);
+        if (list[0]) {
+          const last = await loadStudioWork(list[0].id);
+          if (alive && last) { workRef.current = last; setWork(last); }
+        }
+      } catch { if (alive) setStorageError('Brauzer xotirasi ochilmadi. Loyiha xavfsiz saqlanmaguncha ishni boshlamang.'); }
+    })();
+    return () => { alive = false; };
+  }, []);
+
+  const makeWork = async (copyExisting = false) => {
+    if (busy || matching || operation.current) return;
+    if (copyExisting && !pipeline.script) { setError('Avval mavjud ssenariyni oching.'); return; }
+    setError(''); setTimeline(null); mp4.reset();
+    const base = newStudioWork(crypto.randomUUID(), defaultVoice, DEFAULT_FLOW_STYLE);
+    const next: StudioWork = copyExisting ? {
+      ...base, research: pipeline.research ?? undefined, analysis: pipeline.analysis ?? undefined,
+      ideas: pipeline.ideas ?? undefined, idea: pipeline.selectedIdea ?? undefined,
+      script: pipeline.script ?? undefined, voiceover: pipeline.voiceover ?? undefined,
+      audioParts: pipeline.voiceover?.parts ?? [], image: pipeline.image ?? undefined,
+      flowStarted: Boolean(pipeline.image),
+    } : base;
+    try {
+      await writes.current.catch(() => {});
+      await saveStudioWork(next);
+      workRef.current = next; setWork(next); await refreshList();
+      setStorageError('');
+    } catch { setStorageError('Yangi loyiha saqlanmadi. Brauzer xotirasini tekshiring.'); }
+  };
+
+  const switchWork = async (id: string) => {
+    if (busy || matching || operation.current) return;
+    try {
+      await writes.current.catch(() => {});
+      const next = await loadStudioWork(id);
+      if (next) { workRef.current = next; setWork(next); setTimeline(null); mp4.reset(); setError(''); }
+    } catch { setStorageError('Loyihani ochib bo‘lmadi.'); }
+  };
+
+  const researchAndIdeas = async () => {
+    if (!workRef.current || busy || matching || operation.current || storageError) return;
+    operation.current = true;
+    setBusy('research'); setError('');
+    try {
+      let current = workRef.current;
+      let research = current.research;
+      if (!research) {
+        setProgress('Nisha tadqiq qilinmoqda…');
+        research = await researchApi.analyzeNiche(current.niche);
+        await update({ research });
+      }
+      current = workRef.current!;
+      let analysis = current.analysis;
+      if (!analysis) {
+        setProgress('Tadqiqot tahlil qilinmoqda…');
+        analysis = await aiApi.analyze(research);
+        await update({ analysis });
+      }
+      current = workRef.current!;
+      if (!current.ideas) {
+        setProgress('G‘oyalar yaratilmoqda…');
+        const ideas = await videoIdeasApi.generate(research, analysis.analysis);
+        await update({ ideas });
+      }
+      await refreshList(); setProgress('G‘oyalardan birini tanlang.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Tadqiqot tugamadi.'); }
+    finally { operation.current = false; setBusy(''); }
+  };
+
+  const prepare = async (selected?: VideoIdea) => {
+    if (!workRef.current || busy || matching || operation.current || storageError) return;
+    operation.current = true;
+    setBusy('prepare'); setError('');
+    try {
+      let current = workRef.current;
+      if (selected && !current.idea) { await update({ idea: selected }); current = workRef.current!; }
+      if (!current.script) {
+        if (!current.idea || !current.research || !current.analysis) throw new Error('G‘oya va tadqiqot kerak.');
+        setProgress('Ssenariy yaratilmoqda…');
+        const { script } = await scriptApi.generate(current.idea, current.research, current.analysis.analysis, current.durationMinutes, current.voice.language);
+        await update({ script }); current = workRef.current!;
+      }
+      if (!current.voiceover) {
+        const script = current.script!;
+        setProgress('Ovoz yaratilmoqda…');
+        const voiceover = await audioApi.generateVoiceover(script, current.voice, (done, total) => setProgress(`Ovoz: ${done}/${total} qism`), {
+          resumeParts: current.audioParts,
+          onPart: (part: VoiceoverPart) => {
+            const saved = workRef.current?.audioParts ?? [];
+            return update({ audioParts: [...saved.filter((p) => p.part !== part.part), part] });
+          },
+        });
+        await update({ voiceover, audioParts: voiceover.parts }); current = workRef.current!;
+      }
+      if (!current.prompts && !current.image) {
+        if (!current.research || !current.analysis) throw new Error('Kadr promptlari uchun tadqiqot va tahlil kerak.');
+        setProgress('Ovoz davomiyligi va kadrlar hisoblanmoqda…');
+        const measured = await scriptWithMeasuredAudio(current.script!, current.voiceover!, audioFileUrl, measureAudioDuration);
+        const planned = measured.structure.reduce((sum, p) => sum + Math.min(24, Math.max(2, Math.ceil((p.durationSeconds ?? 0) / current.secondsPerShot))), 0);
+        if (planned > 200) throw new Error(`Taxminan ${planned} kadr chiqadi. Birlashtirish 200 tagacha rasmni qo‘llaydi. Kadr oralig‘ini oshiring va davom eting.`);
+        const { prompts } = await imageApi.getPrompts(measured, current.research, current.analysis.analysis, undefined, current.secondsPerShot);
+        if (!prompts.length || prompts.length > 200) throw new Error('Kadr rejasi bo‘sh yoki 200 tadan ko‘p. Rasm yaratilmagan.');
+        const items: FlowItem[] = prompts.map((p, i) => ({ id: `${p.partNumber}-${p.shotIndex}`, prompt: `#${String(i + 1).padStart(2, '0')} ${cleanSceneDescription(p.prompt) || p.prompt}`, mode: 'image' }));
+        if (new Set(items.map((x) => x.id)).size !== items.length) throw new Error('Kadr rejasida takrorlangan raqam bor.');
+        await update({ prompts: items });
+      }
+      await refreshList(); setProgress('Ssenariy va ovoz tayyor. Flow yuborishni tasdiqlashingiz kutilmoqda.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Tayyorlash tugamadi.'); }
+    finally { operation.current = false; setBusy(''); }
+  };
+
+  const startFlow = async () => {
+    const initial = workRef.current;
+    if (!initial?.prompts?.length || !initial.script || initial.flowStarted || busy || matching || operation.current || storageError) return;
+    if (!window.confirm(`Flow'ga ${initial.prompts.length} ta rasm so‘rovi yuboriladi. Flow sozlamalari va kvotasiga qarab xarajat bo‘lishi mumkin. Davom etilsinmi?`)) return;
+    operation.current = true;
+    setBusy('flow'); setError('');
+    try {
+      setProgress('Flow ulanishi tekshirilmoqda…');
+      if (!await pingExtension(2000)) throw new Error('Flow Bridge topilmadi. Kengaytmani yoqing va Flow oynasiga kiring.');
+      // Durable marker precedes START, so reload or disconnect never repeats a paid submission.
+      await update({ flowStarted: true });
+      const items = initial.prompts;
+      const masterPrompt = buildFlowMasterTemplate(items, { header: 'Create the following images one by one for a narrated YouTube video. Keep their numbered order and do not combine them.', style: initial.style });
+      const { promise } = runFlow(items, {
+        masterPrompt,
+        onProgress: (p) => setProgress(p.message || `Rasmlar ${p.current}/${p.total}`),
+        onMedia: (media: FlowMedia) => {
+          const current = workRef.current;
+          if (!current || current.id !== initial.id) return;
+          const all = [...current.media.filter((item) => item.id !== media.id), media];
+          // Only store raw partial media while running; do not duplicate the bytes in IndexedDB.
+          void update({ media: all }).catch(() => {});
+        },
+      });
+      const result = await promise;
+      await writes.current;
+      if (result.cancelled || result.errors.length || workRef.current?.media.length !== items.length || items.some((item) => !workRef.current?.media.some((m) => m.id === item.id && m.base64 && !m.isVideo))) throw new Error('Flow to‘liq tugamadi. Mavjud rasmlar saqlandi; qayta yuborishdan oldin Flow oynasini tekshiring.');
+      const received = workRef.current!.media;
+      const image = buildFlowResults(items, new Map(received.map((m) => [m.id, m])), initial.script!);
+      image.sourceKind = 'script'; image.scriptSignature = scriptSignature(initial.script!); image.complete = true;
+      await update({ image, media: [] });
+      await refreshList(); setProgress('Rasmlar keldi. AI moslashtirish yoki qo‘lda tasdiqlashni tanlang.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Flow to‘xtadi.'); }
+    finally { operation.current = false; setBusy(''); }
+  };
+
+  const importMissing = async (files: File[]) => {
+    const current = workRef.current;
+    if (!files?.length || !current?.prompts || !current.script || busy || matching || operation.current || storageError) return;
+    const missing = current.prompts.filter((item) => !current.media.some((m) => m.id === item.id && m.base64));
+    if (files.length > missing.length || Array.from(files).some((file) => !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type))) { setError(`Faqat PNG, JPEG, WebP yoki GIF tanlang; ko‘pi bilan ${missing.length} ta.`); return; }
+    if (!window.confirm(`${files.length} ta rasm loyiha ichiga qo‘shiladi. Ular hali ovozga moslangan emas; tartibni keyin AI bilan tekshiring. Davom etilsinmi?`)) return;
+    operation.current = true; setBusy('import'); setError('');
+    try {
+      for (let i = 0; i < files.length; i++) {
+        setProgress(`Rasmlar saqlanmoqda: ${i + 1}/${files.length}`);
+        const file = files[i]!;
+        const data = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Rasm o‘qilmadi.')); reader.onerror = () => reject(new Error('Rasm o‘qilmadi.')); reader.readAsDataURL(file); });
+        const media = { id: missing[i]!.id, mimeType: file.type, base64: data, isVideo: false };
+        await update({ media: [...workRef.current!.media, media] });
+      }
+      setProgress('Rasmlar saqlandi. Hammasi tayyor bo‘lsa, ularni tiklang va AI bilan moslang.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Rasmlarni saqlab bo‘lmadi.'); }
+    finally { operation.current = false; setBusy(''); }
+  };
+
+  const recoverImages = async () => {
+    const current = workRef.current;
+    if (!current?.prompts || !current.script || busy || matching || operation.current || storageError) return;
+    if (current.prompts.some((item) => !current.media.some((m) => m.id === item.id && m.base64 && !m.isVideo))) { setError('Barcha rasmlar saqlanmagan; Flow oynasidan mavjudlarini yuklab oling.'); return; }
+    const image = buildFlowResults(current.prompts, new Map(current.media.map((m) => [m.id, m])), current.script);
+    image.sourceKind = 'script'; image.scriptSignature = scriptSignature(current.script); image.complete = true;
+    try { await update({ image, media: [] }); await refreshList(); setError(''); } catch { setError('Rasmlarni tiklab saqlab bo‘lmadi.'); }
+  };
+
+  const exportVideo = async (nextImage = workRef.current?.image) => {
+    const current = workRef.current;
+    if (!current?.script || !current.voiceover || !nextImage?.orderVerified || busy || operation.current) return;
+    operation.current = true;
+    setBusy('video'); setError(''); setTimeline(null);
+    try {
+      setProgress('Ovoz va rasmlar vaqti tekshirilmoqda…');
+      const result = await buildSynchronizedTimeline(current.script, current.voiceover, nextImage, measureAudioDuration, audioFileUrl, imageFileUrl);
+      setTimeline(result);
+      const video = await mp4.start({ frames: result.frames, audioTracks: result.audio, fps: 24, width: 1280, height: 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
+      setProgress(video ? 'Video tayyor. MP4 faylni yuklab oling.' : '');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Video yig‘ilmadi.'); }
+    finally { operation.current = false; setBusy(''); }
+  };
+
+  const currentVoices = languages?.[work?.voice.language ?? 'en']?.voices ?? [];
+  const imported = !!work?.script && !work?.research;
+  const partialImage = work && !work.image && work.script && work.prompts && work.media.length ? buildFlowResults(work.prompts, new Map(work.media.map((m) => [m.id, m])), work.script) : null;
+  return <div className="mx-auto max-w-5xl space-y-6 pb-16">
+    <header className="space-y-2"><p className="text-xs font-bold tracking-[0.2em] text-yellow-400">NURAUTO · YAGONA ISH JOYI</p><h1 className="text-2xl font-extrabold text-white sm:text-3xl">Bitta joyda video yarating</h1><p className="max-w-3xl text-sm text-gray-400">Nisha va davomiylikni tanlang. G‘oyani siz tanlaysiz; ssenariy, ovoz va kadr rejasi ketma-ket tayyorlanadi. Flow va AI uchun avval tasdiq so‘raladi.</p></header>
+    <div className={`${section} flex flex-wrap items-end gap-3`}>
+      <button type="button" className="btn btn-primary" disabled={!!busy || matching} onClick={() => void makeWork()}><FolderPlus size={16}/> Yangi ish</button>
+      <button type="button" className="btn btn-secondary" disabled={!!busy || matching || !pipeline.script} onClick={() => void makeWork(true)}>Mavjud ssenariy va rasmlarni olish</button>
+      {works.length > 0 && <label className="min-w-48 flex-1 text-xs text-gray-300">Saqlangan ishlar<select aria-label="Saqlangan ishlar" className={field} disabled={!!busy || matching} value={work?.id ?? ''} onChange={(e) => void switchWork(e.target.value)}>{works.map((item) => <option key={item.id} value={item.id}>{item.label} · {item.images} rasm</option>)}</select></label>}
+      <p className="w-full text-xs text-gray-400">Yangi ish alohida saqlanadi; avvalgi loyihalaringiz o‘chirilmaydi. Brauzer ma’lumotlari tozalansa saqlangan fayllar ham o‘chishi mumkin.</p>
+    </div>
+    {storageError && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{storageError}</p>}
+    {error && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{error}</p>}
+    {busy && <div role="status" className="flex items-center gap-3 rounded-xl border border-yellow-400/20 bg-yellow-400/5 p-4 text-sm text-yellow-100"><Loader2 size={17} className="animate-spin"/>{busy === 'video' ? `${mp4.state.message || progress} ${Math.round(mp4.state.progress * 100)}%` : progress}</div>}
+    {!busy && progress && <p role="status" className="text-sm text-violet-200">{progress}</p>}
+    {!work && <div className={`${section} text-sm text-gray-300`}>Boshlash uchun «Yangi ish»ni bosing yoki mavjud ssenariyingizni oling.</div>}
+    {work && <>
+      <section className={`${section} space-y-4`}><div><p className="text-xs font-bold text-yellow-400">01 · SOZLASH</p><h2 className="mt-1 text-lg font-bold text-white">Nisha, davomiylik va ovoz</h2></div>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="text-xs text-gray-300">Nisha<select className={field} value={work.niche} disabled={!!busy || !!work.research || !!work.script} onChange={(e) => void update({ niche: e.target.value })}>{niches.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}</select></label>
+          <label className="text-xs text-gray-300">Maqsadli davomiylik (daqiqa)<input className={field} type="number" min="1" max="20" step="1" disabled={!!busy || !!work.script} value={work.durationMinutes} onChange={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 20) void update({ durationMinutes: n }); }}/></label>
+          <label className="text-xs text-gray-300">Ssenariy va ovoz tili<select className={field} disabled={!!busy || (!!work.script && !imported) || work.audioParts.length > 0} value={work.voice.language} onChange={(e) => { const language = e.target.value as AudioLanguageCode; void update({ voice: { ...work.voice, language, voice: languages?.[language]?.voices[0]?.id ?? '' } }); }}>{(['en','uz','ru','es'] as const).map((l) => <option key={l} value={l}>{languages?.[l]?.name ?? l.toUpperCase()}</option>)}</select></label>
+          <label className="text-xs text-gray-300">Ovoz<select className={field} disabled={!!busy || work.audioParts.length > 0} value={work.voice.voice} onChange={(e) => void update({ voice: { ...work.voice, voice: e.target.value } })}>{currentVoices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}{!currentVoices.some(v => v.id === work.voice.voice) && <option value={work.voice.voice}>{work.voice.voice}</option>}</select></label>
+        </div>
+        <label className="block max-w-48 text-xs text-gray-300">Bir kadr uchun soniya (taxminiy)<input className={field} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy || !!work.prompts || !!work.image} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label>
+        <p className="text-xs text-gray-400">Davomiylik — ssenariy uchun maqsad, kafolat emas: AI va bepul zaxira qisqaroq matn berishi mumkin. Yakuniy vaqt haqiqiy ovozdan olinadi.</p>
+        {!work.ideas && !work.idea && !work.script && <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void researchAndIdeas()}><Sparkles size={16}/> Tadqiqot va g‘oyalarni boshlash</button>}
+      </section>
+      {work.ideas && !work.idea && !work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">02 · TANLASH</p><h2 className="text-lg font-bold text-white">G‘oyani tanlang</h2><div className="grid gap-3 sm:grid-cols-2">{work.ideas.ideas.map((idea) => <button key={idea.id} type="button" disabled={!!busy} onClick={() => void prepare(idea)} className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-left hover:border-yellow-400/50"><strong className="block text-sm text-white">{idea.title}</strong><span className="mt-2 block text-xs text-gray-400">{idea.hook}</span><span className="mt-3 inline-flex items-center gap-1 text-xs text-yellow-300">Tanlash va davom etish <ArrowRight size={13}/></span></button>)}</div></section>}
+      {work.idea && !work.script && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Tanlangan g‘oya: {work.idea.title}</h2><button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ssenariyni yaratishda davom etish</button></section>}
+      {work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">03 · SSENARIY VA OVOZ</p><h2 className="text-lg font-bold text-white">{work.script.title}</h2><p className="text-sm text-gray-300">Ssenariy: {work.script.metadata.wordCount} so‘z · {work.script.metadata.totalDuration} {work.voiceover ? `· Ovoz: ${work.voiceover.parts.length} qism` : `· Ovoz: ${work.audioParts.length}/${work.script.structure.length} qism`}</p><details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ssenariy matnini ko‘rish</summary><div className="mt-3 max-h-64 space-y-4 overflow-y-auto whitespace-pre-wrap">{work.script.structure.map(p => <p key={p.part}><strong>{p.part}-qism</strong><br/>{p.audio || p.content}</p>)}</div></details>{work.audioParts.length > 0 && <details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ovoz qismlarini tinglash yoki saqlash</summary>{work.audioParts.map(p => <div key={p.part} className="mt-3"><p className="mb-1 text-xs">{p.part}-qism</p><audio controls src={audioFileUrl(p.audioUrl)} className="max-w-full"/><a className="text-xs text-yellow-300 underline" href={audioFileUrl(p.audioUrl)} download={`ovoz-${p.part}.mp3`}>Ovozni yuklab olish</a></div>)}</details>}
+        {!work.voiceover && <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ovozni yaratishda davom etish</button>}
+        {imported && !work.image && <p className="text-xs text-amber-300">Kadr rejasi uchun avval tadqiqot va tahlil kerak. Mavjud loyiha alohida bo‘limda o‘zgarishsiz qoladi.</p>}
+      </section>}
+      {work.voiceover && !work.prompts && !work.image && <section className={`${section} space-y-3`}><p className="text-xs font-bold text-yellow-400">04 · KADR REJASI</p><label className="block text-sm text-gray-300">Bir kadr uchun maqsadli soniya<input className={`${field} max-w-40`} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label><p className="text-xs text-gray-400">Haqiqiy ovoz uzunligidan hisoblanadi; qismlar chegarasi va 200 rasm limiti sabab vaqt taxminiy.</p><button className="btn btn-primary" disabled={!!busy || !!storageError || imported} onClick={() => void prepare()}>Kadr rejasini tayyorlash</button></section>}
+      {work.prompts && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">04 · GOOGLE FLOW</p><h2 className="text-lg font-bold text-white">{work.prompts.length} ta rasm rejada</h2><label className="block text-xs text-gray-300">Rasm uslubi<textarea className={`${field} min-h-24`} value={work.style} disabled={!!busy || work.flowStarted} onChange={e => void update({ style: e.target.value })}/></label><details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Kadr promptlarini ko‘rish</summary><div className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs">{work.prompts.map(p => p.prompt).join('\n\n')}</div></details>
+        {!work.flowStarted ? <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void startFlow()}>Flow’da rasmlarni yaratish</button> : <p className="text-sm text-amber-200">Flow ishga tushirilgan: {work.image?.totalImages ?? work.media.length}/{work.prompts.length} rasm olindi. Takroriy yuborish avtomatik qilinmaydi; to‘xtab qolsa Flow oynasidagi rasmlarni saqlang.</p>}
+        {work.flowStarted && !work.image && work.media.length < work.prompts.length && <label className="block text-xs text-gray-300">Flow oynasidan saqlangan yetishmayotgan rasmlarni qo‘shish ({work.prompts.length - work.media.length} ta kerak)<input className={field} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple disabled={!!busy || !!storageError} onChange={e => { void importMissing(Array.from(e.target.files ?? [])); e.target.value = ''; }}/><span className="mt-1 block">Rasmlarni faqat yetishmayotganlari bo‘lsa qo‘shing; joylashuvi keyin AI bilan tekshiriladi.</span></label>}
+        {work.flowStarted && !work.image && work.media.length === work.prompts.length && <button className="btn btn-secondary" disabled={!!busy || !!storageError} onClick={() => void recoverImages()}>Saqlangan rasmlarni tiklash</button>}
+      </section>}
+      {(partialImage || (work.image && work.image.complete === false)) && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Olingan rasmlar: {(partialImage ?? work.image)!.totalImages}</h2><p className="text-xs text-amber-200">Natija to‘liq emas. Mavjud rasmlarni saqlab oling; Flow’ga qayta yuborilmaydi.</p><div className="grid max-h-72 grid-cols-2 gap-2 overflow-auto sm:grid-cols-4">{(partialImage ?? work.image)!.images.flatMap(p => (p.shots ?? []).map((src, i) => <a key={`${p.part}-${i}`} href={imageFileUrl(src)} download={`qism-${p.part}-rasm-${i+1}.png`}><img src={imageFileUrl(src)} alt={`${p.part}-qism`} className="aspect-video w-full rounded object-cover"/><span className="text-xs text-yellow-300">Yuklab olish</span></a>))}</div></section>}
+      {work.image && work.image.complete !== false && <section className="space-y-4"><div className={`${section} space-y-2`}><p className="text-xs font-bold text-yellow-400">05 · MOSLASH VA VIDEO</p><p className="text-sm text-gray-300">AI rasm mazmunini ovoz matniga moslaydi. Natija taxminiy; video yig‘ilgach albatta tekshiring. AI yoki qo‘lda tasdiqlashdan so‘ng video yig‘ilishi boshlanadi.</p></div><ImageOrderReview image={work.image} script={work.script ?? null} voiceoverOverride={work.voiceover ?? null} onBusyChange={setMatching} onChange={(image) => { void update({ image }).then(() => { if (image.orderVerified) void exportVideo(image); }).catch(() => {}); }}/>
+        {work.image.orderVerified && !mp4.url && <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void exportVideo()}>Videoni yig‘ish / qayta urinish</button>}
+        {mp4.state.stage === 'error' && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{mp4.state.message}</p>}
+        {timeline && !mp4.url && !busy && <RemotionPreview frames={timeline.frames} audioTracks={timeline.audio} aspectRatio="16:9" subtitles={false}/>}
+        {mp4.url && <div className={`${section} space-y-3`}><p className="flex items-center gap-2 text-emerald-300"><Check size={17}/> Video tayyor</p><video controls src={mp4.url} className="w-full rounded-xl bg-black"/><a className="btn btn-primary" href={mp4.url} download={mp4.fileName}><Film size={16}/> MP4 yuklab olish</a><p className="text-xs text-amber-200">MP4 vaqtincha shu oynada. Sahifani yangilashdan oldin yuklab oling.</p></div>}
+      </section>}
+      <div className="text-xs text-gray-400">Qo‘shimcha sozlamalar va avvalgi ishlar eski bo‘limlarda ham mavjud. <Link className="text-yellow-300 underline" href="/dashboard/settings">API sozlamalari</Link></div>
+    </>}
+  </div>;
+}

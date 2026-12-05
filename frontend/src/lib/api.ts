@@ -732,16 +732,18 @@ export const scriptApi = {
   async generate(
     idea: VideoIdeasResponse['ideas'][0],
     research: ResearchResult,
-    analysis: AIAnalysisResponse['analysis']
+    analysis: AIAnalysisResponse['analysis'],
+    durationMinutes?: number,
+    language?: AudioLanguageCode
   ): Promise<{ script: Script }> {
     try {
       return await apiFetch('/script/generate', {
-        method: 'POST', body: JSON.stringify({ idea, research, analysis }),
+        method: 'POST', body: JSON.stringify({ idea, research, analysis, ...(durationMinutes ? { durationMinutes } : {}), ...(language ? { language } : {}) }),
       });
     } catch (error) {
       const data = error instanceof ApiError ? error.data as { code?: string } | undefined : undefined;
       if (data?.code !== 'POLLINATIONS_SCRIPT_FALLBACK') throw error;
-      const narration = await generateBrowserScript(idea, research, analysis);
+      const narration = await generateBrowserScript(idea, research, analysis, durationMinutes, language);
       return apiFetch('/script/prepare', {
         method: 'POST', body: JSON.stringify({ idea, research, analysis, narration }),
       });
@@ -854,7 +856,8 @@ export const audioApi = {
   async generateVoiceover(
     script: Script,
     settings: VoiceSettings,
-    onProgress?: (done: number, total: number) => void
+    onProgress?: (done: number, total: number) => void,
+    options?: { resumeParts?: VoiceoverResponse['parts']; onPart?: (part: VoiceoverResponse['parts'][number]) => void | Promise<void> }
   ): Promise<VoiceoverResponse> {
     const structure = script.structure ?? [];
     const eligible = structure.filter((p) => {
@@ -869,6 +872,12 @@ export const audioApi = {
 
     for (const item of eligible) {
       const narration = narrationOf(item);
+      const saved = options?.resumeParts?.find((p) => p.part === item.part && p.text === narration && p.voice === settings.voice && p.language === settings.language && p.audioUrl);
+      if (saved) {
+        parts.push(saved); totalSize += saved.size ?? 0; done += 1;
+        onProgress?.(done, eligible.length);
+        continue;
+      }
 
       const res = await fetch('/api/tts', {
         method: 'POST',
@@ -892,6 +901,7 @@ export const audioApi = {
 
       const partData = json.data as VoiceoverResponse['parts'][number];
       parts.push(partData);
+      await options?.onPart?.(partData);
       totalSize += partData.size ?? 0;
       done += 1;
       onProgress?.(done, eligible.length);
@@ -961,13 +971,14 @@ export const imageApi = {
     script: Script,
     research: ResearchResult,
     analysis: AIAnalysisResponse['analysis'],
-    shotsPerPart?: number
+    shotsPerPart?: number,
+    secondsPerShot?: number
   ): Promise<PromptsResponse> {
     return apiFetch(
       '/image/prompts',
       {
         method: 'POST',
-        body: JSON.stringify({ script, research, analysis, shotsPerPart }),
+        body: JSON.stringify({ script, research, analysis, shotsPerPart, secondsPerShot }),
       },
       PROXY_BASE,
       30_000

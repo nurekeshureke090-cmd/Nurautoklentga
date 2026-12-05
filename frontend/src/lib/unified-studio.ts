@@ -1,0 +1,101 @@
+import type { AIAnalysisResponse, ImageGenerationResponse, ResearchResult, Script, VideoIdea, VideoIdeasResponse, VoiceoverPart, VoiceoverResponse, VoiceSettings } from '@/types';
+import type { FlowItem, FlowMedia } from './flow-extension';
+
+/** A studio work item is independent of the existing pipeline and its media. */
+export interface StudioWork {
+  id: string;
+  updatedAt: number;
+  niche: string;
+  durationMinutes: number;
+  secondsPerShot: number;
+  voice: VoiceSettings;
+  style: string;
+  research?: ResearchResult;
+  analysis?: AIAnalysisResponse;
+  ideas?: VideoIdeasResponse;
+  idea?: VideoIdea;
+  script?: Script;
+  audioParts: VoiceoverPart[];
+  voiceover?: VoiceoverResponse;
+  prompts?: FlowItem[];
+  media: FlowMedia[];
+  image?: ImageGenerationResponse;
+  /** Persisted before starting Flow: interrupted/ambiguous runs cannot be replayed. */
+  flowStarted: boolean;
+}
+
+const DB = 'nurauto-unified-studio';
+const STORE = 'works';
+const META = 'work-meta';
+export type StudioWorkSummary = { id: string; updatedAt: number; label: string; images: number };
+function openDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 2);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE, { keyPath: 'id' });
+      if (!req.result.objectStoreNames.contains(META)) req.result.createObjectStore(META, { keyPath: 'id' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('Brauzer xotirasi ochilmadi.'));
+    req.onblocked = () => reject(new Error('Brauzer xotirasi band.'));
+  });
+}
+
+export async function saveStudioWork(work: StudioWork): Promise<void> {
+  const db = await openDB();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction([STORE, META], 'readwrite');
+      tx.objectStore(STORE).put(work);
+      tx.objectStore(META).put({ id: work.id, updatedAt: work.updatedAt, label: work.idea?.title || work.niche, images: work.image?.totalImages ?? 0 } satisfies StudioWorkSummary);
+      tx.oncomplete = () => resolve();
+      tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('Loyihani saqlab bo‘lmadi.'));
+    });
+  } finally { db.close(); }
+}
+
+export async function listStudioWorks(): Promise<StudioWorkSummary[]> {
+  const db = await openDB();
+  try {
+    const works = await new Promise<StudioWorkSummary[]>((resolve, reject) => {
+      const req = db.transaction(META, 'readonly').objectStore(META).getAll();
+      req.onsuccess = () => resolve(req.result as StudioWorkSummary[]);
+      req.onerror = () => reject(req.error ?? new Error('Loyihalarni o‘qib bo‘lmadi.'));
+    });
+    return works.sort((a, b) => b.updatedAt - a.updatedAt);
+  } finally { db.close(); }
+}
+
+export async function loadStudioWork(id: string): Promise<StudioWork | null> {
+  const db = await openDB();
+  try {
+    return await new Promise((resolve, reject) => {
+      const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(id);
+      req.onsuccess = () => resolve((req.result as StudioWork | undefined) ?? null);
+      req.onerror = () => reject(req.error ?? new Error('Loyiha o‘qilmadi.'));
+    });
+  } finally { db.close(); }
+}
+
+export function newStudioWork(id: string, voice: VoiceSettings, style: string): StudioWork {
+  return { id, updatedAt: Date.now(), niche: 'history', durationMinutes: 5, secondsPerShot: 3.5, voice, style, audioParts: [], media: [], flowStarted: false };
+}
+
+/** Calculate prompt durations from actual separately encoded voice chunks. */
+export async function scriptWithMeasuredAudio(script: Script, voice: VoiceoverResponse, resolveAudio: (url: string) => string, measure: (url: string) => Promise<number>): Promise<Script> {
+  const structure = [];
+  for (const part of script.structure) {
+    const audio = voice.parts.find((v) => v.part === part.part);
+    const narration = (part.audio || part.content || '').trim();
+    if (!audio?.audioUrl || audio.text.trim() !== narration) throw new Error(`${part.part}-qism ovozi ssenariyga mos emas.`);
+    if ((audio.chunks ?? 1) > 1 && !audio.audioChunks?.length) throw new Error(`${part.part}-qism ovoz bo‘laklari mavjud emas.`);
+    let seconds = 0;
+    for (const src of audio.audioChunks?.length ? audio.audioChunks : [audio.audioUrl]) {
+      const length = await measure(resolveAudio(src));
+      if (!Number.isFinite(length) || length <= 0) throw new Error(`${part.part}-qism ovozining davomiyligi noma’lum.`);
+      seconds += length;
+    }
+    structure.push({ ...part, durationSeconds: seconds });
+  }
+  return { ...script, structure };
+}
