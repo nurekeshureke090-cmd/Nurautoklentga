@@ -42,6 +42,7 @@ const VideoPartSchema = z
     audioUrl: z.string().min(1),
     imageUrl: z.string().min(1).optional(),
     imageUrls: z.array(z.string().min(1)).min(1).optional(),
+    videoIndices: z.array(z.number().int().min(0)).optional(),
     duration: z.number().optional(),
     text: z.string().optional(),
   })

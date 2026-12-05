@@ -24,7 +24,8 @@ import StepHeader from '@/components/dashboard/StepHeader';
 import { ACCENTS } from '@/components/dashboard/accents';
 import { useSettings } from '@/context/SettingsContext';
 import { usePipeline } from '@/context/PipelineContext';
-import { imageFileUrl } from '@/lib/api';
+import { imageFileUrl, audioFileUrl } from '@/lib/api';
+import { buildSceneTimeline, measureAudioDuration, type SyncTimeline } from '@/lib/synchronized-timeline';
 import { getUI } from '@/lib/i18n';
 import { loadProjects, loadScenes, totalDuration, totalFrames, FRAME_SECONDS, buildFramePromptList, type Project, type Scene } from '@/lib/projects';
 import RemotionPreview, { type MontageFrameItem } from '@/components/montage/RemotionPreview';
@@ -45,12 +46,14 @@ export default function MontagePage() {
   const { language, workingFolder, musicEnabled, setMusicEnabled, musicFileName, setMusicFileName, subscribeReminder, setSubscribeReminder } =
     useSettings();
   const t = getUI(language);
-  const { image: flowImages } = usePipeline();
+  const { image: flowImages, voiceover } = usePipeline();
+  const [sync, setSync] = useState<SyncTimeline | null>(null);
+  const [syncError, setSyncError] = useState('');
+  const [syncLoading, setSyncLoading] = useState(false);
 
   const [tab, setTab] = useState<Tab>('scenes');
   const [project, setProject] = useState<Project | null>(null);
   const [scenes, setScenes] = useState<Scene[]>([]);
-  const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [building, setBuilding] = useState(false);
   const [built, setBuilt] = useState(false);
@@ -69,19 +72,19 @@ export default function MontagePage() {
   }, []);
 
   /** Har 6 sekundda bitta kadr — sahna davomiyligi shu qoidadan */
-  const total = useMemo(() => totalDuration(scenes), [scenes]);
+  const total = sync?.durationSec ?? totalDuration(scenes);
   const framesTotal = useMemo(() => totalFrames(scenes), [scenes]);
 
   /** Vaqt → sahna indeksi (sahnalar davomiyligi turlicha) */
   const sceneRanges = useMemo(() => {
     let acc = 0;
     return scenes.map((sc) => {
-      const dur = sc.durationSec || FRAME_SECONDS;
+      const dur = sync ? sync.audio.filter((a) => a.part === sc.num).reduce((sum, a) => sum + a.durationSec, 0) : (sc.durationSec || FRAME_SECONDS);
       const range = { start: acc, end: acc + dur };
       acc += dur;
       return range;
     });
-  }, [scenes]);
+  }, [scenes, sync]);
 
   const sceneDur = FRAME_SECONDS;
 
@@ -89,6 +92,24 @@ export default function MontagePage() {
     if (!project || !flowImages?.sceneFrames || flowImages.sceneProjectId !== project.id) return null;
     return flowImages.scenePromptList === buildFramePromptList(scenes) ? flowImages.sceneFrames : null;
   }, [project, scenes, flowImages]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSync(null);
+    setSyncError('');
+    setSyncLoading(false);
+    if (!project || !scenes.length || !matchingFlowFrames) return;
+    if (!voiceover || voiceover.sceneProjectId !== project.id) {
+      setSyncError('Bu sahna rejasi uchun ovoz kerak. Ovoz studiyasida «Sahnalar uchun ovoz»ni yarating.');
+      return;
+    }
+    setSyncLoading(true);
+    void buildSceneTimeline(scenes, voiceover, matchingFlowFrames, measureAudioDuration, audioFileUrl, imageFileUrl)
+      .then((result) => { if (!cancelled) setSync(result); })
+      .catch((err) => { if (!cancelled) setSyncError(err instanceof Error ? err.message : String(err)); })
+      .finally(() => { if (!cancelled) setSyncLoading(false); });
+    return () => { cancelled = true; };
+  }, [project, scenes, matchingFlowFrames, voiceover]);
 
   /** Preview uchun kadrlar (har 6s) */
   const montageFrames: MontageFrameItem[] = useMemo(() => {
@@ -111,23 +132,8 @@ export default function MontagePage() {
         globalNum += 1;
       }
     }
-    return items;
-  }, [scenes, matchingFlowFrames]);
-
-  // Playhead
-  useEffect(() => {
-    if (!playing) return;
-    const timer = setInterval(() => {
-      setTime((prev) => {
-        if (prev + 0.25 >= total) {
-          setPlaying(false);
-          return total;
-        }
-        return prev + 0.25;
-      });
-    }, 250);
-    return () => clearInterval(timer);
-  }, [playing, total]);
+    return sync?.frames ?? items;
+  }, [scenes, matchingFlowFrames, sync]);
 
   /** Subscribe eslatma vaqtlari — video o'rtasida ikki marta */
   const reminderTimes = useMemo(() => {
@@ -142,8 +148,7 @@ export default function MontagePage() {
   }, [time, sceneRanges, total, scenes.length]);
   const activeScene = scenes[activeSceneIndex] ?? null;
   const activeFrameNum = useMemo(() => {
-    const idx = Math.floor(time / FRAME_SECONDS);
-    return montageFrames[Math.min(idx, Math.max(montageFrames.length - 1, 0))]?.num ?? 1;
+    return montageFrames.find((f) => time >= f.startSec && time < f.startSec + f.durationSec)?.num ?? montageFrames[montageFrames.length - 1]?.num ?? 1;
   }, [time, montageFrames]);
 
   const aspectRatio = (project?.format ?? '16:9') as '16:9' | '9:16' | '1:1' | '4:5';
@@ -154,16 +159,17 @@ export default function MontagePage() {
       toast.error('Sahnalar yo\'q — avval sahna rejasini tuzing');
       return;
     }
-    if (matchingFlowFrames && montageFrames.some((frame) => !frame.src)) {
-      toast.error('Ba’zi Flow kadrlari yetishmayapti. Avval ularni yarating yoki tekshiring.');
+    if (!sync) {
+      toast.error(syncError || 'Ovoz va Flow rasmlarini shu sahna rejasiga ulang.');
       return;
     }
     setBuilding(true);
     const result = await mp4.start({
       frames: montageFrames,
+      audioTracks: sync.audio,
       aspectRatio,
       subscribeReminder,
-      subtitles: true,
+      subtitles: false,
       title: project?.title,
     });
     setBuilding(false);
@@ -173,7 +179,7 @@ export default function MontagePage() {
     } else {
       setBuilt(false);
     }
-  }, [mp4, montageFrames, aspectRatio, subscribeReminder, project?.title, scenes.length, matchingFlowFrames]);
+  }, [mp4, montageFrames, aspectRatio, subscribeReminder, project?.title, scenes.length, sync, syncError]);
 
   const saveToFolder = useCallback(async () => {
     if (!mp4.url || !mp4.fileName) return;
@@ -229,43 +235,26 @@ export default function MontagePage() {
           Flow: {matchingFlowFrames.filter(Boolean).length}/{matchingFlowFrames.length} kadr shu brauzerdan ulandi. Eksportdan oldin kadrlarni tekshiring.
         </p>
       )}
+      {syncLoading && <p className="text-sm text-violet-200">Sahna ovozlari davomiyligi tekshirilmoqda…</p>}
+      {syncError && <p role="alert" className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-200">{syncError}</p>}
+      {!matchingFlowFrames && <p className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-200">Shu sahna rejasidan Flow’ga o‘tib olingan rasmlar talab qilinadi. Eksportdan oldin kadrlar tartibini tekshiring.</p>}
+      {sync && <p className="text-sm text-violet-200">Ovoz va sahnalar ulandi. Har sahnadagi kadrlar shu sahna ovozi davomiyligiga teng taqsimlanadi.</p>}
       {/* ── Preview ── */}
       <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
         <div className="card p-4">
           <RemotionPreview
             frames={montageFrames}
+            audioTracks={sync?.audio}
             aspectRatio={aspectRatio}
             subscribeReminder={subscribeReminder}
             musicFileName={musicFileName}
             musicEnabled={musicEnabled}
-            subtitles
+            subtitles={false}
             title={project?.title}
             onTimeUpdate={(sec) => setTime(sec)}
           />
 
-          {/* Playback */}
-          <div className="mt-3 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setPlaying((p) => !p)}
-              disabled={total === 0}
-              className="grid h-9 w-9 place-items-center rounded-full bg-[#facc15] text-[#0c0c11] disabled:opacity-40"
-            >
-              {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-            </button>
-            <span className="font-mono text-[11.5px] text-[var(--text-secondary)]">
-              {fmt(time)} / {fmt(total)}
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(total, 1)}
-              step={0.25}
-              value={time}
-              onChange={(e) => setTime(Number(e.target.value))}
-              className="flex-1 accent-[#facc15]"
-            />
-          </div>
+          <p className="mt-3 font-mono text-xs text-[var(--text-secondary)]">{fmt(time)} / {fmt(total)} · ijro uchun yuqoridagi tugmalardan foydalaning</p>
         </div>
 
         {/* O'ng: musiqa / eksport sozlamalari */}
@@ -275,7 +264,7 @@ export default function MontagePage() {
               <Music className="h-3 w-3" /> {t.music}
             </p>
             <p className="text-[11.5px] text-[var(--text-tertiary)]">
-              {musicFileName ? musicFileName : "Fon musiqasi bo'sh — \"Fayl faollashtirish\" bilan o'z musiqangizni yuklang"}
+              {musicFileName ? `${musicFileName} — MP4 ga qo‘shilmaydi` : 'Fon musiqasi hali eksportga ulanmagan'}
             </p>
             <div className="flex items-center gap-2">
               <label className="btn-ghost-dark inline-flex flex-1 cursor-pointer items-center justify-center gap-2 text-[12px]">
@@ -289,7 +278,7 @@ export default function MontagePage() {
                     if (f) {
                       setMusicFileName(f.name);
                       setMusicEnabled(true);
-                      toast.success(`${f.name} qo'shildi — ovoz ostida past ovozda avto qo'yiladi`);
+                      toast('Musiqa nomi saqlandi, lekin hozir MP4 ga qo‘shilmaydi.', { duration: 6000 });
                     }
                   }}
                 />
@@ -347,9 +336,8 @@ export default function MontagePage() {
                     className={`timeline-block cursor-pointer ${
                       f.num === activeFrameNum ? '!border-[#facc15] !text-[#facc15]' : ''
                     }`}
-                    style={{ flex: 1 }}
-                    onClick={() => setTime(f.startSec)}
-                    title={`Sahna ${f.sceneNum} · kadr #${String(f.num).padStart(2, '0')} · ${FRAME_SECONDS}s`}
+                    style={{ flex: f.durationSec }}
+                    title={`Sahna ${f.sceneNum} · kadr #${String(f.num).padStart(2, '0')} · ${f.durationSec.toFixed(1)}s`}
                   >
                     {f.num}
                   </div>
@@ -441,7 +429,7 @@ export default function MontagePage() {
           <button
             type="button"
             onClick={() => {
-              window.location.href = '/dashboard/audio';
+              window.location.href = '/dashboard/audio?scenes=1';
             }}
             className="btn btn-secondary inline-flex items-center gap-2"
           >
@@ -454,7 +442,7 @@ export default function MontagePage() {
         <div className="card space-y-2">
           <p className="text-[13px] font-bold text-white">Avtomatik subtitrlar</p>
           <p className="text-[12px] text-[var(--text-tertiary)]">
-            Subtitrlar ovoz matnidan avtomatik hosil qilinadi ({scenes.length} ta bo&apos;lak). Farqlanish uchun qo&apos;shilgan imkoniyat.
+Quyidagi sahna matnlari tekshirish uchun ko‘rsatilgan. Eksportga subtitr hozircha qo‘shilmaydi.
           </p>
           <div className="max-h-56 space-y-1 overflow-y-auto rounded-xl bg-[#0c0c11] p-3 font-mono text-[11px] text-[var(--text-secondary)]">
             {scenes.length === 0 && <p className="text-[var(--text-tertiary)]">Subtitrlar yo&apos;q</p>}
@@ -499,7 +487,7 @@ export default function MontagePage() {
                 <Clock className="h-5 w-5 text-[#facc15]" /> {fmt(total)}
               </p>
               <p className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
-                {framesTotal} kadr · har {FRAME_SECONDS} sekundda almashadi
+                {framesTotal} kadr · {sync ? 'ovoz vaqtiga mos' : 'vaqtlar taxminiy'}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -511,7 +499,7 @@ export default function MontagePage() {
               <button
                 type="button"
                 onClick={buildVideo}
-                disabled={building}
+                disabled={building || !sync}
                 className="btn-yellow inline-flex items-center gap-2 disabled:opacity-60"
               >
                 {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
@@ -562,7 +550,7 @@ export default function MontagePage() {
                   </p>
                   <p className="truncate font-mono text-[10.5px] text-[var(--text-tertiary)]">{mp4.fileName}</p>
                   <p className="mt-0.5 text-[10.5px] text-[var(--text-tertiary)]">
-                    {scenes.length} sahna · {mp4.state.totalFrames} kadr · har {FRAME_SECONDS}s almashinuv
+                    {scenes.length} sahna · {mp4.state.totalFrames} video freym · ovoz vaqtiga mos
                     {subscribeReminder
                       ? ` · subscribe eslatmasi ${fmt(reminderTimes[0] ?? 0)} va ${fmt(reminderTimes[1] ?? 0)}`
                       : ''}

@@ -1,4 +1,4 @@
-import type { ImageGenerationResponse } from '@/types';
+import type { ImageGenerationResponse, VoiceoverResponse } from '@/types';
 
 // IndexedDB stores large Flow results without the tiny sessionStorage quota.
 // The ID is per browser tab; clearing site data also deletes these files.
@@ -49,6 +49,32 @@ export async function saveImages(key: string, data: ImageGenerationResponse | nu
       else tx.objectStore(STORE).delete(key);
       tx.oncomplete = () => resolve();
       tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('Rasmlarni saqlab bo‘lmadi'));
+    });
+  } finally { db.close(); }
+}
+
+// Same IndexedDB and per-tab identity as image media; no schema upgrade required.
+export async function loadVoiceover(key: string): Promise<VoiceoverResponse | null> {
+  const db = await openDB();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readonly');
+      const req = tx.objectStore(STORE).get(`${key}:voiceover`);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => reject(req.error);
+    });
+  } finally { db.close(); }
+}
+
+export async function saveVoiceover(key: string, data: VoiceoverResponse | null): Promise<void> {
+  const db = await openDB();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      if (data) tx.objectStore(STORE).put(data, `${key}:voiceover`);
+      else tx.objectStore(STORE).delete(`${key}:voiceover`);
+      tx.oncomplete = () => resolve();
+      tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('Ovozni saqlab bo‘lmadi'));
     });
   } finally { db.close(); }
 }

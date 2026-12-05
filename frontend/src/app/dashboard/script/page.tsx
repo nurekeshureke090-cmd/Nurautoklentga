@@ -33,10 +33,13 @@ export default function ScriptPage() {
   const [expanded, setExpanded] = useState<number | null>(null);
   const {
     selectedIdea,
+    script: pipelineScript,
     research: pipelineResearch,
     analysis: pipelineAnalysis,
     setScript: setPipelineScript,
   } = usePipeline();
+
+  useEffect(() => { setScript(pipelineScript); }, [pipelineScript]);
 
   useEffect(() => {
     if (selectedIdea) {
@@ -182,7 +185,7 @@ export default function ScriptPage() {
             <motion.button onClick={copyScript} whileTap={{ scale: 0.95 }} className="btn btn-secondary btn-sm">
               {copied ? <><Check size={14} /> {uz.common.copied}</> : <><Copy size={14} /> {uz.common.copy}</>}
             </motion.button>
-            <button onClick={() => { setScript(null); setIdea(null); }} className="btn btn-ghost btn-sm">← {t.newScript}</button>
+            <button onClick={() => { setScript(null); setPipelineScript(null); setIdea(null); }} className="btn btn-ghost btn-sm">← {t.newScript}</button>
           </div>
         }
       />

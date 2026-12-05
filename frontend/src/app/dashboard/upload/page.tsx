@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -31,6 +31,7 @@ import UploadLoader from '@/components/animations/UploadLoader';
 import UploadReviewModal from '@/components/dashboard/UploadReviewModal';
 import { videoFileUrl, imageFileUrl, type UploadProgressInfo } from '@/lib/api';
 import { uz } from '@/lib/translations';
+import { scriptSignature } from '@/lib/synchronized-timeline';
 import type { PrivacyStatus } from '@/types';
 
 const t = uz.upload;
@@ -70,6 +71,13 @@ export default function UploadStudioPage() {
   const { video, script, thumbnail, upload, setUpload, youtubeChannel } = usePipeline();
 
   const [file, setFile] = useState<File | null>(null);
+  const [fileUrl, setFileUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!file) { setFileUrl(null); return; }
+    const url = URL.createObjectURL(file);
+    setFileUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState<string[]>([]);
@@ -103,9 +111,10 @@ export default function UploadStudioPage() {
     ref.lastLoaded = info.loaded;
   }, []);
 
-  const sourceName = video ? 'Video studiya' : file ? 'Kompyuter' : '—';
+  const sourceName = file ? 'Kompyuter' : video ? 'Video studiya' : '—';
+  const scriptMatchesVideo = Boolean(!file && video?.scriptSignature && script && video.scriptSignature === scriptSignature(script));
 
-  const effectiveTitle = title.trim() || script?.title || '';
+  const effectiveTitle = title.trim() || (scriptMatchesVideo ? script?.title : '') || '';
   const canUpload = (video || file) && effectiveTitle.length > 0 && !uploading;
 
   /** Pre-fill title/description/tags from the generated script & thumbnail palette */
@@ -298,7 +307,7 @@ export default function UploadStudioPage() {
 
           <div className="mt-4 grid grid-cols-2 gap-4 text-center sm:grid-cols-4">
             {[
-              { value: video ? formatSize(video.size) : file ? formatSize(file.size) : '—', label: t.statSize },
+              { value: file ? formatSize(file.size) : video ? formatSize(video.size) : '—', label: t.statSize },
               {
                 value:
                   PRIVACY_OPTIONS.find((p) => p.value === upload.privacyStatus)?.label ?? upload.privacyStatus,
@@ -413,11 +422,11 @@ export default function UploadStudioPage() {
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-4">
-          {video ? (
+          {(file ? fileUrl : video?.videoUrl) ? (
             <video
               controls
               preload="metadata"
-              src={videoFileUrl(video.videoUrl)}
+              src={file ? fileUrl! : videoFileUrl(video?.videoUrl)}
               className="aspect-video w-full max-w-[260px] rounded-xl border border-white/10 bg-black object-contain"
               style={{ colorScheme: 'dark' }}
             />
@@ -431,14 +440,10 @@ export default function UploadStudioPage() {
           )}
           <div className="min-w-0 flex-1">
             <p className="truncate text-[14px] font-semibold text-white">
-              {file ? file.name : script?.title ?? 'Yig\u2019ilgan video'}
+              {file ? file.name : scriptMatchesVideo ? script?.title : 'Yig‘ilgan video'}
             </p>
             <p className="mt-1 font-mono text-[11px] text-[var(--text-muted)]">
-              {video
-                ? `${formatSize(video.size)} · ${video.resolution} · ${Math.round(video.duration / 60)} min`
-                : file
-                  ? formatSize(file.size)
-                  : ''}
+              {file ? formatSize(file.size) : video ? `${formatSize(video.size)} · ${video.resolution} · ${Math.round(video.duration / 60)} min` : ''}
             </p>
             <p className="mt-2 text-[12px] text-[var(--text-secondary)]">{t.selected}</p>
           </div>
@@ -458,6 +463,7 @@ export default function UploadStudioPage() {
         </button>
       </motion.div>
 
+      {!scriptMatchesVideo && <p className="text-sm text-amber-200">Tanlangan video va joriy ssenariy o‘zaro tasdiqlanmagan. Yuklashdan oldin sarlavha, tavsif va videoni tekshiring.</p>}
       {/* Metadata */}
       <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.12 }} className="card">
         <p className="section-eyebrow">{t.metaTitle}</p>
@@ -603,7 +609,7 @@ export default function UploadStudioPage() {
         <div>
           <p className="section-eyebrow mb-0">{t.estimate}</p>
           <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-            {video ? formatSize(video.size) : file ? formatSize(file.size) : '—'} · {t.estimateValue}
+            {file ? formatSize(file.size) : video ? formatSize(video.size) : '—'} · {t.estimateValue}
           </p>
         </div>
         <button
@@ -623,7 +629,7 @@ export default function UploadStudioPage() {
         onCancel={() => setReviewOpen(false)}
         onConfirm={runUpload}
         data={{
-          videoSrc: video ? videoFileUrl(video.videoUrl) : (file ? URL.createObjectURL(file) : null),
+          videoSrc: file ? fileUrl : video ? videoFileUrl(video.videoUrl) : null,
           thumbnailSrc: thumbnail?.imageUrl ? imageFileUrl(thumbnail.imageUrl) : null,
           title: effectiveTitle,
           description: description.trim(),
@@ -631,7 +637,7 @@ export default function UploadStudioPage() {
           privacyLabel:
             PRIVACY_OPTIONS.find((p) => p.value === privacy)?.label ?? privacy,
           durationText: video?.duration ? `${Math.round(video.duration)} soniya` : undefined,
-          sizeText: video ? formatSize(video.size) : file ? formatSize(file.size) : undefined,
+          sizeText: file ? formatSize(file.size) : video ? formatSize(video.size) : undefined,
         }}
       />
     </motion.div>

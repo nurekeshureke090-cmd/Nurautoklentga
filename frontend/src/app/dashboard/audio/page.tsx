@@ -30,6 +30,8 @@ import type {
   VoiceoverPart,
 } from '@/types';
 import { usePipeline } from '@/context/PipelineContext';
+import { loadProjects, loadScenes } from '@/lib/projects';
+import type { Script } from '@/types';
 import StepHeader from '@/components/dashboard/StepHeader';
 import NextStepCard from '@/components/dashboard/NextStepCard';
 import { ACCENTS } from '@/components/dashboard/accents';
@@ -142,7 +144,26 @@ function ProsodySlider({
 }
 
 export default function AudioPage() {
-  const { script, voiceover, setVoiceover } = usePipeline();
+  const { script: pipelineScript, voiceover, setVoiceover } = usePipeline();
+  const [sceneScript, setSceneScript] = useState<Script | null>(null);
+  const [sceneProjectId, setSceneProjectId] = useState('');
+  const [useSceneScript, setUseSceneScript] = useState(false);
+  const script = useSceneScript || !pipelineScript ? sceneScript : pipelineScript;
+  useEffect(() => {
+    let id = '';
+    try { id = sessionStorage.getItem('nurauto_project_id') || ''; } catch {}
+    const project = loadProjects().find((p) => p.id === id);
+    if (!project) return;
+    const scenes = loadScenes(id);
+    if (!scenes.length) return;
+    setSceneProjectId(id);
+    setSceneScript({
+      title: project.title, hook: '',
+      structure: scenes.map((scene, i) => ({ part: i + 1, type: 'scene', timecode: '', content: scene.voiceText, audio: scene.voiceText, visual: scene.visualDesc, tone: '' })),
+      metadata: { totalDuration: '', wordCount: 0, estimatedWordsPerMinute: 0, tone: '', difficulty: 'Medium', productionTips: [] },
+    });
+    if (new URLSearchParams(window.location.search).get('scenes') === '1') setUseSceneScript(true);
+  }, []);
 
   const [languages, setLanguages] = useState<AudioLanguages | null>(null);
   const [loadingLanguages, setLoadingLanguages] = useState(true);
@@ -276,6 +297,10 @@ export default function AudioPage() {
       setError(t.noScript);
       return;
     }
+    if (script.structure.some((part) => !(part.audio || part.content || '').trim())) {
+      setError('Bo‘sh matnli qism bor. Ovozdan oldin matnni to‘ldiring.');
+      return;
+    }
     setGenerating(true);
     setError('');
     const toastId = toast.loading(`${t.generating}...`);
@@ -285,7 +310,7 @@ export default function AudioPage() {
           toast.loading(`${t.generating} (${done}/${total})`, { id: toastId });
         }
       });
-      setVoiceover(result);
+      setVoiceover(useSceneScript || !pipelineScript ? { ...result, sceneProjectId } : result);
       toast.success(`${result.totalParts} ${t.partsCount} · ${formatSize(result.totalSize)}`, { id: toastId });
     } catch (err) {
       const message = err instanceof Error ? err.message : uz.errors.audioFailed;
@@ -294,7 +319,7 @@ export default function AudioPage() {
     } finally {
       setGenerating(false);
     }
-  }, [script, settings, setVoiceover]);
+  }, [script, settings, setVoiceover, useSceneScript, sceneProjectId, pipelineScript]);
 
   // ── Downloads ──
   const downloadPart = useCallback((part: VoiceoverPart) => {
@@ -365,6 +390,9 @@ export default function AudioPage() {
           }
         />
 
+        {voiceover.sceneProjectId !== (useSceneScript ? sceneProjectId : undefined) && (
+          <p className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-200">Bu ovoz boshqa manbaga tegishli. Yangi ovoz kerak bo‘lsa avval «Yangi ovoz»ni bosing; mavjud ovozni yo‘qotmaslik uchun yuklab oling.</p>
+        )}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
@@ -554,6 +582,14 @@ export default function AudioPage() {
         desc={t.selectDesc}
       />
 
+      {sceneScript && (
+        <div className="card flex flex-wrap items-center gap-3 text-sm">
+          <span>Ovoz manbasi:</span>
+          {pipelineScript && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setUseSceneScript(false)}>Ssenariy {useSceneScript || !pipelineScript ? '' : '✓'}</button>}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setUseSceneScript(true)}>Sahnalar uchun ovoz {useSceneScript || !pipelineScript ? '✓' : ''}</button>
+          <span className="text-[var(--text-muted)]">Montaj uchun sahna matnlari o‘qiladi.</span>
+        </div>
+      )}
       {error && (
         <div className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">
           {error}

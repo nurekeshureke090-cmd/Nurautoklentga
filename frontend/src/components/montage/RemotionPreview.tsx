@@ -3,14 +3,16 @@
 /**
  * Montaj preview — Remotion (github.com/remotion-dev/remotion) asosida.
  *
- * Har 6 sekundda keyingi kadrga o'tadi (FRAME_SECONDS). Video kompozitsiyasi
+ * Ovoz davomiyligiga ko‘ra keyingi kadrga o‘tadi. Video kompozitsiyasi
  * `Sequence` bilan quriladi, shuning uchun preview aynan eksport bilan bir xil
  * vaqtda ishlaydi. `@remotion/player` brauzerda real vaqtda ijro etadi.
  */
 
 import { Player, type PlayerRef } from '@remotion/player';
-import { AbsoluteFill, Img, Video, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import { Audio, Video } from '@remotion/media';
+import { AbsoluteFill, Img, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { useCallback, useMemo, useRef } from 'react';
+import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
 
 export interface MontageFrameItem {
   /** Global kadr raqami (#01, #02 ...) */
@@ -32,6 +34,7 @@ export interface MontageFrameItem {
 
 export interface MontageCompositionProps {
   frames: MontageFrameItem[];
+  audioTracks?: SyncAudio[];
   aspectRatio: '16:9' | '9:16' | '1:1' | '4:5';
   voiceFileName?: string | null;
   musicFileName?: string | null;
@@ -68,7 +71,8 @@ function FrameShot({
   const { fps, durationInFrames } = useVideoConfig();
 
   const zoom = interpolate(frame, [0, durationInFrames], [1.04, 1.1], { extrapolateRight: 'clamp' });
-  const opacity = interpolate(frame, [0, 8, durationInFrames - 8, durationInFrames], [0, 1, 1, 0], {
+  const fade = Math.min(8, Math.max(0.25, durationInFrames / 3));
+  const opacity = interpolate(frame, [0, fade, durationInFrames - fade, durationInFrames], [0, 1, 1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -135,7 +139,7 @@ function FrameShot({
                 marginTop: 2,
               }}
             >
-              {item.prompt.length > 120 ? `${item.prompt.slice(0, 120)}…` : item.prompt}
+              {item.voiceText ? (item.voiceText.length > 180 ? `${item.voiceText.slice(0, 180)}…` : item.voiceText) : ''}
             </div>
           )}
         </div>
@@ -168,14 +172,17 @@ function FrameShot({
   );
 }
 
-export function MontageComposition({ frames, aspectRatio, subscribeReminder, reminderFrameIndexes, subtitles }: MontageCompositionProps) {
+export function MontageComposition({ frames, audioTracks = [], aspectRatio, subscribeReminder, reminderFrameIndexes, subtitles }: MontageCompositionProps) {
   const { fps } = useVideoConfig();
-  const perFrame = Math.max(1, Math.round(6 * fps)); // har 6 sekund
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#000' }}>
+      {audioTracks.map((track, i) => {
+        const range = frameRange(track.startSec, track.durationSec, fps);
+        return <Sequence key={`audio-${track.part}-${i}`} {...range}><Audio src={track.src} /></Sequence>;
+      })}
       {frames.map((item, i) => (
-        <Sequence key={`${item.num}-${i}`} from={i * perFrame} durationInFrames={perFrame} premountFor={fps}>
+        <Sequence key={`${item.num}-${i}`} {...frameRange(item.startSec, item.durationSec, fps)} premountFor={fps}>
           <FrameShot
             item={item}
             index={i}
@@ -192,6 +199,7 @@ export function MontageComposition({ frames, aspectRatio, subscribeReminder, rem
 /** Kompozitsiya uchun standart props (eksport va preview bir xil bo'lishi uchun) */
 export function buildCompositionProps({
   frames,
+  audioTracks,
   aspectRatio,
   musicFileName,
   musicEnabled,
@@ -200,6 +208,7 @@ export function buildCompositionProps({
   title,
 }: {
   frames: MontageFrameItem[];
+  audioTracks?: SyncAudio[];
   aspectRatio: '16:9' | '9:16' | '1:1' | '4:5';
   musicFileName?: string | null;
   musicEnabled?: boolean;
@@ -213,6 +222,7 @@ export function buildCompositionProps({
       : [];
   return {
     frames,
+    audioTracks,
     aspectRatio,
     musicFileName: musicFileName ?? null,
     musicEnabled: Boolean(musicEnabled),
@@ -231,6 +241,7 @@ export interface RemotionPreviewHandle {
 
 export default function RemotionPreview({
   frames,
+  audioTracks,
   aspectRatio,
   musicFileName,
   musicEnabled,
@@ -241,6 +252,7 @@ export default function RemotionPreview({
   onTimeUpdate,
 }: {
   frames: MontageFrameItem[];
+  audioTracks?: SyncAudio[];
   aspectRatio: MontageCompositionProps['aspectRatio'];
   musicFileName?: string | null;
   musicEnabled?: boolean;
@@ -253,8 +265,7 @@ export default function RemotionPreview({
   const playerRef = useRef<PlayerRef>(null);
   const { width, height } = aspectToSize(aspectRatio);
   const fps = 30;
-  const perFrame = 6 * fps;
-  const totalFrames = Math.max(perFrame, frames.length * perFrame);
+  const totalFrames = Math.max(1, ...frames.map((item) => frameRange(item.startSec, item.durationSec, fps).from + frameRange(item.startSec, item.durationSec, fps).durationInFrames));
 
   /** Subscribe eslatmasi — video o'rtasida ikki marta */
   const reminderIndexes = useMemo(() => {
@@ -297,6 +308,7 @@ export default function RemotionPreview({
         component={MontageComposition}
         inputProps={{
           frames,
+          audioTracks,
           aspectRatio,
           subscribeReminder,
           reminderFrameIndexes: reminderIndexes,

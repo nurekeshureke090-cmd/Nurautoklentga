@@ -10,6 +10,7 @@
 
 import { useCallback, useRef, useState, type ComponentType } from 'react';
 import { canRenderMediaOnWeb, renderMediaOnWeb } from '@remotion/web-renderer';
+import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
 import {
   MontageComposition,
   aspectToSize,
@@ -32,6 +33,9 @@ export interface ExportProgress {
 
 export interface ExportInput {
   frames: MontageFrameItem[];
+  audioTracks?: SyncAudio[];
+  width?: number;
+  height?: number;
   aspectRatio: '16:9' | '9:16' | '1:1' | '4:5';
   subscribeReminder?: boolean;
   subtitles?: boolean;
@@ -104,9 +108,13 @@ export function useMp4Export() {
       setSizeBytes(0);
 
       const fps = input.fps ?? FPS;
-      const perFrame = PER_FRAME_SECONDS * fps;
-      const totalFrames = frames.length * perFrame;
-      const { width, height } = aspectToSize(input.aspectRatio);
+      const totalFrames = Math.max(1, ...frames.map((frame) => {
+        const range = frameRange(frame.startSec, frame.durationSec, fps);
+        return range.from + range.durationInFrames;
+      }));
+      const size = aspectToSize(input.aspectRatio);
+      const width = input.width ?? size.width;
+      const height = input.height ?? size.height;
 
       setState({
         stage: 'checking',
@@ -117,6 +125,9 @@ export function useMp4Export() {
         message: 'Brauzer imkoniyatlari tekshirilmoqda…',
       });
 
+      const controller = new AbortController();
+      abortRef.current?.abort();
+      abortRef.current = controller;
       try {
         const check = await canRenderMediaOnWeb({
           container: 'mp4',
@@ -126,7 +137,9 @@ export function useMp4Export() {
           height,
         });
 
+        if (controller.signal.aborted) return null;
         if (!check.canRender) {
+          if (abortRef.current === controller) abortRef.current = null;
           const reason =
             check.issues.find((i) => i.severity === 'error')?.message ??
             'Bu brauzer WebCodecs orqali MP4 kodlashni qo\u2018llab-quvvatlamaydi';
@@ -141,8 +154,6 @@ export function useMp4Export() {
           return null;
         }
 
-        const controller = new AbortController();
-        abortRef.current = controller;
         setState({
           stage: 'rendering',
           progress: 0,
@@ -153,7 +164,16 @@ export function useMp4Export() {
         });
 
         const startedAt = Date.now();
+        const compositionProps = buildCompositionProps({
+          frames,
+          audioTracks: input.audioTracks,
+          aspectRatio: input.aspectRatio,
+          subscribeReminder: input.subscribeReminder,
+          subtitles: input.subtitles ?? true,
+          title: input.title,
+        }) as unknown as Record<string, unknown>;
         const result = await renderMediaOnWeb({
+          inputProps: compositionProps,
           composition: {
             id: 'NurAutoMontage',
             component: ExportComponent,
@@ -161,23 +181,18 @@ export function useMp4Export() {
             height,
             fps,
             durationInFrames: totalFrames,
-            defaultProps: buildCompositionProps({
-              frames,
-              aspectRatio: input.aspectRatio,
-              subscribeReminder: input.subscribeReminder,
-              subtitles: input.subtitles ?? true,
-              title: input.title,
-            }) as unknown as Record<string, unknown>,
+            defaultProps: compositionProps,
           },
           container: 'mp4',
           videoCodec: 'h264',
           audioCodec: 'aac',
           videoBitrate: 'high',
           audioBitrate: 'high',
-          muted: true, // ovoz keyingi bosqichda (voice.track) qo'shiladi
+          muted: !input.audioTracks?.length,
           licenseKey: process.env.NEXT_PUBLIC_REMOTION_LICENSE_KEY ?? null,
           signal: controller.signal,
           onProgress: (p) => {
+            if (controller.signal.aborted) return;
             const elapsed = (Date.now() - startedAt) / 1000;
             const done = Math.max(p.renderedFrames ?? 0, Math.round((p.progress ?? 0) * totalFrames));
             const speed = done > 0 ? done / Math.max(elapsed, 0.001) : 0;
@@ -194,7 +209,8 @@ export function useMp4Export() {
         });
 
         const blob = await result.getBlob();
-        abortRef.current = null;
+        if (controller.signal.aborted) return null;
+        if (abortRef.current === controller) abortRef.current = null;
         const name = safeName(input.title);
         const objectUrl = URL.createObjectURL(blob);
 
@@ -212,8 +228,10 @@ export function useMp4Export() {
 
         return { blob, fileName: name };
       } catch (err) {
+        const aborted = controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError');
+        if (!aborted) console.error('MP4 export failed:', err);
+        if (abortRef.current !== controller) return null;
         abortRef.current = null;
-        const aborted = err instanceof DOMException && err.name === 'AbortError';
         setState({
           stage: aborted ? 'idle' : 'error',
           progress: 0,

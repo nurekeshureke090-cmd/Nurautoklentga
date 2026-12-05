@@ -26,6 +26,9 @@ import StepHeader from '@/components/dashboard/StepHeader';
 import NextStepCard from '@/components/dashboard/NextStepCard';
 import { ACCENTS } from '@/components/dashboard/accents';
 import VideoLoader from '@/components/animations/VideoLoader';
+import RemotionPreview from '@/components/montage/RemotionPreview';
+import { useMp4Export } from '@/components/montage/useMp4Export';
+import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature, type SyncTimeline } from '@/lib/synchronized-timeline';
 import { uz } from '@/lib/translations';
 
 const t = uz.video;
@@ -185,13 +188,18 @@ function SavedVideosCard({ stored, loading, openUrl, onToggle, onRefresh }: Save
 }
 
 export default function VideoStudioPage() {
-  const { script, voiceover, image, video, setVideo } = usePipeline();
+  const { script, voiceover, image, video, setVideo, setImage } = usePipeline();
 
   const [resolution, setResolution] = useState<VideoResolution>('1920x1080');
   const [fps, setFps] = useState(30);
   const [generating, setGenerating] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
+  const [timeline, setTimeline] = useState<SyncTimeline | null>(null);
+  const [timelineError, setTimelineError] = useState('');
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [localResult, setLocalResult] = useState(false);
+  const browserExport = useMp4Export();
 
   // Serverda saqlangan videolar (GET /video/list)
   const [stored, setStored] = useState<StoredVideo[]>([]);
@@ -215,6 +223,20 @@ export default function VideoStudioPage() {
 
   const hasVoiceover = !!voiceover?.parts?.length;
   const hasImages = !!image?.images?.length;
+
+  useEffect(() => {
+    let cancelled = false;
+    setTimeline(null);
+    setTimelineError('');
+    setTimelineLoading(false);
+    if (!script || !voiceover || !image) return;
+    setTimelineLoading(true);
+    void buildSynchronizedTimeline(script, voiceover, image, measureAudioDuration, audioFileUrl, imageFileUrl)
+      .then((result) => { if (!cancelled) setTimeline(result); })
+      .catch((err) => { if (!cancelled) setTimelineError(err instanceof Error ? err.message : String(err)); })
+      .finally(() => { if (!cancelled) setTimelineLoading(false); });
+    return () => { cancelled = true; };
+  }, [script, voiceover, image]);
 
   /** Part-by-part media pairing shown in the assets table */
   const pairs = useMemo(() => {
@@ -246,79 +268,31 @@ export default function VideoStudioPage() {
   );
 
   const handleGenerate = useCallback(async () => {
-    if (!script || !hasVoiceover || !hasImages) {
-      setError(t.noAssets);
+    if (!script || !timeline) {
+      setError(timelineError || 'Ssenariy, ovoz va rasmlarni tekshiring.');
       return;
     }
-
-    const audioByPart = new Map<number, string>();
-    voiceover!.parts.forEach((p) => p.audioUrl && audioByPart.set(p.part, p.audioUrl));
-    const shotsByPart = new Map<number, string[]>();
-    image!.images.forEach((p) => {
-      const shots = shotsOfPart(p);
-      if (shots.length) shotsByPart.set(p.part, pickShots(shots));
-    });
-
-    // Server-side paths only: data-URIs (demo images) are not accepted by urlToPath,
-    // so generation would fail — guard early with a clear message.
-    const parts: VideoPartInput[] = script.structure
-      .map((sp) => {
-        const audioUrl = audioByPart.get(sp.part) ?? '';
-        const shots = shotsByPart.get(sp.part) ?? [];
-        const videoIndices = shots
-          .map((url, idx) => url.includes('/storage/videos/') ? idx : -1)
-          .filter((idx) => idx >= 0);
-        return {
-          part: sp.part,
-          audioUrl,
-          imageUrl: shots[0] ?? '',
-          imageUrls: shots,
-          ...(videoIndices.length > 0 ? { videoIndices } : {}),
-          text: sp.audio || sp.content,
-        };
-      })
-      .filter((p) => p.audioUrl && p.imageUrls && p.imageUrls.length > 0);
-
-    if (parts.length === 0) {
-      setError(t.noAssets);
-      return;
-    }
-
-    const notServerSide = parts.filter(
-      (p) =>
-        p.audioUrl.startsWith('data:') ||
-        (p.imageUrls ?? []).some((url) => url.startsWith('data:'))
-    );
-    if (notServerSide.length > 0) {
-      toast.error('Bu kadrlar brauzerda saqlangan. Ularni server videosida ishlatib bo‘lmaydi; sahna rejasidan kelgan kadrlar uchun Montaj bo‘limini oching.', { duration: 8000 });
-      return;
-    }
-
     setGenerating(true);
     setError('');
-    const toastId = toast.loading(`${t.generating}...`);
+    const [width, height] = resolution.split('x').map(Number);
     try {
-      // Job navbati orqali: Cloudflare 100s timeout (524) aylanib o'tiladi.
-      // 10-15 daqiqalik video render 100s dan ancha uzoq — sync endpoint bu yerda ishlamaydi.
-      const { id } = await jobsApi.start('video', { title: script.title, parts, resolution, fps });
-      const result = await waitForJob<VideoGenerationResponse>(id, {
-        onJob: (job) => {
-          if (job.total > 0) {
-            toast.loading(`${job.message ?? t.generating} (${job.progress}/${job.total})`, { id: toastId });
-          }
-        },
+      const result = await browserExport.start({
+        frames: timeline.frames, audioTracks: timeline.audio, fps,
+        aspectRatio: resolution === '1080x1920' ? '9:16' : '16:9',
+        width, height, title: script.title, subtitles: false,
       });
-      setVideo(result);
-      void loadStored();
-      toast.success(`${formatSize(result.size)} · ${result.resolution}`, { id: toastId });
+      if (result) {
+        const videoUrl = URL.createObjectURL(result.blob);
+        setVideo({ scriptSignature: scriptSignature(script), videoPath: '', videoUrl, size: result.blob.size, duration: timeline.durationSec, parts: script.structure.length, shots: timeline.frames.length, resolution, generatedAt: new Date().toISOString() });
+        setLocalResult(true);
+        toast.success('Ovozli MP4 tayyor. Uni qurilmangizga yuklab oling.');
+      } else {
+        setError('MP4 tayyorlanmadi. Brauzer WebCodecs imkoniyatini yoki fayllarni tekshiring.');
+      }
     } catch (err) {
-      const message = err instanceof Error ? err.message : uz.errors.videoFailed;
-      setError(message);
-      toast.error(message, { id: toastId });
-    } finally {
-      setGenerating(false);
-    }
-  }, [script, voiceover, image, hasVoiceover, hasImages, resolution, fps, setVideo, loadStored]);
+      setError(err instanceof Error ? err.message : uz.errors.videoFailed);
+    } finally { setGenerating(false); }
+  }, [script, timeline, timelineError, resolution, fps, browserExport, setVideo]);
 
   const handleDownload = useCallback(async () => {
     if (!video) return;
@@ -332,6 +306,21 @@ export default function VideoStudioPage() {
 
   if (generating) {
     return <VideoLoader title={t.generating} desc={t.generatingDesc} parts={script?.structure.length ?? 0} />;
+  }
+
+  if (localResult && browserExport.url) {
+    return (
+      <div className="max-w-4xl space-y-5">
+        <StepHeader kicker="VIDEO · TAYYOR" step="09" color={PINK} title={script?.title ?? 'Video'} desc="Ovoz va kadrlar brauzerda yig‘ildi" />
+        <video controls playsInline src={browserExport.url} className="aspect-video w-full rounded-xl bg-black" />
+        <div className="flex flex-wrap gap-3">
+          <a className="btn btn-primary" href={browserExport.url} download={browserExport.fileName}>MP4 yuklab olish</a>
+          <Link href="/dashboard/upload" className="btn btn-secondary">YouTube yuklashga o‘tish</Link>
+          <button className="btn btn-secondary" onClick={() => { setLocalResult(false); setVideo(null); browserExport.reset(); }}>← Orqaga</button>
+        </div>
+        <p className="text-sm text-amber-200">Video vaqtincha shu brauzer oynasida. Yangilash yoki oynani yopishdan oldin MP4 ni yuklab oling.</p>
+      </div>
+    );
   }
 
   // ── Result: assembled video ──
@@ -357,6 +346,9 @@ export default function VideoStudioPage() {
           }
         />
 
+        {(!script || !video.scriptSignature || video.scriptSignature !== scriptSignature(script)) && (
+          <p role="alert" className="rounded-lg border border-amber-500/30 p-3 text-sm text-amber-200">Bu video hozirgi ssenariyga bog‘langani tasdiqlanmagan. Avval videoni tekshiring yoki yangisini yig‘ing.</p>
+        )}
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
@@ -454,6 +446,14 @@ export default function VideoStudioPage() {
         </div>
       )}
 
+      {timelineLoading && <p className="text-sm text-violet-200">Ovoz fayllari va davomiylik tekshirilmoqda…</p>}
+      {timelineError && <div role="alert" className="rounded-xl border border-amber-500/30 p-4 text-sm text-amber-200">{timelineError}</div>}
+      {timeline && (
+        <div className="card space-y-3">
+          <p className="text-sm text-violet-200">Ssenariy va ovoz qismlar bo‘yicha tekshirildi. Har qismdagi kadrlar shu qism ovozining haqiqiy davomiyligiga teng taqsimlanadi; aniq gapga mosligini ko‘rib chiqing.</p>
+          <RemotionPreview frames={timeline.frames} audioTracks={timeline.audio} aspectRatio={resolution === '1080x1920' ? '9:16' : '16:9'} subtitles={false} title={script?.title} />
+        </div>
+      )}
       {/* Asset pairing */}
       <motion.div
         initial={{ opacity: 0, y: 14 }}
@@ -485,6 +485,7 @@ export default function VideoStudioPage() {
                 {String(pair.part).padStart(2, '0')}
               </span>
 
+              {pair.imageUrl && !pair.imageUrl.startsWith('data:video/') && <img src={imageFileUrl(pair.imageUrl)} alt={`${pair.part}-qism kadri`} className="h-12 w-20 rounded object-cover" />}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13px] font-semibold text-white">{pair.label}</p>
                 {pair.timecode && <p className="font-mono text-[11px] text-[var(--text-muted)]">{pair.timecode}</p>}
@@ -519,6 +520,16 @@ export default function VideoStudioPage() {
             </motion.div>
           ))}
         </div>
+        {image && !image.sourceKind && !image.sceneProjectId && !image.sceneFrames && script && pairs.length > 0 && pairs.every((pair) => pair.imageUrl) && (
+          <div className="mt-4 space-y-2 border-t border-white/10 pt-4 text-xs text-amber-200">
+            <p>Eski rasmlarning manbasi belgilanmagan. Qayta yaratmasdan ishlatish uchun har bir qism va uning barcha kadrlarini Rasm studiyasida tekshiring.</p>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
+              if (window.confirm('Barcha mavjud kadrlar aynan shu ssenariyning ko‘rsatilgan qismlariga mos va tartibi to‘g‘ri ekanini tasdiqlaysizmi?')) {
+                setImage({ ...image, sourceKind: 'script', scriptSignature: scriptSignature(script), complete: true });
+              }
+            }}>Tekshirdim — shu ssenariyga bog‘lash</button>
+          </div>
+        )}
       </motion.div>
 
       {/* Render settings */}
@@ -614,7 +625,7 @@ export default function VideoStudioPage() {
             <div className="mt-2 flex flex-wrap gap-2">
               <span className="badge badge-neutral text-[10px]">{pairs.length} {uz.image.imagesCount}</span>
               <span className="badge badge-neutral text-[10px]">{t.estimate}: {t.estimateValue}</span>
-              <span className="badge badge-neutral text-[10px]">{t.engine}: FFmpeg</span>
+              <span className="badge badge-neutral text-[10px]">{t.engine}: brauzer</span>
               <span
                 className="badge text-[10px]"
                 style={{ background: `${PINK}14`, border: `1px solid ${PINK}33`, color: PINK }}
@@ -626,6 +637,7 @@ export default function VideoStudioPage() {
 
           <motion.button
             onClick={handleGenerate}
+            disabled={!timeline || timelineLoading}
             whileHover={{ scale: 1.01 }}
             whileTap={{ scale: 0.98 }}
             className="btn btn-primary min-h-[48px] w-full sm:w-auto"
@@ -635,7 +647,7 @@ export default function VideoStudioPage() {
         </div>
 
         <p className="mt-3 flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
-          <Film size={11} /> {t.generatingDesc}
+          <Film size={11} /> MP4 qurilmangizda WebCodecs bilan yig‘iladi; tayyor bo‘lgach yuklab oling.
         </p>
       </motion.div>
     </motion.div>
