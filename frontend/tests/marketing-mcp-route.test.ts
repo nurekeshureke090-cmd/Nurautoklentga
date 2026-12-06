@@ -27,6 +27,10 @@ test('bounded competitor route requires a supported period and niche', async () 
   assert.equal((await POST(mk('research_competitor_channels&niche=history&days=366','token'))).status,400);
   assert.equal((await POST(mk('research_competitor_channels&niche=__proto__&days=30','token'))).status,400);
   assert.equal((await POST(mk('get_channel_overview&days=30','token'))).status,400);
+  assert.equal((await POST(mk('research_competitor_channels&niche=history&days=30&duration=short','token'))).status,400);
+  assert.equal((await POST(mk('validate_topic_videos&days=30&duration=medium','token'))).status,400);
+  assert.equal((await POST(mk('validate_topic_videos&days=30&duration=short&query=history','token'))).status,400);
+  assert.equal((await POST(mk('get_channel_overview&query=history','token'))).status,400);
 });
 test('MCP search streams real search results before final statistics', async () => {
   const proto = google.auth.OAuth2.prototype as any; const original = proto.request;

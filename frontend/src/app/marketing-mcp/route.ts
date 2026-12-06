@@ -28,7 +28,11 @@ export async function POST(request: Request) {
   const daysParam = new URL(request.url).searchParams.get('days');
   const hasNiche = tool === 'search_niche_videos' || tool === 'research_competitor_channels';
   if (hasNiche ? !niche || !Object.hasOwn(NICHES, niche) : niche !== null) return reply('Nisha noto‘g‘ri.', 400);
-  if (tool === 'research_competitor_channels' ? !daysParam || !['7','14','30','90','365'].includes(daysParam) : daysParam !== null) return reply('Davr noto‘g‘ri.', 400);
+  if (tool === 'research_competitor_channels' || tool === 'validate_topic_videos' ? !daysParam || !['7','14','30','90','365'].includes(daysParam) : daysParam !== null) return reply('Davr noto‘g‘ri.', 400);
+  const duration = new URL(request.url).searchParams.get('duration');
+  if ((tool === 'validate_topic_videos' && duration === null) || (duration !== null && (!['research_competitor_channels','validate_topic_videos'].includes(tool) || !['any','medium','long'].includes(duration)))) return reply('Video davomiyligi noto‘g‘ri.', 400);
+  const query = new URL(request.url).searchParams.get('query');
+  if (tool === 'validate_topic_videos' ? !query || query.trim().length < 2 || query.length > 120 : query !== null) return reply('Qidiruv so‘zi noto‘g‘ri.', 400);
   const streaming = new URL(request.url).searchParams.get('stream');
   if (streaming !== null && (streaming !== '1' || tool !== 'research_competitor_channels')) return reply('Oqim parametri noto‘g‘ri.', 400);
   const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,4096})$/)?.[1];
@@ -38,7 +42,7 @@ export async function POST(request: Request) {
   const server = createYouTubeMarketingServer(auth);
   const client = new Client({ name: 'nurauto-studio', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const args = tool === 'research_competitor_channels' ? { niche: niche!, days: Number(daysParam) } : tool === 'search_niche_videos' ? { niche: niche! } : {};
+  const args = tool === 'validate_topic_videos' ? {query:query!, days:Number(daysParam), duration:duration!} : tool === 'research_competitor_channels' ? { niche: niche!, days: Number(daysParam), ...(duration ? { duration } : {}) } : tool === 'search_niche_videos' ? { niche: niche! } : {};
   if (streaming === '1') {
     const encoder = new TextEncoder();
     let open = true;

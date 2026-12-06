@@ -13,7 +13,7 @@ export interface StudioWork {
   style: string;
   research?: ResearchResult;
   researchProvider?: 'niche' | 'channel' | 'mcp' | 'mcp-niche';
-  marketEvidence?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number; averageChannelViews: number };
+  marketEvidence?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number; averageChannelViews: number; topicQuery?: string; topicVideos?: NonNullable<ResearchResult['videos']> };
   analysis?: AIAnalysisResponse;
   ideas?: VideoIdeasResponse;
   idea?: VideoIdea;

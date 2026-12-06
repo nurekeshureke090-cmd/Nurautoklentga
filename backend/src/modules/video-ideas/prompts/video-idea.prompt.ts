@@ -37,7 +37,7 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
   ): string {
     const topVideos = research.videos
       .slice(0, 10)
-      .map((v, index) => `Video ${index + 1}: "${v.title.slice(0, 200)}" (${v.viewCount.toLocaleString()} views)`)
+      .map((v, index) => `Video ${index + 1}: "${v.title.slice(0, 200)}" (${v.viewCount.toLocaleString()} lifetime views, published ${v.publishedAt})`)
       .join('\n');
 
     const competitorSummary = research.competitors
@@ -74,7 +74,7 @@ Generate exactly 3 concise ideas. Use only a few words for each field and return
 For each idea propose a clear viewer promise, a distinct hook and thumbnail concept. Treat unsupported search volume, CTR, retention or views as unknown, not measured data.
 Each idea must be:
 - Directly inspired by the research
-- Supported only by videos present in the input (reference them by number)
+- Supported only by videos present in the input; inspiredByVideos MUST contain actual 1-based video numbers from the list. The idea must share the specific topic of its referenced video, not merely the general niche. Do not fabricate a trend, forecast or search volume.
 - Filling a SPECIFIC content gap
 - Original (never copied from competitors)
 

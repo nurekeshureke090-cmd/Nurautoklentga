@@ -195,14 +195,14 @@ async function researchNiche(auth, niche) {
 
 // Public YouTube Data API only. Results are a bounded, biased search sample,
 // never private channel analytics or views accumulated within the period.
-async function researchCompetitorChannels(auth, niche, days, onProgress) {
+async function researchCompetitorChannels(auth, niche, days, onProgress, duration = 'any') {
   const config = NICHES[niche];
-  if (!config || ![7, 14, 30, 90, 365].includes(days)) throw new Error('Invalid research arguments');
+  if (!config || ![7, 14, 30, 90, 365].includes(days) || !['any','medium','long'].includes(duration)) throw new Error('Invalid research arguments');
   const youtube = google.youtube({ version: 'v3', auth });
   const now = new Date();
   const after = new Date(now.getTime() - days * 86400000).toISOString();
   const before = now.toISOString();
-  const discoveries = await Promise.all(config.queries.map(q => youtube.search.list({ part:['snippet'], q, type:['video'], maxResults:50, order:'viewCount', relevanceLanguage:config.language, publishedAfter:after, publishedBefore:before })));
+  const discoveries = await Promise.all(config.queries.map(q => youtube.search.list({ part:['snippet'], q, type:['video'], videoDuration:duration, maxResults:50, order:'viewCount', relevanceLanguage:config.language, publishedAfter:after, publishedBefore:before })));
   const ids = [];
   for (const result of discoveries) for (const item of result.data.items || []) {
     const channel = item.snippet?.channelId;
@@ -214,7 +214,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress) {
   const [channelDetails, ...searches] = await Promise.all([
     youtube.channels.list({part:['snippet','statistics'],id:channelIds}),
     ...channelIds.map(async channelId => {
-      const result = await youtube.search.list({ part:['snippet'], channelId, type:['video'], maxResults:5, order:'viewCount', publishedAfter:after, publishedBefore:before });
+      const result = await youtube.search.list({ part:['snippet'], channelId, q:config.queries[1], type:['video'], videoDuration:duration, maxResults:5, order:'viewCount', publishedAfter:after, publishedBefore:before });
       if (onProgress) {
         const videos = (result.data.items || []).slice(0,5).flatMap(item => {
           const sn = item.snippet || {}, videoId = item.id?.videoId;
@@ -253,21 +253,39 @@ async function researchCompetitorChannels(auth, niche, days, onProgress) {
   const avg = key => Math.round(videos.reduce((sum,v)=>sum+(Number.isFinite(v[key])?v[key]:0),0)/videos.length);
   const averageChannelViews = Math.round(channels.reduce((sum,c)=>sum+c.videos.reduce((n,v)=>n+v.viewCount,0)/c.videos.length,0)/channels.length);
   const research = {niche:config.name,language:config.language,videoCount:videos.length,averageViews:avg('viewCount'),averageLikes:avg('likeCount'),averageComments:avg('commentCount'),keywords:[],titlePatterns:[],competitors:channels.map(c=>({channelId:c.id,channelName:c.name,latestVideos:[],mostViewedVideos:c.videos,averageViews:c.averageViews,totalVideos:c.videoCount,uploadFrequency:'unknown'})),videos,generatedAt:before,sampling:{days,publishedAfter:after,publishedBefore:before,channelCount:channels.length}};
-  return {niche, days, publishedAfter:after, publishedBefore:before, channels, averageChannelViews, topVideos:videos.slice(0,10), research};
+  return {niche, days, duration, publishedAfter:after, publishedBefore:before, channels, averageChannelViews, topVideos:videos.slice(0,10), research};
 }
 
-export const READ_TOOLS = ["get_channel_overview", "get_all_videos", "get_analytics_over_time", "get_top_videos_analytics", "get_audience_demographics", "get_traffic_sources", "analyze_and_suggest_topics", "search_niche_videos", "research_competitor_channels"];
+// A fresh public search for the suggested topic, separate from the seed sample.
+async function validateTopicVideos(auth, query, days, duration) {
+  const youtube = google.youtube({version:'v3',auth});
+  const before = new Date().toISOString();
+  const after = new Date(Date.parse(before) - days * 86400000).toISOString();
+  const search = await youtube.search.list({part:['snippet'],q:query,type:['video'],videoDuration:duration,maxResults:25,order:'viewCount',publishedAfter:after,publishedBefore:before});
+  const ids = [...new Set((search.data.items || []).map(x=>x.id?.videoId).filter(id=>typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)))].slice(0,25);
+  if (!ids.length) return {query, publishedAfter:after, publishedBefore:before, videos:[]};
+  const details = await youtube.videos.list({part:['snippet','statistics','contentDetails'],id:ids});
+  const videos = (details.data.items || []).flatMap(v => {
+    const sn=v.snippet || {}, st=v.statistics || {}, published=Date.parse(sn.publishedAt || '');
+    if (!ids.includes(v.id) || !sn.title || !sn.channelId || !Number.isFinite(published) || published < Date.parse(after) || published > Date.parse(before) || !st.viewCount || !Number.isFinite(Number(st.viewCount))) return [];
+    return [{videoId:v.id,title:sn.title,description:'',publishedAt:sn.publishedAt,channelId:sn.channelId,channelTitle:sn.channelTitle || '',viewCount:Number(st.viewCount),likeCount:Number(st.likeCount || 0),commentCount:Number(st.commentCount || 0),duration:v.contentDetails?.duration || '',thumbnail:sn.thumbnails?.medium?.url || ''}];
+  }).sort((a,b)=>b.viewCount-a.viewCount);
+  return {query,publishedAfter:after,publishedBefore:before,videos};
+}
+
+export const READ_TOOLS = ["get_channel_overview", "get_all_videos", "get_analytics_over_time", "get_top_videos_analytics", "get_audience_demographics", "get_traffic_sources", "analyze_and_suggest_topics", "search_niche_videos", "research_competitor_channels", "validate_topic_videos"];
 export function createYouTubeMarketingServer(auth) {
   const server = new Server({ name: "youtube-analytics", version: "2.3.0-nurauto" }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: READ_TOOLS.map(name => ({ name, description: `YouTube marketing read tool: ${name}`, inputSchema: name === "research_competitor_channels" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) }, days: { type: "integer", enum: [7,14,30,90,365] } }, required: ["niche", "days"], additionalProperties: false } : name === "search_niche_videos" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) } }, required: ["niche"], additionalProperties: false } : { type: "object", properties: {}, additionalProperties: false } })) }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: READ_TOOLS.map(name => ({ name, description: `YouTube marketing read tool: ${name}`, inputSchema: name === "validate_topic_videos" ? { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 120 }, days: { type: "integer", enum: [7,14,30,90,365] }, duration: { type: "string", enum: ["any","medium","long"] } }, required: ["query","days","duration"], additionalProperties: false } : name === "research_competitor_channels" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) }, days: { type: "integer", enum: [7,14,30,90,365] }, duration: { type: "string", enum: ["any", "medium", "long"] } }, required: ["niche", "days"], additionalProperties: false } : name === "search_niche_videos" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) } }, required: ["niche"], additionalProperties: false } : { type: "object", properties: {}, additionalProperties: false } })) }));
   server.setRequestHandler(CallToolRequestSchema, async ({params}, extra) => {
     const name = params.name;
     const args = params.arguments || {};
-    const validArgs = name === "research_competitor_channels" ? Object.keys(args).length === 2 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) && [7,14,30,90,365].includes(args.days) : name === "search_niche_videos" ? Object.keys(args).length === 1 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) : Object.keys(args).length === 0;
+    const validArgs = name === "validate_topic_videos" ? Object.keys(args).length === 3 && typeof args.query === "string" && args.query.trim().length >= 2 && args.query.length <= 120 && [7,14,30,90,365].includes(args.days) && ["any","medium","long"].includes(args.duration) : name === "research_competitor_channels" ? (Object.keys(args).length === 2 || Object.keys(args).length === 3 && Object.hasOwn(args, "duration")) && (args.duration === undefined || ["any","medium","long"].includes(args.duration)) && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) && [7,14,30,90,365].includes(args.days) : name === "search_niche_videos" ? Object.keys(args).length === 1 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) : Object.keys(args).length === 0;
     if (!READ_TOOLS.includes(name) || !validArgs) return {isError: true, content: [{type: "text", text: "Tool not enabled or invalid arguments"}]};
     try {
       let result;
       switch(name) {
+        case "validate_topic_videos": result = await validateTopicVideos(auth, args.query.trim(), args.days, args.duration); break;
         case "research_competitor_channels": {
           let completed = 0;
           const token = params._meta?.progressToken;
@@ -275,7 +293,7 @@ export function createYouTubeMarketingServer(auth) {
             completed++;
             await extra.sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: completed, total: update.total, message: JSON.stringify(update) } });
           };
-          result = await researchCompetitorChannels(auth, args.niche, args.days, onProgress); break;
+          result = await researchCompetitorChannels(auth, args.niche, args.days, onProgress, args.duration ?? "any"); break;
         }
         case "search_niche_videos": result = await researchNiche(auth, args.niche); break;
         case "get_channel_overview": result = await getChannelStats(auth); break;
