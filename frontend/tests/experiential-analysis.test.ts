@@ -84,3 +84,22 @@ test('thumbnail concept forwards the selected gateway without putting the key in
   globalThis.fetch=async (url,init)=>{ calls++; assert.equal(String(url),'/backend/thumbnail/generate'); const headers=init?.headers as Record<string,string>; assert.equal(headers['X-Nurauto-Provider'],'experiential'); assert.equal(headers['X-Experiential-Model'],'gpt-6-luna'); assert.doesNotMatch(String(init?.body),/test-session-key/); return Response.json({success:false,message:'HTTP 429'},{status:429}); };
   await assert.rejects(()=>thumbnailApi.generate({title:'Topic'} as any,{niche:'history'} as any,{} as any),/429/); assert.equal(calls,1);
 });
+
+test('provider and serverless timeouts are reported without a fallback or duplicate request', async () => {
+  const local=storage(),session=storage();
+  Object.assign(globalThis,{localStorage:local,sessionStorage:session,window:{localStorage:local,crypto:webcrypto,location:{origin:'https://example.test'}}});
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;return Response.json({success:false,code:'AI_PROVIDER_TIMEOUT',message:'AI xizmati vaqtida javob bermadi; xarajat bo‘lishi mumkin.'},{status:504});};
+  await assert.rejects(()=>aiApi.analyze({niche:'history'} as ResearchResult),/xarajat/); assert.equal(calls,1);
+  calls=0;
+  globalThis.fetch=async()=>{calls++;return new Response('FUNCTION_INVOCATION_TIMEOUT',{status:504});};
+  await assert.rejects(()=>aiApi.analyze({niche:'history'} as ResearchResult),/xarajat/); assert.equal(calls,1);
+});
+
+test('caller cancellation is not misreported as a timeout or used for fallback', async () => {
+  const local=storage(),session=storage();
+  Object.assign(globalThis,{localStorage:local,sessionStorage:session,window:{localStorage:local,crypto:webcrypto,location:{origin:'https://example.test'}}});
+  const ctrl=new AbortController(); let calls=0;
+  globalThis.fetch=async(_url,init)=>{calls++; ctrl.abort(); assert.equal(init?.signal?.aborted,true); throw new DOMException('cancelled','AbortError');};
+  await assert.rejects(()=>aiApi.analyze({niche:'history'} as ResearchResult,ctrl.signal),{name:'AbortError'}); assert.equal(calls,1);
+});

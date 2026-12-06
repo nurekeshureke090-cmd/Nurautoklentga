@@ -3,7 +3,7 @@ import { clientForRequest, gatewaySelection, GatewayError } from '../ai/experien
 import { hasTextAiKey } from '../ai/ai-keys.js';
 import { ZodError } from 'zod';
 import { VideoIdeaService } from './video-ideas.service.js';
-import { GeminiClient } from '../ai/gemini.client.js';
+import { GeminiClient, AIProviderTimeout } from '../ai/gemini.client.js';
 import { VideoIdeaSchema, type ResearchResult } from './video-ideas.types.js';
 import { logger } from '../../utils/logger.js';
 
@@ -93,6 +93,7 @@ export class VideoIdeaController {
       });
 
       if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
+      if (error instanceof AIProviderTimeout) { res.status(504).json({ success: false, code: 'AI_PROVIDER_TIMEOUT', message: error.message }); return; }
       if (error instanceof ZodError) {
         res.status(400).json({ success: false, message: 'Tadqiqot ma’lumotlari to‘liq emas. Tadqiqotni qayta bajaring.' });
         return;

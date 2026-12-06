@@ -5,7 +5,7 @@ import { normalizeAnalysis } from '../ai/normalize-analysis.js';
 import type { ScriptRequest } from './script.types.js';
 import { ZodError } from 'zod';
 import { ScriptService } from './script.service.js';
-import { GeminiClient } from '../ai/gemini.client.js';
+import { GeminiClient, AIProviderTimeout } from '../ai/gemini.client.js';
 import { ScriptRequestSchema, WizardScriptSchema } from './script.types.js';
 import { generateWizardScript } from './wizard-script.service.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -102,6 +102,7 @@ export class ScriptController {
       });
 
       if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
+      if (error instanceof AIProviderTimeout) { res.status(504).json({ success: false, code: 'AI_PROVIDER_TIMEOUT', message: error.message }); return; }
       if (error instanceof ZodError) {
         res.status(400).json({ success: false, message: 'G‘oya yoki tadqiqot ma’lumotlari to‘liq emas.' });
         return;
@@ -172,6 +173,7 @@ export class ScriptController {
       res.status(200).json({ success: true, data: result });
     } catch (error) {
       if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
+      if (error instanceof AIProviderTimeout) { res.status(504).json({ success: false, code: 'AI_PROVIDER_TIMEOUT', message: error.message }); return; }
       if (error instanceof ZodError) {
         res.status(400).json({ success: false, message: "Noto'g'ri so'rov" });
         return;

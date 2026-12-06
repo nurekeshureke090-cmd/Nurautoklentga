@@ -11,6 +11,14 @@ import { generateImageFree, generateImageWithFallback } from '../model-settings/
  *
  * Kalit: console.groq.com/keys → GROQ_API_KEY (yoki Sozlamalar → Groq).
  */
+// A timed-out paid request may still complete remotely. Never silently resend it.
+export class AIProviderTimeout extends Error {
+  constructor() { super('AI xizmati vaqtida javob bermadi. So‘rov xizmatda bajarilgan va xarajat bo‘lgan bo‘lishi mumkin; qayta urinishdan oldin hisob tarixini tekshiring.'); this.name = 'AIProviderTimeout'; }
+}
+function isProviderTimeout(error: unknown): boolean {
+  return error instanceof AIProviderTimeout || (error instanceof Error && (error.name === 'AbortError' || error.name === 'TimeoutError'));
+}
+
 const GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_DEFAULT_MODEL = 'llama-3.3-70b-versatile';
 
@@ -43,17 +51,21 @@ function shouldFallbackToGroq(error: unknown): boolean {
 async function groqGenerate(
   systemPrompt: string,
   userPrompt: string,
-  options: { temperature?: number; maxOutputTokens?: number; topP?: number } = {},
+  options: { temperature?: number; maxOutputTokens?: number; topP?: number; timeoutMs?: number } = {},
 ): Promise<GenerateResponse> {
   const configured = groqModel();
   // Model o'chirilgan/boshqa nom bo'lsa avtomatik zaxira modellarga o'tamiz.
   const models = [...new Set([configured, GROQ_DEFAULT_MODEL, 'llama-3.1-8b-instant'])];
   let lastError = '';
+  const deadline = options.timeoutMs ? Date.now() + options.timeoutMs : undefined;
 
   for (const model of models) {
     try {
+      const remaining = deadline === undefined ? undefined : deadline - Date.now();
+      if (remaining !== undefined && remaining <= 0) throw new AIProviderTimeout();
       const res = await fetch(GROQ_ENDPOINT, {
         method: 'POST',
+        ...(remaining !== undefined ? { signal: AbortSignal.timeout(remaining) } : {}),
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${groqKey()}`,
@@ -106,6 +118,7 @@ async function groqGenerate(
         },
       };
     } catch (err) {
+      if (isProviderTimeout(err)) throw new AIProviderTimeout();
       lastError = err instanceof Error ? err.message : String(err);
       if (lastError.includes("Groq'ga ulanib bo'lmadi") || lastError.includes('fetch failed')) {
         throw new Error(
@@ -175,7 +188,7 @@ export function keyPoolSize(): number {
 async function freeOpenAiChat(
   systemPrompt: string,
   userPrompt: string,
-  options: { temperature?: number; maxOutputTokens?: number; topP?: number } = {},
+  options: { temperature?: number; maxOutputTokens?: number; topP?: number; timeoutMs?: number } = {},
 ): Promise<GenerateResponse | null> {
   const resolved = resolveFreeAi(
     process.env.FREE_AI_URL,
@@ -193,7 +206,7 @@ async function freeOpenAiChat(
     res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${effectiveKey}` },
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
       body: JSON.stringify({
         model: resolved.model || 'meta-llama/llama-3.3-70b-instruct:free',
         messages: [
@@ -205,6 +218,7 @@ async function freeOpenAiChat(
       }),
     });
   } catch (err) {
+    if (isProviderTimeout(err)) throw new AIProviderTimeout();
     throw new Error(
       `Bepul AI manziliga ulanib bo'lmadi (${err instanceof Error ? err.message : String(err)})`,
     );
@@ -320,7 +334,7 @@ export function freeAiPresets(): Array<{ key: string; model: string; note: strin
 export async function pollinationsText(
   systemPrompt: string,
   userPrompt: string,
-  options: { temperature?: number; maxOutputTokens?: number; retryRateLimit?: boolean; plainText?: boolean } = {},
+  options: { temperature?: number; maxOutputTokens?: number; retryRateLimit?: boolean; plainText?: boolean; timeoutMs?: number } = {},
 ): Promise<GenerateResponse> {
   if (process.env.FREE_TEXT_FALLBACK === 'false') {
     throw new Error("Bepul matn zaxirasi o'chirilgan (FREE_TEXT_FALLBACK=false)");
@@ -331,7 +345,7 @@ export async function pollinationsText(
     res = await fetch(options.plainText ? 'https://text.pollinations.ai/' : 'https://text.pollinations.ai/openai', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      signal: AbortSignal.timeout(options.retryRateLimit === false ? 25_000 : 120_000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? (options.retryRateLimit === false ? 25_000 : 120_000)),
       body: JSON.stringify({
         model: process.env.FREE_TEXT_MODEL || 'openai-fast',
         messages: [
@@ -595,6 +609,7 @@ export class GeminiClient {
           topP: config.topP,
           topK: config.topK,
           maxOutputTokens: config.maxOutputTokens,
+          ...(options.retryRateLimit === false ? { abortSignal: AbortSignal.timeout(50_000) } : {}),
         },
       });
 
@@ -620,6 +635,14 @@ export class GeminiClient {
       };
     } catch (error) {
       const responseTime = Date.now() - startTime;
+      if (isProviderTimeout(error)) throw new AIProviderTimeout();
+      // For serverless requests leave time to return a useful response before the 60s limit.
+      const remaining = () => {
+        const ms = 53_000 - (Date.now() - startTime);
+        if (ms <= 0) throw new AIProviderTimeout();
+        return ms;
+      };
+      const budget = () => options.retryRateLimit === false ? Math.min(25_000, remaining()) : undefined;
 
       // Gemini ishlamasa (kalit yo'q, kvota tugagan) — kalitlar hovuzi va bepul zaxiralar
       const fallbackOpts = {
@@ -633,7 +656,7 @@ export class GeminiClient {
       // 1) Hovuzda boshqa Gemini kaliti bo'lsa — o'sha bilan qayta urinamiz
       //    (kunlik kvota tugagan kalit keyingisiga o'tadi)
       const pool = refreshKeyPool();
-      if (pool.length > 1 || (pool.length === 1 && !this.configured)) {
+      if ((!this.configured || options.retryRateLimit !== false) && (pool.length > 1 || (pool.length === 1 && !this.configured))) {
         for (let attempt = 0; attempt < Math.min(pool.length, 4); attempt += 1) {
           const key = nextKey();
           if (!key) break;
@@ -641,7 +664,8 @@ export class GeminiClient {
             logger.info(`Gemini kliti #${keyCursor}/${pool.length} bilan qayta urinish`);
             const retry = new GeminiClient({ apiKey: key, model: this.model });
             return await retry.generate(systemPrompt, userPrompt, options);
-          } catch {
+          } catch (retryError) {
+            if (isProviderTimeout(retryError)) throw new AIProviderTimeout();
             // keyingi kalit
           }
         }
@@ -651,8 +675,9 @@ export class GeminiClient {
       if (shouldFallbackToGroq(error)) {
         logger.warn('Gemini ishlamadi — Groq zaxirasiga o\'tildi', { reason, responseTime });
         try {
-          return await groqGenerate(systemPrompt, userPrompt, fallbackOpts);
+          return await groqGenerate(systemPrompt, userPrompt, { ...fallbackOpts, timeoutMs: budget() });
         } catch (groqError) {
+          if (isProviderTimeout(groqError)) throw new AIProviderTimeout();
           logger.warn('Groq ham ishlamadi — keyingi bepul zaxira sinaladi', {
             reason: groqError instanceof Error ? groqError.message.slice(0, 160) : String(groqError),
           });
@@ -661,9 +686,10 @@ export class GeminiClient {
 
       // 3) FREE_AI_URL (OpenRouter/Cerebras/Mistral/GitHub Models … — OpenAI-mos)
       try {
-        const free = await freeOpenAiChat(systemPrompt, userPrompt, fallbackOpts);
+        const free = await freeOpenAiChat(systemPrompt, userPrompt, { ...fallbackOpts, timeoutMs: budget() });
         if (free) return free;
       } catch (freeError) {
+        if (isProviderTimeout(freeError)) throw new AIProviderTimeout();
         logger.warn('FREE_AI_URL zaxirasi ishlamadi', {
           reason: freeError instanceof Error ? freeError.message.slice(0, 160) : String(freeError),
         });
@@ -674,7 +700,7 @@ export class GeminiClient {
         logger.warn('Bepul Pollinations matn zaxirasi ishlatiladi');
         const compact = options.pollinationsPrompt;
         return pollinationsText(compact?.systemPrompt ?? systemPrompt, compact?.userPrompt ?? userPrompt, {
-          ...fallbackOpts, maxOutputTokens: compact?.maxOutputTokens ?? fallbackOpts.maxOutputTokens, plainText: compact?.plainText,
+          ...fallbackOpts, maxOutputTokens: compact?.maxOutputTokens ?? fallbackOpts.maxOutputTokens, plainText: compact?.plainText, timeoutMs: budget(),
         });
       }
 

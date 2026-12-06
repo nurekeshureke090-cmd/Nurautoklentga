@@ -4,7 +4,7 @@ import { clientForRequest, gatewaySelection, GatewayError } from '../ai/experien
 import { normalizeAnalysis } from '../ai/normalize-analysis.js';
 import { ZodError } from 'zod';
 import { ThumbnailService } from './thumbnail.service.js';
-import { GeminiClient } from '../ai/gemini.client.js';
+import { GeminiClient, AIProviderTimeout } from '../ai/gemini.client.js';
 import { ThumbnailRequestSchema } from './thumbnail.types.js';
 import { logger } from '../../utils/logger.js';
 
@@ -80,6 +80,7 @@ export class ThumbnailController {
       });
 
       if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
+      if (error instanceof AIProviderTimeout) { res.status(504).json({ success: false, code: 'AI_PROVIDER_TIMEOUT', message: error.message }); return; }
       if (error instanceof Error) {
         if (error.message.includes('API key')) {
           res.status(503).json({
