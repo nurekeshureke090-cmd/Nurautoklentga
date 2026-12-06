@@ -157,16 +157,55 @@ function getDateDaysAgo(days) {
 }
 
 
-export const READ_TOOLS = ["get_channel_overview", "get_all_videos", "get_analytics_over_time", "get_top_videos_analytics", "get_audience_demographics", "get_traffic_sources", "analyze_and_suggest_topics"];
+// NurAuto extension: search the selected niche rather than the authenticated channel.
+// Each search costs YouTube Data API quota; only actual public video metadata is used.
+export const NICHES = Object.freeze({
+  history: { name: 'Uncover History', language: 'en', queries: ['hidden history', 'history documentary'] },
+  horror: { name: 'Horror Stories', language: 'en', queries: ['horror stories', 'true horror stories'] },
+  horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'] },
+  war_stories: { name: 'War Stories', language: 'en', queries: ['war stories', 'battlefield stories'] },
+});
+async function researchNiche(auth, niche) {
+  const config = NICHES[niche];
+  if (!config) throw new Error('Invalid niche');
+  const youtube = google.youtube({version: 'v3', auth});
+  const searches = await Promise.all(config.queries.map(q => youtube.search.list({part: ['snippet'], q, type: ['video'], maxResults: 25, order: 'relevance', relevanceLanguage: config.language})));
+  const entries = new Map();
+  for (const search of searches) for (const item of search.data.items || []) {
+    const id = item.id?.videoId;
+    if (id && item.snippet?.title && !entries.has(id)) entries.set(id, item.snippet);
+  }
+  const ids = [...entries.keys()].slice(0, 50);
+  if (!ids.length) throw new Error('No videos found');
+  const details = await youtube.videos.list({part: ['snippet', 'statistics', 'contentDetails'], id: ids});
+  const videos = (details.data.items || []).filter(v => v.id && v.snippet?.title).map(v => ({
+    videoId: v.id, title: v.snippet.title, description: (v.snippet.description || '').slice(0, 300),
+    publishedAt: v.snippet.publishedAt || '', channelId: v.snippet.channelId || '', channelTitle: v.snippet.channelTitle || '',
+    viewCount: Number(v.statistics?.viewCount || 0), likeCount: Number(v.statistics?.likeCount || 0), commentCount: Number(v.statistics?.commentCount || 0),
+    duration: v.contentDetails?.duration || '', thumbnail: v.snippet.thumbnails?.medium?.url || '',
+  }));
+  if (!videos.length) throw new Error('No videos found');
+  const stop = new Set(['the','and','for','with','from','this','that','you','your','are','was','how','why','what','video','stories','historia','historias','los','las','del','para','con','una']);
+  const counts = new Map(); let total = 0;
+  for (const v of videos) for (const word of v.title.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || []) if (word.length >= 3 && !stop.has(word)) { counts.set(word, (counts.get(word) || 0) + 1); total++; }
+  const keywords = [...counts].sort((a,b) => b[1]-a[1]).slice(0,20).map(([keyword,count]) => ({keyword,count,percentage: Math.round(count*100/total)}));
+  const avg = key => Math.round(videos.reduce((sum,v) => sum + (Number.isFinite(v[key]) ? Math.max(0,v[key]) : 0), 0) / videos.length);
+  return {niche: config.name, language: config.language, videoCount: videos.length, averageViews: avg('viewCount'), averageLikes: avg('likeCount'), averageComments: avg('commentCount'), keywords, titlePatterns: [], competitors: [], videos, generatedAt: new Date().toISOString()};
+}
+
+export const READ_TOOLS = ["get_channel_overview", "get_all_videos", "get_analytics_over_time", "get_top_videos_analytics", "get_audience_demographics", "get_traffic_sources", "analyze_and_suggest_topics", "search_niche_videos"];
 export function createYouTubeMarketingServer(auth) {
   const server = new Server({ name: "youtube-analytics", version: "2.3.0-nurauto" }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: READ_TOOLS.map(name => ({ name, description: `YouTube marketing read tool: ${name}`, inputSchema: { type: "object", properties: {}, additionalProperties: false } })) }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: READ_TOOLS.map(name => ({ name, description: `YouTube marketing read tool: ${name}`, inputSchema: name === "search_niche_videos" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) } }, required: ["niche"], additionalProperties: false } : { type: "object", properties: {}, additionalProperties: false } })) }));
   server.setRequestHandler(CallToolRequestSchema, async ({params}) => {
     const name = params.name;
-    if (!READ_TOOLS.includes(name) || Object.keys(params.arguments || {}).length) return {isError: true, content: [{type: "text", text: "Tool not enabled or invalid arguments"}]};
+    const args = params.arguments || {};
+    const validArgs = name === "search_niche_videos" ? Object.keys(args).length === 1 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) : Object.keys(args).length === 0;
+    if (!READ_TOOLS.includes(name) || !validArgs) return {isError: true, content: [{type: "text", text: "Tool not enabled or invalid arguments"}]};
     try {
       let result;
       switch(name) {
+        case "search_niche_videos": result = await researchNiche(auth, args.niche); break;
         case "get_channel_overview": result = await getChannelStats(auth); break;
         case "get_all_videos": result = await getVideos(auth, 20, "date"); break;
         case "get_analytics_over_time": result = await getAnalytics(auth); break;

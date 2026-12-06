@@ -35,7 +35,9 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
     setLocalError(''); setInfo('');
     void runTask(kind, task).catch(e => { if (e instanceof DOMException && e.name === 'AbortError') setInfo('Ish to‘xtatildi. Oldingi ma’lumotlar saqlangan.'); else setLocalError(e instanceof Error ? e.message : 'Miniatyura ishi tugamadi.'); });
   };
-  const concept = () => wrap('thumbnail-concept', async progress => {
+  const concept = () => {
+    if (!window.confirm('G‘oya va tadqiqot ma’lumotlari miniatyura konsepti uchun tanlangan tashqi AI xizmatiga yuboriladi. Xizmatga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
+    wrap('thumbnail-concept', async progress => {
     if (!work.idea || !work.research || !work.analysis) throw new Error('AI konsept uchun tanlangan g‘oya, tadqiqot va tahlil kerak. Qo‘lda boshlash ham mumkin.');
     const controller = new AbortController(); cancel.current = () => controller.abort();
     try {
@@ -45,7 +47,8 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       await update({ thumbnail: result.thumbnail });
       setInfo('AI konsept tayyor. Endi rasm yaratish usulini tanlang.');
     } finally { cancel.current = null; }
-  });
+    });
+  };
   const makeDraft = () => wrap('thumbnail-draft', async () => {
     const result = newThumbnailDraft(work.idea?.thumbnailText || work.idea?.title || work.script?.title || '');
     await update({ thumbnail: result });

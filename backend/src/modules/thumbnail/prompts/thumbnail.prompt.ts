@@ -6,7 +6,7 @@ export class ThumbnailPromptBuilder {
   buildSystemPrompt(): string {
     return `You are a professional YouTube thumbnail designer with 10+ years of experience.
 
-You specialize in creating high-CTR thumbnails for horror, suspense, and thriller content.
+Adapt the subject, genre and language to the chosen idea; do not force horror styling on other topics.
 
 Your thumbnails are:
 - Eye-catching and high-contrast
@@ -64,7 +64,7 @@ Audience Profile: ${analysis.audienceProfile}
 === THUMBNAIL REQUIREMENTS ===
 1. High contrast and eye-catching
 2. Clear focal point
-3. Emotionally engaging (fear, shock, curiosity)
+3. Emotionally engaging and appropriate for the chosen topic
 4. Text overlay: short, bold, readable (max 5-6 words)
 5. Colors: use psychology (red for urgency, dark for mystery)
 6. Mobile-first design

@@ -197,7 +197,7 @@ async function apiFetch<T>(
     'Content-Type': 'application/json',
     'X-CSRF-Token': csrfToken,
     'X-Requested-With': 'XMLHttpRequest',
-    ...(['/ai/analyze', '/ai/experiential/models', '/ai/experiential/upload-metadata', '/video-ideas/generate', '/script/generate', '/script/wizard'].includes(endpoint) ? gatewayHeaders(endpoint !== '/ai/experiential/models') : {}),
+    ...(['/ai/analyze', '/ai/experiential/models', '/ai/experiential/upload-metadata', '/video-ideas/generate', '/script/generate', '/script/wizard', '/thumbnail/generate'].includes(endpoint) ? gatewayHeaders(endpoint !== '/ai/experiential/models') : {}),
     ...(options.headers as Record<string, string>),
   };
 

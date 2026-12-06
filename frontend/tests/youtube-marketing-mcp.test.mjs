@@ -24,7 +24,7 @@ test('actual MCP protocol uses isolated auth instances and never enables write t
   const a = await connected(mockAuth('A')); const b = await connected(mockAuth('B'));
   try {
     const tools = (await a.client.listTools()).tools.map(x => x.name);
-    assert.equal(tools.length, 7);
+    assert.equal(tools.length, 8);
     for (const unsafe of ['update_video_seo', 'post_video_comment', 'set_video_thumbnail', 'upload_video']) assert.ok(!tools.includes(unsafe));
     const [ra, rb] = await Promise.all([a.client.callTool({name:'get_channel_overview', arguments:{}}), b.client.callTool({name:'get_channel_overview', arguments:{}})]);
     assert.equal(JSON.parse(ra.content[0].text).id, 'A'); assert.equal(JSON.parse(rb.content[0].text).id, 'B');
@@ -40,4 +40,23 @@ test('Google failures do not leak raw errors or tokens to the caller', async () 
   const x = await connected({request: async () => { throw Object.assign(new Error('secret token should not leak'), {code:401}); }});
   try { const result = await x.client.callTool({name:'get_channel_overview', arguments:{}}); assert.equal(result.isError, true); assert.doesNotMatch(result.content[0].text, /secret token/); }
   finally { await x.close(); }
+});
+
+
+test('niche research uses selected niche via MCP and returns actual public video evidence', async () => {
+  const queries = [];
+  const auth = {request: async ({url, params}) => {
+    if (String(url).includes('/search')) { queries.push(params.q); return {data:{items:[{id:{videoId:'v1'},snippet:{title:'Ancient discovery',channelId:'channel',channelTitle:'Channel'}}]}}; }
+    if (String(url).includes('/videos')) return {data:{items:[{id:'v1',snippet:{title:'Ancient discovery',channelId:'channel',channelTitle:'Channel',publishedAt:'2025-01-01'},statistics:{viewCount:'125',likeCount:'5',commentCount:'2'},contentDetails:{duration:'PT5M'}}]}};
+    throw new Error('unexpected API');
+  }};
+  const x = await connected(auth);
+  try {
+    const result = await x.client.callTool({name:'search_niche_videos', arguments:{niche:'history'}});
+    assert.equal(result.isError, undefined); const data = JSON.parse(result.content[0].text);
+    assert.deepEqual(queries, ['hidden history','history documentary']);
+    assert.equal(data.niche,'Uncover History'); assert.equal(data.videoCount,1); assert.equal(data.videos[0].viewCount,125); assert.equal(data.videos[0].channelTitle,'Channel');
+    const bad = await x.client.callTool({name:'search_niche_videos', arguments:{niche:'__proto__'}}); assert.equal(bad.isError,true);
+    const wrong = await x.client.callTool({name:'search_niche_videos', arguments:{niche:'horror', extra:'x'}}); assert.equal(wrong.isError,true);
+  } finally { await x.close(); }
 });
