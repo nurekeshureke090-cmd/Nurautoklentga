@@ -1,3 +1,4 @@
+import { nicheLabel } from '../../research/niche-label.js';
 import { type ResearchResult } from '../../research/research.types.js';
 import { type AIAnalysisResponse } from '../../ai/ai.types.js';
 import { type VideoIdea } from '../../video-ideas/video-ideas.types.js';
@@ -50,7 +51,7 @@ Thumbnail Concept Idea: ${idea.thumbnailConcept || 'Create based on title'}
 Thumbnail Text Suggestion: ${idea.thumbnailText || 'Use title keywords'}
 
 === RESEARCH DATA ===
-Niche: ${research.niche}
+Niche: ${nicheLabel(research.niche)}
 Total Videos: ${research.videoCount}
 Average Views: ${research.averageViews}
 

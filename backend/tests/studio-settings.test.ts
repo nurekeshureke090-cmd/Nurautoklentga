@@ -29,3 +29,20 @@ test('image plan uses measured seconds and respects density and per-part limits'
   assert.equal((await service.generatePrompts({ ...request, secondsPerShot: 7 })).prompts.length, 5);
   assert.equal((await service.generatePrompts({ ...request, script: { structure: [{ part: 1, durationSeconds: 300, visual: 'castle' }] }, secondsPerShot: 3.5 })).prompts.length, 24);
 });
+
+test('2D Animation directions and source limitations are scoped to that niche', async () => {
+  const { ScriptService } = await import('../src/modules/script/script.service.js');
+  const idea = { title: 'History', hook: '', summary: '' } as any;
+  const research = { niche:'Vault & Verse', videos:[], competitors:[], vaultDirection:{thesis:'Choices shaped the crisis',sources:['https://example.org/history']} } as any;
+  const analysis = { successfulPatterns:[], contentGaps:[], recommendedDirection:'' } as any;
+  const builder=new ScriptPromptBuilder();
+  const prompt=builder.buildUserPrompt(idea,research,analysis,10,'en');
+  assert.match(prompt,/2D ANIMATION DOCUMENTARY DIRECTION/); assert.match(prompt,/1100–1250 words/); assert.match(prompt,/myth versus evidence/); assert.match(prompt,/do not have access to the contents of supplied URLs/); assert.match(prompt,/https:\/\/example.org\/history/);
+  assert.doesNotMatch(prompt, /Vault & Verse/);
+  assert.match(builder.buildUserPrompt(idea,{...research,niche:'2D Animation'},analysis,10,'en'),/2D ANIMATION DOCUMENTARY DIRECTION/);
+  assert.match(builder.buildFreePrompt(idea,research,analysis,10,'en'),/1200 words/);
+  assert.doesNotMatch(builder.buildUserPrompt(idea,{...research,niche:'Uncover History'},analysis,10,'en'),/2D ANIMATION DOCUMENTARY DIRECTION/);
+  const service=new ScriptService({} as any);
+  const raw={title:'Story',structure:[{audio:'one two three four',type:'intro'}],fact_check:['Check source']};
+  const result=service.prepareScript(raw,120); assert.equal(result.metadata.estimatedWordsPerMinute,120);assert.deepEqual(result.factCheck,['Check source']);assert.equal(result.structure[0]!.durationSeconds,2);
+});

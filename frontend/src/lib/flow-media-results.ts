@@ -6,7 +6,7 @@ export function buildFlowResults(
   items: FlowItem[], media: ReadonlyMap<string, FlowMedia>, script: Script | null,
   sceneProjectId?: string, scenePromptList?: string,
 ): ImageGenerationResponse {
-  const groups = new Map<number, Array<{ index: number; url: string; prompt: string }>>();
+  const groups = new Map<number, Array<{ index: number; url: string; prompt: string; beatText?: string }>>();
   const sceneFrames: Array<string | null> = items.map(() => null);
   items.forEach((item, index) => {
     const data = media.get(item.id);
@@ -20,7 +20,7 @@ export function buildFlowResults(
     const url = data.base64.startsWith('data:') ? data.base64 : `data:${mime};base64,${data.base64}`;
     sceneFrames[index] = url;
     const entries = groups.get(part) ?? [];
-    entries.push({ index: shot, url, prompt: item.prompt });
+    entries.push({ index: shot, url, prompt: item.prompt, beatText: item.beatText });
     groups.set(part, entries);
   });
   const images: ImagePart[] = Array.from(groups.entries()).sort(([a], [b]) => a - b).map(([part, entries]) => {
@@ -33,6 +33,7 @@ export function buildFlowResults(
       visual: existing?.visual ?? first.prompt, audio: existing?.audio ?? first.prompt,
       tone: existing?.tone ?? 'informative', imagePrompt: first.prompt, imageUrl: first.url,
       shots: entries.map((e) => e.url), shotPrompts: entries.map((e) => e.prompt),
+      ...(entries.every(e => !!e.beatText) ? { shotNarrations: entries.map(e => e.beatText!) } : {}),
     };
   });
   // Keep the original prompt sequence, even if part numbers or delivery order differ.

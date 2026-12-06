@@ -583,6 +583,10 @@ export const youtubeApi = {
     return testYouTubeKey(key);
   },
 
+  async explainRetention(title: string, drops: Array<{from:number;to:number;lossPoints:number;excerpt:string|null}>): Promise<{verdict:string;fixes:string[]}> {
+    return apiFetch('/youtube/retention-explain', {method:'POST', body:JSON.stringify({title,drops})}, API_BASE, 35_000);
+  },
+
   /** POST /youtube/analyze-transcript — transkriptni AI bilan tahlil qilish */
   async analyzeTranscript(params: {
     videoId: string;

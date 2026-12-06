@@ -197,6 +197,7 @@ export const uz = {
       horror: 'Qo\'rqinchli hikoyalar',
       horror_espanol: 'Qo\'rqinchli (Ispancha)',
       war_stories: 'Urush hikoyalari',
+      vault_verse: '2D Animation',
       history: 'Tarixni kashf eting',
     },
     languages: {
@@ -256,6 +257,7 @@ export const uz = {
       horror: 'Qo\'rqinchli hikoyalar',
       horror_espanol: 'Qo\'rqinchli (Ispancha)',
       war_stories: 'Urush hikoyalari',
+      vault_verse: '2D Animation',
       history: 'Tarixni kashf eting',
     },
   },

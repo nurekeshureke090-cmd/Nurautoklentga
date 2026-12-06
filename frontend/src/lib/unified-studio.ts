@@ -1,6 +1,7 @@
 import type { AIAnalysisResponse, ImageGenerationResponse, ResearchResult, Script, Thumbnail, VideoIdea, VideoIdeasResponse, VoiceoverPart, VoiceoverResponse, VoiceSettings } from '@/types';
 import type { CinematicCardSelection } from './cinematic-card';
 import type { FlowItem, FlowMedia } from './flow-extension';
+import { researchNicheLabel } from './research-niche';
 
 /** A studio work item is independent of the existing pipeline and its media. */
 export interface StudioWork {
@@ -11,6 +12,8 @@ export interface StudioWork {
   secondsPerShot: number;
   voice: VoiceSettings;
   style: string;
+  vaultThesis?: string;
+  vaultSources?: string;
   research?: ResearchResult;
   researchProvider?: 'niche' | 'channel' | 'mcp' | 'mcp-niche';
   marketEvidence?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number; averageChannelViews: number; topicQuery?: string; topicVideos?: NonNullable<ResearchResult['videos']> };
@@ -65,9 +68,29 @@ export async function saveStudioWork(work: StudioWork): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction([STORE, META], 'readwrite');
       tx.objectStore(STORE).put(work);
-      tx.objectStore(META).put({ id: work.id, updatedAt: work.updatedAt, label: work.idea?.title || work.niche, images: work.image?.totalImages ?? 0 } satisfies StudioWorkSummary);
+      tx.objectStore(META).put({ id: work.id, updatedAt: work.updatedAt, label: work.idea?.title || researchNicheLabel(work.niche), images: work.image?.totalImages ?? 0 } satisfies StudioWorkSummary);
       tx.oncomplete = () => resolve();
       tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('Loyihani saqlab bo‘lmadi.'));
+    });
+  } finally { db.close(); }
+}
+
+/** Atomic insert-only restore: never replace a work another tab just created. */
+export async function restoreStudioWorkIfMissing(work: StudioWork): Promise<boolean> {
+  const db = await openDB();
+  try {
+    return await new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction([STORE, META], 'readwrite');
+      const works = tx.objectStore(STORE), check = works.getKey(work.id);
+      let inserted = false;
+      check.onsuccess = () => {
+        if (check.result !== undefined) return;
+        works.add(work);
+        tx.objectStore(META).add({ id:work.id, updatedAt:work.updatedAt, label:work.idea?.title || researchNicheLabel(work.niche), images:work.image?.totalImages ?? 0 } satisfies StudioWorkSummary);
+        inserted = true;
+      };
+      tx.oncomplete = () => resolve(inserted);
+      tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('Ishni tiklashda xatolik.'));
     });
   } finally { db.close(); }
 }
@@ -107,7 +130,7 @@ export function resolveStudioWorkId(works: StudioWorkSummary[], requested: strin
 
 /** Creates a separate work without changing any saved project. */
 export function studioWorkFromMarket(id: string, voice: VoiceSettings, style: string, niche: string, research: ResearchResult, analysis: AIAnalysisResponse, idea: VideoIdea, evidence: NonNullable<StudioWork['marketEvidence']>): StudioWork {
-  return { ...newStudioWork(id, voice, style), niche, research, researchProvider: 'mcp-niche', analysis, idea, marketEvidence: evidence };
+  return { ...newStudioWork(id, voice, style), ...(niche === 'vault_verse' ? { durationMinutes: 10, secondsPerShot: 7 } : {}), niche, research, researchProvider: 'mcp-niche', analysis, idea, marketEvidence: evidence };
 }
 
 /** Calculate prompt durations from actual separately encoded voice chunks. */

@@ -64,6 +64,7 @@ export const demoNiches: Niche[] = [
   { id: 'horror_espanol', name: 'Horror Español', language: 'es' },
   { id: 'war_stories', name: 'War Stories', language: 'en' },
   { id: 'history', name: 'Uncover History', language: 'en' },
+  { id: 'vault_verse', name: '2D Animation', language: 'en' },
 ];
 
 export function demoResearch(niche: string): ResearchResult {

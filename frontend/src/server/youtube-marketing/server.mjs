@@ -29,6 +29,7 @@ async function getVideos(auth, maxResults = 50, order = "date") {
   const youtube = google.youtube({ version: "v3", auth });
   const chRes = await youtube.channels.list({ part: ["id"], mine: true });
   const channelId = chRes.data.items?.[0]?.id;
+  if (!channelId) throw new Error('No authorized channel');
 
   const res = await youtube.search.list({
     part: ["id", "snippet"],
@@ -161,6 +162,7 @@ function getDateDaysAgo(days) {
 // Each search costs YouTube Data API quota; only actual public video metadata is used.
 export const NICHES = Object.freeze({
   history: { name: 'Uncover History', language: 'en', queries: ['hidden history', 'history documentary'] },
+  vault_verse: { name: '2D Animation', language: 'en', queries: ['money power history documentary', 'historical money power documentary'] },
   horror: { name: 'Horror Stories', language: 'en', queries: ['horror stories', 'true horror stories'] },
   horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'] },
   war_stories: { name: 'War Stories', language: 'en', queries: ['war stories', 'battlefield stories'] },
@@ -273,18 +275,41 @@ async function validateTopicVideos(auth, query, days, duration) {
   return {query,publishedAfter:after,publishedBefore:before,videos};
 }
 
-export const READ_TOOLS = ["get_channel_overview", "get_all_videos", "get_analytics_over_time", "get_top_videos_analytics", "get_audience_demographics", "get_traffic_sources", "analyze_and_suggest_topics", "search_niche_videos", "research_competitor_channels", "validate_topic_videos"];
+// Only the authenticated channel's video may be queried for private analytics.
+async function getVideoRetention(auth, videoId) {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) throw new Error('Invalid video');
+  const yt = google.youtube({version:'v3',auth});
+  const mine = await yt.channels.list({part:['id'],mine:true});
+  const channelId = mine.data.items?.[0]?.id;
+  if (!channelId) throw new Error('No authorized channel');
+  const response = await yt.videos.list({part:['snippet','contentDetails'],id:[videoId]});
+  const video = response.data.items?.find(v=>v.id === videoId && v.snippet?.channelId === channelId);
+  if (!video) throw Object.assign(new Error('Video is not owned by the authenticated channel'), { code: 'VIDEO_NOT_OWNED' });
+  const duration = video.contentDetails?.duration || '';
+  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(duration);
+  const seconds = match ? Number(match[1] || 0)*86400 + Number(match[2] || 0)*3600 + Number(match[3] || 0)*60 + Number(match[4] || 0) : 0;
+  const published = Date.parse(video.snippet?.publishedAt || '');
+  if (!Number.isFinite(seconds) || seconds <= 0 || !Number.isFinite(published) || published > Date.now()) throw new Error('Video metadata unavailable');
+  const analytics = google.youtubeAnalytics({version:'v2',auth});
+  const startDate = new Date(published).toISOString().slice(0,10);
+  const endDate = new Date().toISOString().slice(0,10);
+  const report = await analytics.reports.query({ids:'channel==MINE',startDate,endDate,metrics:'audienceWatchRatio',dimensions:'elapsedVideoTimeRatio',filters:`video==${videoId}`});
+  return {videoId,title:video.snippet?.title || '',durationSeconds:seconds,startDate,endDate,columnHeaders:report.data.columnHeaders || [],rows:report.data.rows || []};
+}
+
+export const READ_TOOLS = ["get_channel_overview", "get_all_videos", "get_analytics_over_time", "get_top_videos_analytics", "get_audience_demographics", "get_traffic_sources", "analyze_and_suggest_topics", "search_niche_videos", "research_competitor_channels", "validate_topic_videos", "get_video_retention"];
 export function createYouTubeMarketingServer(auth) {
   const server = new Server({ name: "youtube-analytics", version: "2.3.0-nurauto" }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: READ_TOOLS.map(name => ({ name, description: `YouTube marketing read tool: ${name}`, inputSchema: name === "validate_topic_videos" ? { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 120 }, days: { type: "integer", enum: [7,14,30,90,365] }, duration: { type: "string", enum: ["any","medium","long"] } }, required: ["query","days","duration"], additionalProperties: false } : name === "research_competitor_channels" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) }, days: { type: "integer", enum: [7,14,30,90,365] }, duration: { type: "string", enum: ["any", "medium", "long"] } }, required: ["niche", "days"], additionalProperties: false } : name === "search_niche_videos" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) } }, required: ["niche"], additionalProperties: false } : { type: "object", properties: {}, additionalProperties: false } })) }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: READ_TOOLS.map(name => ({ name, description: `YouTube marketing read tool: ${name}`, inputSchema: name === "get_video_retention" ? { type: "object", properties: { videoId: { type: "string", pattern: "^[A-Za-z0-9_-]{11}$" } }, required: ["videoId"], additionalProperties: false } : name === "validate_topic_videos" ? { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 120 }, days: { type: "integer", enum: [7,14,30,90,365] }, duration: { type: "string", enum: ["any","medium","long"] } }, required: ["query","days","duration"], additionalProperties: false } : name === "research_competitor_channels" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) }, days: { type: "integer", enum: [7,14,30,90,365] }, duration: { type: "string", enum: ["any", "medium", "long"] } }, required: ["niche", "days"], additionalProperties: false } : name === "search_niche_videos" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) } }, required: ["niche"], additionalProperties: false } : { type: "object", properties: {}, additionalProperties: false } })) }));
   server.setRequestHandler(CallToolRequestSchema, async ({params}, extra) => {
     const name = params.name;
     const args = params.arguments || {};
-    const validArgs = name === "validate_topic_videos" ? Object.keys(args).length === 3 && typeof args.query === "string" && args.query.trim().length >= 2 && args.query.length <= 120 && [7,14,30,90,365].includes(args.days) && ["any","medium","long"].includes(args.duration) : name === "research_competitor_channels" ? (Object.keys(args).length === 2 || Object.keys(args).length === 3 && Object.hasOwn(args, "duration")) && (args.duration === undefined || ["any","medium","long"].includes(args.duration)) && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) && [7,14,30,90,365].includes(args.days) : name === "search_niche_videos" ? Object.keys(args).length === 1 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) : Object.keys(args).length === 0;
+    const validArgs = name === "get_video_retention" ? Object.keys(args).length === 1 && typeof args.videoId === "string" && /^[A-Za-z0-9_-]{11}$/.test(args.videoId) : name === "validate_topic_videos" ? Object.keys(args).length === 3 && typeof args.query === "string" && args.query.trim().length >= 2 && args.query.length <= 120 && [7,14,30,90,365].includes(args.days) && ["any","medium","long"].includes(args.duration) : name === "research_competitor_channels" ? (Object.keys(args).length === 2 || Object.keys(args).length === 3 && Object.hasOwn(args, "duration")) && (args.duration === undefined || ["any","medium","long"].includes(args.duration)) && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) && [7,14,30,90,365].includes(args.days) : name === "search_niche_videos" ? Object.keys(args).length === 1 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) : Object.keys(args).length === 0;
     if (!READ_TOOLS.includes(name) || !validArgs) return {isError: true, content: [{type: "text", text: "Tool not enabled or invalid arguments"}]};
     try {
       let result;
       switch(name) {
+        case "get_video_retention": result = await getVideoRetention(auth, args.videoId); break;
         case "validate_topic_videos": result = await validateTopicVideos(auth, args.query.trim(), args.days, args.duration); break;
         case "research_competitor_channels": {
           let completed = 0;
@@ -312,7 +337,7 @@ export function createYouTubeMarketingServer(auth) {
     } catch (error) {
       // Do not send OAuth tokens, raw Google errors or stack traces to the browser.
       const status = error?.response?.status || error?.code;
-      const message = status === 401 ? "Google ruxsati tugagan. Kanalni qayta ulang." : status === 403 ? "Google ruxsat bermadi: YouTube API kvotasi, API yoqilgani va Google ruxsatlarini tekshiring." : "YouTube ma’lumotlarini olib bo‘lmadi. Keyinroq qayta urinib ko‘ring.";
+      const message = status === "VIDEO_NOT_OWNED" ? "Bu video ulangan kanalga tegishli emas yoki uni o‘qib bo‘lmadi. O‘z kanalingizdagi video va to‘g‘ri hisobni tekshiring." : status === 401 ? "Google ruxsati tugagan. Kanalni qayta ulang." : status === 403 ? "Google ruxsat bermadi: YouTube API kvotasi, API yoqilgani va Google ruxsatlarini tekshiring." : "YouTube ma’lumotlarini olib bo‘lmadi. Keyinroq qayta urinib ko‘ring.";
       return {isError: true, content: [{type: "text", text: message}]};
     }
   });

@@ -23,6 +23,7 @@ export const DEFAULT_FLOW_STYLE =
 /** New projects choose visuals by niche; saved/custom styles are never overwritten. */
 export function defaultFlowStyleForNiche(niche: string): string {
   switch (niche) {
+    case 'vault_verse': return 'Documentary 2D illustration, muted sepia and slate-blue palette, soft ink outlines, painterly texture, realistic proportions, calm expressions, historically plausible settings, 16:9, no text, no letters, no watermark, nothing graphic.';
     case 'history': return 'Photorealistic historical documentary reenactment, historically plausible clothing, architecture and artifacts, cinematic natural lighting, realistic people and locations, atmospheric detail, 16:9 landscape, no text, no watermark, no gore. Clearly distinguish reenactment from archival evidence.';
     case 'war_stories': return 'Photorealistic historical war documentary reenactment, era-appropriate uniforms and locations, cinematic natural lighting, realistic people and environments, 16:9 landscape, no text, no watermark, no graphic gore.';
     case 'horror': case 'horror_espanol': return 'Cinematic photorealistic suspense and horror, realistic people and environments, atmospheric shadows and practical lighting, 16:9 landscape, no text, no watermark, no graphic gore.';
@@ -30,7 +31,7 @@ export function defaultFlowStyleForNiche(niche: string): string {
   }
 }
 export function isDefaultFlowStyle(style: string): boolean {
-  return [DEFAULT_FLOW_STYLE, ...['history','war_stories','horror','horror_espanol'].map(defaultFlowStyleForNiche)].includes(style);
+  return [DEFAULT_FLOW_STYLE, ...['vault_verse','history','war_stories','horror','horror_espanol'].map(defaultFlowStyleForNiche)].includes(style);
 }
 
 export const DEFAULT_FLOW_BATCH_RULE =
@@ -40,6 +41,8 @@ export interface FlowItem {
   id: string;
   prompt: string;
   mode: 'image' | 'video';
+  /** Approximate narration associated with this image; absent on older works. */
+  beatText?: string;
 }
 
 export interface FlowProgress {

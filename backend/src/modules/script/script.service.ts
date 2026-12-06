@@ -1,5 +1,6 @@
 import { GeminiClient } from '../ai/gemini.client.js';
 import { ScriptPromptBuilder } from './prompts/script.prompt.js';
+import { isAnimationNiche } from '../research/niche-label.js';
 import { 
   type ScriptRequest,
   type ScriptResponse,
@@ -53,12 +54,13 @@ export class ScriptService {
       );
 
       let validatedScript: Script;
+      const wpm = isAnimationNiche(request.research.niche) ? 120 : 156;
       if (response.provider === 'pollinations') {
-        validatedScript = this.prepareNarration(request.idea, response.text);
+        validatedScript = this.prepareNarration(request.idea, response.text, wpm);
       } else {
         const parsed = this.geminiClient.parseJSON<{ script: Script }>(response);
         if (!parsed.script) throw new Error('Failed to generate script');
-        validatedScript = this.prepareScript(parsed.script);
+        validatedScript = this.prepareScript(parsed.script, wpm);
       }
 
       const executionTime = Date.now() - startTime;
@@ -81,7 +83,7 @@ export class ScriptService {
     }
   }
 
-  prepareNarration(idea: ScriptRequest['idea'], input: unknown): Script {
+  prepareNarration(idea: ScriptRequest['idea'], input: unknown, wpm = 156): Script {
     if (typeof input !== 'string' || input.length > 30000) throw new Error('Invalid script: missing narration');
     const narration = input.trim();
     if (countWords(narration) < 30 || /^[{[]/.test(narration) || /^(?:i(?:'|’)m sorry|i cannot|i can(?:'|’)t|as an ai)/i.test(narration)) {
@@ -112,10 +114,10 @@ export class ScriptService {
           content, visual: `Illustration inspired by this narration: ${content}`, audio, tone: '',
         };
       }),
-    });
+    }, wpm);
   }
 
-  prepareScript(raw: unknown): Script {
+  prepareScript(raw: unknown, wpm = 156): Script {
     if (!raw || typeof raw !== 'object') throw new Error('Invalid script: missing script');
     const script = raw as Record<string, any>;
     if (typeof script.title !== 'string' || !script.title.trim()) throw new Error('Invalid script: missing title');
@@ -125,7 +127,7 @@ export class ScriptService {
     for (const part of script.structure.slice(0, 30)) {
       if (!part || typeof part !== 'object' || typeof part.audio !== 'string' || !part.audio.trim()) continue;
       const narration = part.audio.trim().slice(0, 10000);
-      const seconds = estimateSeconds(narration);
+      const seconds = estimateSeconds(narration, wpm);
       const timecode = `${formatTime(elapsed)} - ${formatTime(elapsed + seconds)}`;
       elapsed += seconds;
       validParts.push({
@@ -143,11 +145,12 @@ export class ScriptService {
     const difficulty = ['Easy', 'Medium', 'Hard'].includes(meta.difficulty) ? meta.difficulty : 'Medium';
     return {
       title: script.title.trim().slice(0, 300),
+      ...(Array.isArray(script.factCheck ?? script.fact_check) ? { factCheck: (script.factCheck ?? script.fact_check).filter((v: unknown): v is string => typeof v === 'string').map((v: string) => v.slice(0,500)).slice(0,40) } : {}),
       hook: typeof script.hook === 'string' ? script.hook.slice(0, 1000) : '',
       structure: validParts,
       metadata: {
         totalDuration: `${formatTime(elapsed)} (taxminiy)`, wordCount: narrationWords,
-        estimatedWordsPerMinute: 156,
+        estimatedWordsPerMinute: wpm,
         tone: typeof meta.tone === 'string' ? meta.tone.slice(0, 100) : '', difficulty,
         productionTips: Array.isArray(meta.productionTips) ? meta.productionTips.filter((v: unknown) => typeof v === 'string').slice(0, 10) : [],
       },
@@ -161,9 +164,9 @@ function countWords(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }
 
-/** ~156 so'z/daqiqa (2.6 so'z/sekund) bo'yicha davomiylikni baholash */
-function estimateSeconds(text: string): number {
-  return Math.max(1, Math.round(countWords(text) / 2.6));
+/** Estimate duration from the selected niche’s nominal spoken word rate. */
+function estimateSeconds(text: string, wpm = 156): number {
+  return Math.max(1, Math.round(countWords(text) / (wpm / 60)));
 }
 
 function formatTime(seconds: number): string {

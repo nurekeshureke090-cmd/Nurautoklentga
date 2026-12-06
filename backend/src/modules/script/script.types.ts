@@ -37,6 +37,7 @@ export interface Script {
   hook: string;
   structure: ScriptPart[];
   metadata: ScriptMetadata;
+  factCheck?: string[];
 }
 
 // Request
@@ -86,6 +87,7 @@ export const ScriptSchema = z.object({
   hook: z.string(),
   structure: z.array(ScriptPartSchema),
   metadata: ScriptMetadataSchema,
+  factCheck: z.array(z.string()).optional(),
 });
 
 export type ScriptPartInput = z.infer<typeof ScriptPartSchema>;

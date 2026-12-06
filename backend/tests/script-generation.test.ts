@@ -35,8 +35,8 @@ test('script endpoint preserves evidence, supports compact fallback and returns 
     assert.equal(response.status, 200, await response.clone().text());
     const data = await response.json() as { data: { script: { structure: Array<{ audio: string; timecode: string }>; metadata: { wordCount: number; totalDuration: string } } } };
     assert.equal(data.data.script.metadata.wordCount, 10);
-    assert.equal(data.data.script.metadata.totalDuration, '0:04 (taxminiy)');
-    assert.equal(data.data.script.structure[0].timecode, '0:00 - 0:04');
+    assert.equal(data.data.script.metadata.totalDuration, '0:05 (taxminiy)');
+    assert.equal(data.data.script.structure[0].timecode, '0:00 - 0:05');
     mode = 'plain'; response = await post('/generate', { idea, research, analysis });
     assert.equal(response.status, 200);
     assert.equal(((await response.json()) as any).data.script.structure.length, 2);

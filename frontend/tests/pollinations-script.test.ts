@@ -17,6 +17,8 @@ test('browser script fallback uses concise narration prompt and no credentials',
     const body = JSON.parse(String(options?.body));
     assert.equal(body.max_tokens, 900);
     assert.match(body.messages[0].content, /History of Rome/);
+    assert.match(body.messages[0].content, /2D Animation historical documentary/);
+    assert.doesNotMatch(body.messages[0].content, /Vault & Verse/);
     assert.match(body.messages[0].content, /not competitors/);
     assert.match(body.messages[0].content, /spoken narration/);
     assert.doesNotMatch(JSON.stringify(options?.headers), /authorization/i);
@@ -40,6 +42,6 @@ test('browser script reports provider limits and malformed output', async () => 
 
 test('five minute fallback allocates a realistic output budget without additional submissions', async () => {
   const original=globalThis.fetch;let calls=0;
-  globalThis.fetch=async(_url, options)=>{calls++;const body=JSON.parse(String(options?.body));assert.equal(body.max_tokens,1700);assert.match(body.messages[0].content,/725 words/);assert.match(body.messages[0].content,/compelling specific hook/);return new Response(narration);};
+  globalThis.fetch=async(_url, options)=>{calls++;const body=JSON.parse(String(options?.body));assert.equal(body.max_tokens,1700);assert.match(body.messages[0].content,/600 words/);assert.match(body.messages[0].content,/110–125 words per minute/);assert.match(body.messages[0].content,/compelling specific hook/);return new Response(narration);};
   try {await generateBrowserScript(idea,research,analysis,5,'en');assert.equal(calls,1);} finally {globalThis.fetch=original;}
 });

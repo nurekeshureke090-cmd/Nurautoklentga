@@ -71,6 +71,7 @@ export interface ResearchResult {
   competitors: CompetitorAnalysis[];
   videos: YouTubeVideo[];
   generatedAt: string;
+  vaultDirection?: { thesis: string; sources: string[] };
   sampling?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number };
 }
 
