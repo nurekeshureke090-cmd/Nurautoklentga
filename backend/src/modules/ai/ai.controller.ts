@@ -18,7 +18,7 @@ const aiService = new AIService(geminiClient);
 export class AIController {
   listModels: RequestHandler = async (req, res) => {
     try {
-      const selected = gatewaySelection(req);
+      const selected = gatewaySelection(req, false);
       if (!selected) { res.status(400).json({ success: false, message: 'Experiential tanlanmagan.' }); return; }
       const models = await listExperientialModels(selected.key);
       res.json({ success: true, data: { models } });

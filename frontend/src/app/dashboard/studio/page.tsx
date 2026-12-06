@@ -134,7 +134,7 @@ export default function UnifiedStudioPage() {
         await update({ ideas });
       }
       await refreshList(); setProgress('G‘oyalardan birini tanlang.');
-    } catch (e) { setError(e instanceof Error ? e.message : 'Tadqiqot tugamadi.'); }
+    } catch (e) { setProgress(''); setError(e instanceof Error ? e.message : 'Tadqiqot tugamadi.'); }
     finally { operation.current = false; setBusy(''); }
   };
 
@@ -176,7 +176,7 @@ export default function UnifiedStudioPage() {
         await update({ prompts: items });
       }
       await refreshList(); setProgress('Ssenariy va ovoz tayyor. Flow yuborishni tasdiqlashingiz kutilmoqda.');
-    } catch (e) { setError(e instanceof Error ? e.message : 'Tayyorlash tugamadi.'); }
+    } catch (e) { setProgress(''); setError(e instanceof Error ? e.message : 'Tayyorlash tugamadi.'); }
     finally { operation.current = false; setBusy(''); }
   };
 
