@@ -2,7 +2,8 @@
 
 import { useState, useCallback } from 'react';
 import { videoIdeasApi, aiApi } from '@/lib/api';
-import { getCompetitorResearch } from '@/lib/youtube/marketing-mcp';
+import { getCompetitorResearch, type YouTubeProvider, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
+import MarketVideoGrid from '@/components/analytics/MarketVideoGrid';
 import IdeasLoader from '@/components/animations/IdeasLoader';
 import type { VideoIdea, VideoIdeasResponse } from '@/types';
 import { motion } from 'framer-motion';
@@ -36,20 +37,25 @@ export default function IdeasPage() {
   const [step, setStep] = useState<'select' | 'generating' | 'result'>('select');
   const [error, setError] = useState('');
   const [generatingPhase, setGeneratingPhase] = useState('');
+  const [provider,setProvider]=useState<YouTubeProvider>('shared');
+  const [preview,setPreview]=useState<MarketVideoPreview[]>([]);
   const { research: pipelineResearch, analysis: pipelineAnalysis, setResearch: setPipelineResearch, setAnalysis: setPipelineAnalysis, setIdeas: setPipelineIdeas, selectIdea: setPipelineIdea } = usePipeline();
 
   const handleGenerate = useCallback(async (nicheId: string) => {
     const reuse = researchMatchesNiche(pipelineResearch, nicheId);
-    if (!window.confirm(reuse ? 'Avvalgi tadqiqot AI xizmatiga tahlil va g‘oya uchun yuboriladi; kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?' : 'MCP 30 kunlik YouTube namunasini qidiradi (12 tagacha qidiruv, 1200+ kvota birligi). Ochiq ma’lumotlar tahlil va g‘oya uchun AI xizmatiga yuboriladi; xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
+    if (!window.confirm(reuse ? 'Avvalgi tadqiqot AI xizmatiga tahlil va g‘oya uchun yuboriladi; kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?' : (provider === 'shared' ? 'Saytning umumiy YouTube API kvotasi sarflanadi. ' : provider === 'composio' ? 'Composio so‘rovlar va natijalarni qayta ishlaydi. ' : 'Google hisobingiz kvotasi ishlatiladi. ') + 'MCP 30 kunlik YouTube namunasini qidiradi (12 tagacha qidiruv, 1200+ kvota birligi). Ochiq ma’lumotlar tahlil va g‘oya uchun AI xizmatiga yuboriladi; xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
     setStep('generating');
     setError('');
+    setPreview([]);
     try {
       let research = researchMatchesNiche(pipelineResearch, nicheId) ? pipelineResearch : null;
       let analysis = research ? pipelineAnalysis?.analysis ?? null : null;
 
       if (!research) {
         setGeneratingPhase('research');
-        research = (await getCompetitorResearch(nicheId, 30)).research;
+        const market = await getCompetitorResearch(nicheId, 30, undefined, provider, update=>setPreview(previous=>Array.from(new Map([...previous,...update.videos].map(v=>[v.videoId,v])).values()).slice(0,50)));
+        research = market.research;
+        setPreview(research.videos ?? []);
         setPipelineResearch(research);
       } else {
         setGeneratingPhase('research');
@@ -78,7 +84,7 @@ export default function IdeasPage() {
       setStep('select');
       toast.error(msg);
     }
-  }, [pipelineResearch, pipelineAnalysis, setPipelineResearch, setPipelineAnalysis, setPipelineIdeas]);
+  }, [pipelineResearch, pipelineAnalysis, setPipelineResearch, setPipelineAnalysis, setPipelineIdeas, provider]);
 
   const selectIdea = (idea: VideoIdea) => {
     setSelected(idea);
@@ -97,6 +103,7 @@ export default function IdeasPage() {
         </p>
       </div>
       <IdeasLoader />
+      {preview.length>0 && <MarketVideoGrid videos={preview} searching={generatingPhase==='research'}/>}
       <div className="flex items-center justify-center gap-2 flex-wrap">
         <span className={`badge ${generatingPhase === 'research' || generatingPhase === 'ai' || generatingPhase === 'ideas' ? 'badge-success' : 'badge-neutral'}`}>
           {generatingPhase === 'research' ? '⏳ Tadqiqot' : '✓ Tadqiqot'}
@@ -136,6 +143,7 @@ export default function IdeasPage() {
         </div>
       )}
 
+      <label className="block max-w-xs text-xs text-gray-300">YouTube qidiruv manbasi<select className="field-input mt-1 block" value={provider} onChange={e=>setProvider(e.target.value as YouTubeProvider)}><option value="shared">Saytning umumiy YouTube API’si</option><option value="google">Google (mavjud ulanish)</option><option value="composio">Composio (sinov)</option></select></label>
       <p className="text-[11px] text-[var(--text-tertiary)]">Server AI xizmatiga ulana olmasa, video nomlari va tahlilning qisqacha qismi Pollinations’ga brauzeringizdan yuboriladi. Google tokeni yuborilmaydi.</p>
       {error && <div className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">{error}</div>}
       <motion.div variants={stagger} initial="hidden" animate="visible" className="grid grid-cols-1 sm:grid-cols-2 gap-4">

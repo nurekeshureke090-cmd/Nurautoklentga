@@ -51,3 +51,12 @@ test('remembered real login does not become a guest after a failed refresh or to
   clearAuthIdentity(); assert.equal(hadRealLogin(),false);
   rememberAuthIdentity(jwt('guest-user')); assert.equal(hadRealLogin(),false);
 });
+
+test('switching a guest to a non-persistent account removes only the stale local auth token',async()=>{
+  const local=setup('old-guest');const {setAccessToken,getAccessToken}=await import('../src/lib/security');
+  local.setItem('user-projects-test','keep');
+  setAccessToken('new-personal-token',false);
+  assert.equal(getAccessToken(),'new-personal-token');
+  assert.equal(local.getItem('nurauto_access_token'),null);
+  assert.equal(local.getItem('user-projects-test'),'keep');
+});

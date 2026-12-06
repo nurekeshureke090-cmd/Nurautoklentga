@@ -47,15 +47,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Ensure CSRF token exists
       generateCsrfToken();
 
-      // Check for token in URL (from OAuth callback)
-      if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        const token = params.get('token');
-        if (token && window.location.pathname === '/auth/callback') {
-          setAccessToken(token);
-          // Clean URL
-          window.history.replaceState({}, '', '/dashboard');
-        }
+      // The callback page consumes its own URL token and calls refreshUser. Do not
+      // start a competing guest/refresh request that could overwrite that identity.
+      if (typeof window !== 'undefined' && window.location.pathname === '/auth/callback') {
+        setIsLoading(false);
+        return;
       }
 
       const existingToken = getAccessToken();

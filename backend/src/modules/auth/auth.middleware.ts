@@ -4,6 +4,7 @@ import { AuthService } from './auth.service.js';
 import { logger } from '../../utils/logger.js';
 import { getDatabaseSafe } from '../../database/resilient.js';
 import { isGuestModeEnabled } from './guest-mode.js';
+import { mongoAuthEnabled } from './mongo-auth.js';
 
 const authService = new AuthService();
 
@@ -45,7 +46,7 @@ export const authenticate: RequestHandler = (
 
   // Bazasiz (serverless) rejim: foydalanuvchi jadvali yo'q — JWT payload'dan foydalanamiz.
   const dbAvailable = Boolean(getDatabaseSafe());
-  if (!dbAvailable) {
+  if ((!dbAvailable && !mongoAuthEnabled()) || (mongoAuthEnabled() && payload.googleId === 'guest-user')) {
     (req as AuthenticatedRequest).user = {
       id: payload.userId,
       email: payload.email,
@@ -60,7 +61,7 @@ export const authenticate: RequestHandler = (
   // Get user from database
   authService.findUserById(payload.userId)
     .then((user) => {
-      if (!user) {
+      if (!user || user.google_id !== payload.googleId) {
         res.status(401).json({
           success: false,
           message: 'User not found',

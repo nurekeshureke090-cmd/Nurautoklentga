@@ -53,6 +53,7 @@
     "google-auth-library": "^11.0.0",
     "groq-sdk": "^1.5.0",
     "jsonwebtoken": "^9.0.3",
+    "mongodb": "^6.22.0",
     "multer": "^2.2.0",
     "oauth": "^0.10.2",
     "passport": "^0.7.0",

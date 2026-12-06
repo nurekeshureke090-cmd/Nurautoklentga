@@ -3,6 +3,7 @@ import { type User, type Session, type AuthUser } from '../../types/index.js';
 import { generateTokens } from './jwt.js';
 import { generateRefreshToken as generateSecureRefreshToken, getExpiryDate, sanitizeUser } from '../../utils/helpers.js';
 import { logger } from '../../utils/logger.js';
+import { mongoAuthEnabled, mongoUserById, createMongoSession, refreshMongoSession, deleteMongoSession } from './mongo-auth.js';
 
 export class AuthService {
   async createUser(data: {
@@ -50,6 +51,7 @@ export class AuthService {
   }
 
   async findUserById(id: number): Promise<User | null> {
+    if (mongoAuthEnabled()) return mongoUserById(id);
     try {
       const user = userQueries.findById.get(id) as User | undefined;
       return user || null;
@@ -77,6 +79,11 @@ export class AuthService {
     accessToken: string;
     refreshToken: string;
   }> {
+    if (mongoAuthEnabled()) {
+      const user = await mongoUserById(userId);
+      if (!user) throw new Error('User not found');
+      return createMongoSession(user);
+    }
     try {
       const user = await this.findUserById(userId);
       if (!user) {
@@ -138,6 +145,7 @@ export class AuthService {
     accessToken: string;
     refreshToken: string;
   } | null> {
+    if (mongoAuthEnabled()) return refreshMongoSession(refreshToken);
     // 1) Yaqqinda shu token rotate qilinganmi? — XUDI o'sha natijani qaytaramiz
     const cached = AuthService.recentRotations.get(refreshToken);
     if (cached) {
@@ -263,6 +271,7 @@ export class AuthService {
   }
 
   async deleteSession(refreshToken: string): Promise<void> {
+    if (mongoAuthEnabled()) return deleteMongoSession(refreshToken);
     try {
       sessionQueries.delete.run(refreshToken);
       logger.info(`Session deleted for token: ${refreshToken.substring(0, 20)}...`);

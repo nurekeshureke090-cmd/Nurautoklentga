@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { youtubeApi } from '@/lib/api';
 import { googleClientId, startGoogleOAuth } from '@/lib/youtube/oauth';
-import { composioYouTube, connectComposioWithConsent, retentionMcp, type OwnVideo, type RetentionReport, type YouTubeProvider } from '@/lib/youtube/marketing-mcp';
+import { composioYouTube, connectComposioWithConsent, retentionMcp, type OwnVideo, type RetentionReport, type PrivateYouTubeProvider } from '@/lib/youtube/marketing-mcp';
 import { findRetentionDrops, parseTimestampedTranscript, retentionCurve, retentionTime } from '@/lib/youtube/retention';
 
 function videoIdFromInput(value:string): string {
@@ -20,7 +20,7 @@ function videoIdFromInput(value:string): string {
 }
 
 export default function OwnVideoRetention() {
-  const [provider,setProvider]=useState<YouTubeProvider>('google');
+  const [provider,setProvider]=useState<PrivateYouTubeProvider>('google');
   const [connection,setConnection]=useState('Holati tekshirilmagan');
   const [connectUrl,setConnectUrl]=useState('');
   const [videos,setVideos]=useState<OwnVideo[]>([]);
@@ -71,7 +71,7 @@ export default function OwnVideoRetention() {
   const chart=curve.map(p=>`${(p.ratio*100).toFixed(2)},${(100-p.watchRatio/max*100).toFixed(2)}`).join(' ');
   return <section className="space-y-4 rounded-xl border border-white/10 bg-white/[0.03] p-5 text-sm text-gray-300">
     <div><h2 className="text-lg font-bold text-white">O‘z videom: retention tahlili</h2><p className="mt-1 text-gray-400">Faqat ulangan kanalga tegishli video. Boshqa kanallarning yopiq analitikasi ko‘rinmaydi.</p></div>
-    <label className="block">Ulanish usuli <select className="field-input mt-1 block" value={provider} disabled={busy} onChange={e=>{setProvider(e.target.value as YouTubeProvider);setVideos([]);setChannel(null);setInput('');setTranscript('');clear();}}><option value="google">Google</option><option value="composio">Composio (sinov)</option></select></label>
+    <label className="block">Ulanish usuli <select className="field-input mt-1 block" value={provider} disabled={busy} onChange={e=>{setProvider(e.target.value as PrivateYouTubeProvider);setVideos([]);setChannel(null);setInput('');setTranscript('');clear();}}><option value="google">Google</option><option value="composio">Composio (sinov)</option></select></label>
     {provider==='google' ? <p><Link href="/dashboard/youtube" className="text-yellow-300 underline">YouTube sozlamalari</Link> · <button type="button" className="text-yellow-300 underline" disabled={busy} onClick={()=>{try {if(!startGoogleOAuth(googleClientId())) setError('Google Client ID sozlanmagan.');} catch(e){setError(e instanceof Error?e.message:'Google ulanishi boshlanmadi.');}}}>Google ruxsatini ulash</button></p> : <div className="space-y-2"><p>Shaxsiy sayt hisobi va serverda Analytics ruxsati bilan sozlangan Composio kerak. Keng ruxsatlar Google/Composio’ga ham beriladi; bu sinov faqat o‘qiydi. {connection}</p><div className="flex flex-wrap gap-4"><button type="button" disabled={busy} className="text-yellow-300 underline" onClick={()=>connectionAction('connect')}>Composio ulash</button><button type="button" disabled={busy} className="text-yellow-300 underline" onClick={()=>connectionAction('status')}>Holatini tekshirish</button>{connectUrl && <a className="text-yellow-300 underline" href={connectUrl} target="_blank" rel="noopener noreferrer">Ulanish oynasini ochish</a>}</div></div>}
     <div><button type="button" disabled={busy} className="rounded border border-yellow-400/50 px-3 py-2 text-yellow-300 disabled:opacity-50" onClick={loadChannel}>O‘z kanalim statistikasini olish</button>{channel && <div className="mt-2 rounded border border-white/10 p-3"><h3 className="font-semibold text-white">{channel.title}</h3><p className="mt-1 text-xs text-gray-400">Jami ko‘rishlar: {channel.viewCount ?? 'mavjud emas'} · Videolar: {channel.videoCount ?? 'mavjud emas'} · Obunachilar: {channel.hiddenSubscriberCount ? 'yashirilgan' : channel.subscriberCount ?? 'mavjud emas'}</p><p className="mt-1 text-xs text-gray-400">YouTube’dagi umumiy hisob; bu davr bo‘yicha o‘sish yoki AI xulosasi emas.</p></div>}</div>
     <div className="flex flex-wrap items-end gap-3"><button type="button" disabled={busy} className="rounded border border-yellow-400/50 px-3 py-2 text-yellow-300 disabled:opacity-50" onClick={list}>Ochiq videolarni ko‘rsatish</button>{videos.length>0 && <label>Video <select className="field-input mt-1 block max-w-xs" disabled={busy} value={videos.some(v=>v.id===input)?input:''} onChange={e=>{setInput(e.target.value);clear();}}><option value="">Tanlang</option>{videos.map(v=><option key={v.id} value={v.id}>{v.title}</option>)}</select></label>}</div>

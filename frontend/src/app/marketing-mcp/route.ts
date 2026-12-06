@@ -4,6 +4,7 @@ import { google } from 'googleapis';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createYouTubeMarketingServer, READ_TOOLS, NICHES } from '@/server/youtube-marketing/server.mjs';
 import { createComposioSession, createReadOnlyYouTubeAuth, hasActiveYoutube } from '@/server/composio/youtube';
+import { createSharedYouTubeAuth, requireSharedYouTubeUser, reserveSharedYouTubeQuota } from '@/server/youtube/shared';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,9 +40,19 @@ export async function POST(request: Request) {
   const streaming = new URL(request.url).searchParams.get('stream');
   if (streaming !== null && (streaming !== '1' || tool !== 'research_competitor_channels')) return reply('Oqim parametri noto‘g‘ri.', 400);
   const provider = request.headers.get('x-nurauto-youtube-provider');
-  if (provider && provider !== 'composio') return reply('YouTube ulanish turi noto‘g‘ri.', 400);
+  if (provider && !['composio','shared'].includes(provider)) return reply('YouTube ulanish turi noto‘g‘ri.', 400);
   let auth: unknown;
-  if (provider === 'composio') {
+  if (provider === 'shared') {
+    if (!['search_niche_videos','research_competitor_channels','validate_topic_videos'].includes(tool)) return reply('Umumiy kalit faqat ochiq qidiruv uchun.', 400);
+    let user: string;
+    try { user = requireSharedYouTubeUser(request.headers.get('authorization')); }
+    catch (error) { return error instanceof Error && error.message === 'SITE_AUTH_NOT_CONFIGURED' ? reply('Sayt sessiyasi serverda sozlanmagan.',503) : reply('Shaxsiy hisob bilan saytga kiring. Mehmon hisobi qo‘llanmaydi.',401); }
+    const key=process.env.SHARED_YOUTUBE_API_KEY?.trim();
+    if(!key) return reply('Umumiy YouTube API kaliti serverda sozlanmagan.',503);
+    try { await reserveSharedYouTubeQuota(user, tool); }
+    catch (error) { return error instanceof Error && error.message === 'QUOTA_EXCEEDED' ? reply('Umumiy YouTube qidiruvi limiti tugadi. Keyinroq urinib ko‘ring.',429) : reply('Umumiy qidiruvning kvota himoyasi sozlanmagan yoki vaqtincha ishlamayapti.',503); }
+    auth=createSharedYouTubeAuth(key);
+  } else if (provider === 'composio') {
     if (!['search_niche_videos', 'research_competitor_channels', 'validate_topic_videos', 'get_channel_overview', 'get_all_videos', 'get_video_retention'].includes(tool)) return reply('Bu vosita Composio sinovida mavjud emas.', 400);
     try {
       const {session} = await createComposioSession(request.headers.get('authorization'), tool === 'get_video_retention');

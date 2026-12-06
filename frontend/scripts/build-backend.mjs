@@ -24,14 +24,17 @@ if (!fs.existsSync(entry)) {
   process.exit(0);
 }
 
-// Vercel faqat `frontend` papkasini o'rnatadi — backend dependency'larini o'zimiz qo'yamiz.
-// `--omit=optional`: better-sqlite3 (native) o'rnatilmaydi; kod bazasiz rejimda ishlaydi.
+// Vercel only installs frontend dependencies. Its cached backend node_modules may
+// contain express yet miss dependencies newly added to backend/package-lock.json.
+// Always use a clean lockfile install on Vercel; preserve local dev dependencies.
+// Native optional modules such as better-sqlite3 are intentionally omitted there.
 const beModules = path.join(beRoot, "node_modules", "express");
-if (!fs.existsSync(beModules)) {
+const isVercel = Boolean(process.env.VERCEL);
+if (isVercel || !fs.existsSync(beModules)) {
   console.log("[build-backend] backend dependency'lari o'rnatilmoqda…");
   execFileSync(
     "npm",
-    ["install", "--omit=dev", "--omit=optional", "--no-audit", "--no-fund"],
+    [isVercel ? "ci" : "install", "--omit=dev", "--omit=optional", "--no-audit", "--no-fund"],
     { cwd: beRoot, stdio: "inherit", shell: process.platform === "win32" },
   );
 }

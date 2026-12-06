@@ -5,6 +5,7 @@ import { logger } from '../../utils/logger.js';
 import { config } from '../../config/index.js';
 import { isGuestModeEnabled } from './guest-mode.js';
 import { getDatabaseSafe } from '../../database/resilient.js';
+import { mongoAuthEnabled } from './mongo-auth.js';
 
 export class AuthController {
   private authService: AuthService;
@@ -31,7 +32,7 @@ export class AuthController {
     this.authService.createSession(user.id)
       .then(({ accessToken, refreshToken }) => {
         // Cookie 1 yil saqlanadi — brauzer 100 marta yopilsa ham login so'ralmaydi
-        const rememberDays = 365;
+        const rememberDays = mongoAuthEnabled() ? 30 : 365;
         res.clearCookie('refreshToken', { path: '/auth/refresh' });
         res.cookie('refreshToken', refreshToken, {
           httpOnly: true,
@@ -42,7 +43,7 @@ export class AuthController {
         });
 
         // Frontend mavjud — token bilan to'g'ridan-to'g'ri yo'naltiramiz
-        const redirectUrl = `${config.frontendUrl}/auth/callback?token=${accessToken}`;
+        const redirectUrl = `${config.frontendUrl}/auth/callback#token=${accessToken}`;
         res.redirect(redirectUrl);
       })
       .catch((error) => {
@@ -102,7 +103,7 @@ export class AuthController {
           httpOnly: true,
           secure: !config.isDevelopment,
           sameSite: 'lax',
-          maxAge: 365 * 24 * 60 * 60 * 1000,
+          maxAge: (mongoAuthEnabled() ? 30 : 365) * 24 * 60 * 60 * 1000,
           path: '/auth',
         });
 
@@ -132,7 +133,7 @@ export class AuthController {
 
     const run = async (): Promise<{ accessToken: string; refreshToken: string }> => {
       // SQLite bo'lmasa (Vercel serverless) — stateless JWT beramiz, API ishlashda davom etadi.
-      if (!getDatabaseSafe()) {
+      if (mongoAuthEnabled() || !getDatabaseSafe()) {
         logger.warn('GUEST_MODE: baza yo\'q — stateless mehmon tokeni berildi');
         return this.authService.createStatelessGuestSession();
       }
@@ -163,7 +164,7 @@ export class AuthController {
           httpOnly: true,
           secure: !config.isDevelopment,
           sameSite: 'lax',
-          maxAge: 365 * 24 * 60 * 60 * 1000,
+          maxAge: (mongoAuthEnabled() ? 30 : 365) * 24 * 60 * 60 * 1000,
           path: '/auth',
         });
 
@@ -233,7 +234,7 @@ export class AuthController {
             httpOnly: true,
             secure: !config.isDevelopment,
             sameSite: 'lax',
-            maxAge: 365 * 24 * 60 * 60 * 1000,
+            maxAge: (mongoAuthEnabled() ? 30 : 365) * 24 * 60 * 60 * 1000,
             path: '/auth',
           });
 

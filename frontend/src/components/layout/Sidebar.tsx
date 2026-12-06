@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { authApi } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { usePipeline } from '@/context/PipelineContext';
 import { useSettings } from '@/context/SettingsContext';
@@ -60,7 +62,9 @@ interface SidebarProps {
 
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const pathname = usePathname();
-  const { user, logout } = useAuth();
+  const { user, logout, login } = useAuth();
+  const [googleReady, setGoogleReady] = useState(false);
+  useEffect(() => { let active=true; void authApi.capabilities().then(c => { if(active) setGoogleReady(c?.googleLogin === true); }); return () => { active=false; }; }, []);
   const pipeline = usePipeline();
   const { language } = useSettings();
   const t = getUI(language);
@@ -161,6 +165,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
         </Link>
       </div>
 
+      {user?.googleId === 'guest-user' && googleReady && <button type="button" className="mx-3 mb-2 rounded-lg border border-white/20 px-3 py-2 text-sm text-white" onClick={login}>Google orqali shaxsiy hisobga kirish</button>}
       <div className="sidebar-bottom">
         {user?.avatar ? (
           <img src={user.avatar} alt="" className="user-avatar object-cover" />

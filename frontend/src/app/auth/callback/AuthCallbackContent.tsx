@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -14,11 +14,16 @@ export default function AuthCallbackContent() {
   const { refreshUser } = useAuth();
   const [status, setStatus] = useState<'loading' | 'error'>('loading');
   const [error, setError] = useState('');
+  const handled = useRef(false);
 
   useEffect(() => {
+    if (handled.current) return;
+    handled.current = true;
     const handleCallback = async () => {
       try {
-        const token = searchParams.get('token');
+        const fragment = new URLSearchParams(window.location.hash.slice(1));
+        const token = fragment.get('token') ?? searchParams.get('token');
+        if (token) window.history.replaceState({}, '', '/auth/callback');
         const errorMsg = searchParams.get('error');
 
         if (errorMsg) {

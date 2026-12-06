@@ -3,6 +3,7 @@ import { Strategy as GoogleStrategy, type Profile } from 'passport-google-oauth2
 import { config } from '../../config/index.js';
 import { AuthService } from './auth.service.js';
 import { logger } from '../../utils/logger.js';
+import { mongoAuthEnabled, upsertGoogleUser } from './mongo-auth.js';
 
 const authService = new AuthService();
 
@@ -54,6 +55,10 @@ passport.use(
         const name = displayName || email.split('@')[0];
         const avatar = photos && photos.length > 0 ? photos[0].value : null;
 
+        if (mongoAuthEnabled()) {
+          const user = await upsertGoogleUser({googleId,email,name,avatar});
+          return done(null,user);
+        }
         let user = await authService.findUserByGoogleId(googleId);
 
         if (!user) {
