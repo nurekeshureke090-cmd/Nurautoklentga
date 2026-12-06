@@ -54,3 +54,14 @@ test('research provider persists for MCP resumes and legacy works retain their o
   work.researchProvider = 'mcp'; await saveStudioWork(work);
   assert.equal(studioResearchProvider((await loadStudioWork(work.id))!), 'mcp');
 });
+
+test('market recommendation creates a separate work and selects its exact id without changing existing media', async () => {
+  const { studioWorkFromMarket, resolveStudioWorkId } = await import('../src/lib/unified-studio');
+  const previous=newStudioWork('prior-project',settings,'custom'); previous.media=[{id:'old',base64:'YWJj',mimeType:'image/png',isVideo:false}]; await saveStudioWork(previous);
+  const research={niche:'Uncover History',videos:[]} as any; const analysis={analysis:{marketSummary:'Sample'}} as any; const idea={title:'Ancient story'} as any;
+  const work=studioWorkFromMarket('transferred',settings,'realistic','history',research,analysis,idea,{days:30,publishedAfter:'2026-01-01',publishedBefore:'2026-01-31',channelCount:10,averageChannelViews:123});
+  await saveStudioWork(work);
+  assert.deepEqual((await loadStudioWork('prior-project'))?.media,previous.media);
+  const loaded=await loadStudioWork('transferred'); assert.equal(loaded?.idea?.title,'Ancient story'); assert.equal(loaded?.researchProvider,'mcp-niche'); assert.equal(loaded?.marketEvidence?.channelCount,10);
+  const list=await listStudioWorks(); assert.equal(resolveStudioWorkId(list,'transferred'),'transferred'); assert.throws(()=>resolveStudioWorkId(list,'missing'),/topilmadi/);
+});

@@ -122,6 +122,7 @@ export interface ResearchResult {
   titlePatterns: TitlePattern[];
   competitors: CompetitorAnalysis[];
   generatedAt: string;
+  sampling?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number };
 }
 
 // AI Analysis

@@ -227,17 +227,19 @@ async function apiFetch<T>(
       credentials: 'include', // for httpOnly cookies (refresh token)
     });
 
-    // Handle token refresh on 401
+    // Only the site's authentication middleware may trigger an auth retry.
+    // A provider's 401 is not a site logout and must not replay an AI request.
     if (response.status === 401 && endpoint !== '/auth/refresh') {
-      // FAQAT BIR MARTA retry: cheksiz refresh→retry zanjiriga yo'l qo'ymaymiz
+      const body = await response.clone().json().catch(() => null) as { message?: string } | null;
+      const siteAuth = /^(?:No token provided|Invalid or expired token|Authentication required|User not found)$/i.test(body?.message ?? '');
+      if (!siteAuth) throw new ApiError(403, body?.message || 'Tashqi xizmat ruxsat bermadi.');
       if (allowAuthRetry) {
         const refreshed = await tryRefreshToken();
-        if (refreshed) {
-          return apiFetch<T>(endpoint, options, base, timeoutMs, false);
-        }
+        const renewedGuest = !refreshed && isGuestToken(token) ? await renewGuestToken(token) : false;
+        if (refreshed || renewedGuest) return apiFetch<T>(endpoint, options, base, timeoutMs, false);
       }
-      clearAccessToken();
-      throw new ApiError(401, 'Session expired. Please login again.');
+      if (getAccessToken() === token) clearAccessToken();
+      throw new ApiError(401, 'Sayt sessiyasi tugagan. Qayta kiring; saqlangan ishlaringiz o‘chirilmaydi.');
     }
 
     const data = await response.json().catch((error) => {
@@ -265,6 +267,28 @@ async function apiFetch<T>(
     clearTimeout(timeoutId);
     options.signal?.removeEventListener('abort', onAbort);
   }
+}
+
+// JWT decoding identifies only the prior session type; server authorization is
+// still authoritative and guest re-entry works only when the server enables it.
+function isGuestToken(token: string | null): boolean {
+  try {
+    if (!token) return false;
+    const part = token.split('.')[1];
+    if (!part) return false;
+    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
+    return JSON.parse(json).googleId === 'guest-user';
+  } catch { return false; }
+}
+let guestRenewal: Promise<boolean> | null = null;
+async function renewGuestToken(previous: string | null): Promise<boolean> {
+  if (!guestRenewal) guestRenewal = (async () => {
+    if (getAccessToken() !== previous) return false;
+    const next = await authApi.guestLogin();
+    if (!next || getAccessToken() !== previous) return false;
+    setAccessToken(next); return true;
+  })().finally(() => { guestRenewal = null; });
+  return guestRenewal;
 }
 
 // ===== Token Refresh =====

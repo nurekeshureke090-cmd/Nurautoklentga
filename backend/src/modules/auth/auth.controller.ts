@@ -32,12 +32,13 @@ export class AuthController {
       .then(({ accessToken, refreshToken }) => {
         // Cookie 1 yil saqlanadi — brauzer 100 marta yopilsa ham login so'ralmaydi
         const rememberDays = 365;
+        res.clearCookie('refreshToken', { path: '/auth/refresh' });
         res.cookie('refreshToken', refreshToken, {
           httpOnly: true,
           secure: !config.isDevelopment,
           sameSite: 'lax',
           maxAge: rememberDays * 24 * 60 * 60 * 1000,
-          path: '/auth/refresh',
+          path: '/auth',
         });
 
         // Frontend mavjud — token bilan to'g'ridan-to'g'ri yo'naltiramiz
@@ -96,12 +97,13 @@ export class AuthController {
       .then(({ accessToken, refreshToken }) => {
         logger.warn('Dev login used — Google bypass', { ip: req.ip });
 
+        res.clearCookie('refreshToken', { path: '/auth/refresh' });
         res.cookie('refreshToken', refreshToken, {
           httpOnly: true,
           secure: !config.isDevelopment,
           sameSite: 'lax',
           maxAge: 365 * 24 * 60 * 60 * 1000,
-          path: '/auth/refresh',
+          path: '/auth',
         });
 
         res.redirect(`${config.frontendUrl}/auth/callback?token=${accessToken}`);
@@ -156,12 +158,13 @@ export class AuthController {
 
     run()
       .then(({ accessToken, refreshToken }) => {
+        res.clearCookie('refreshToken', { path: '/auth/refresh' });
         res.cookie('refreshToken', refreshToken, {
           httpOnly: true,
           secure: !config.isDevelopment,
           sameSite: 'lax',
           maxAge: 365 * 24 * 60 * 60 * 1000,
-          path: '/auth/refresh',
+          path: '/auth',
         });
 
         res.status(200).json({ success: true, data: { accessToken } });
@@ -214,8 +217,9 @@ export class AuthController {
       this.authService.refreshAccessToken(refreshToken)
         .then((tokens) => {
           if (!tokens) {
+            res.clearCookie('refreshToken', { path: '/auth/refresh' });
             res.clearCookie('refreshToken', {
-              path: '/auth/refresh',
+              path: '/auth',
             });
             res.status(401).json({
               success: false,
@@ -224,12 +228,13 @@ export class AuthController {
             return;
           }
 
+          res.clearCookie('refreshToken', { path: '/auth/refresh' });
           res.cookie('refreshToken', tokens.refreshToken, {
             httpOnly: true,
             secure: !config.isDevelopment,
             sameSite: 'lax',
             maxAge: 365 * 24 * 60 * 60 * 1000,
-            path: '/auth/refresh',
+            path: '/auth',
           });
 
           res.status(200).json({
@@ -254,8 +259,9 @@ export class AuthController {
       if (refreshToken) {
         this.authService.deleteSession(refreshToken)
           .then(() => {
+            res.clearCookie('refreshToken', { path: '/auth/refresh' });
             res.clearCookie('refreshToken', {
-              path: '/auth/refresh',
+              path: '/auth',
             });
             res.status(200).json({
               success: true,
@@ -266,8 +272,9 @@ export class AuthController {
             next(error);
           });
       } else {
+        res.clearCookie('refreshToken', { path: '/auth/refresh' });
         res.clearCookie('refreshToken', {
-          path: '/auth/refresh',
+          path: '/auth',
         });
         res.status(200).json({
           success: true,

@@ -16,6 +16,7 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { backendCookiePath } from '@/lib/backend-cookie-path';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -146,7 +147,8 @@ async function handle(
         return this;
       },
       getHeader(name: string) {
-        return resHeaders.get(name.toLowerCase())?.[0];
+        const values = resHeaders.get(name.toLowerCase());
+        return values?.length === 1 ? values[0] : values;
       },
       getHeaders() {
         return Object.fromEntries([...resHeaders].map(([k, v]) => [k, v.length === 1 ? v[0] : v]));
@@ -179,7 +181,11 @@ async function handle(
         const out = new Headers();
         for (const [k, values] of resHeaders) {
           if (k === 'content-length' || k === 'transfer-encoding') continue;
-          for (const v of values) out.append(k, v);
+          for (const v of values) {
+            // Express runs without /backend, but browser cookies must use the public prefix.
+            const cookie = k === 'set-cookie' ? backendCookiePath(v) : v;
+            out.append(k, cookie);
+          }
         }
         status = this.statusCode ?? 200;
         resolve(

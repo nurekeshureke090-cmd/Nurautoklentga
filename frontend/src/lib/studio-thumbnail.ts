@@ -21,8 +21,20 @@ export function thumbnailWithImage(work: StudioWork, thumbnail: Thumbnail, image
   return { thumbnail: { ...thumbnail, imageUrl }, thumbnailVersions: versions, thumbnailImageSource: source };
 }
 
-/** Export the actual preview image, optionally with text, as a 1280×720 PNG. */
-export async function downloadStudioThumbnail(thumbnail: Thumbnail, overlay: boolean): Promise<void> {
+/** Put requested lettering in the image-model prompt; the site draws no overlay. */
+export function thumbnailPromptWithText(thumbnail: Thumbnail): string {
+  const primary = thumbnail.textOverlay?.primary?.trim().slice(0, 120) ?? '';
+  const secondary = thumbnail.textOverlay?.secondary?.trim().slice(0, 120) ?? '';
+  const scene = thumbnail.prompt.trim().replace(/\b(?:without|no)\s+(?:any\s+)?(?:text|typography|letters|lettering|words|writing)(?:\s+(?:in|on)\s+(?:the\s+)?image)?\b/gi, '').replace(/\s+/g, ' ').trim();
+  if (!scene) throw new Error('Miniatyura promptini kiriting.');
+  const lettering = [primary, secondary].filter(Boolean);
+  return lettering.length
+    ? `Integrate clear, accurate typography into the generated image itself. Write exactly ${lettering.map(t => JSON.stringify(t)).join(' and ')}. Do not add other words. Compose lettering to suit the image and do not obscure the subject. Visual scene: ${scene}`
+    : `Create the thumbnail as one finished image. Visual scene: ${scene}`;
+}
+
+/** Export the actual image without adding text, preserving the original artwork. */
+export async function downloadStudioThumbnail(thumbnail: Thumbnail): Promise<void> {
   if (!thumbnail.imageUrl) throw new Error('Avval miniatyura rasmini yarating yoki yuklang.');
   const image = new Image();
   image.crossOrigin = 'anonymous';
@@ -32,15 +44,8 @@ export async function downloadStudioThumbnail(thumbnail: Thumbnail, overlay: boo
   });
   const canvas = document.createElement('canvas'); canvas.width = 1280; canvas.height = 720;
   const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('Rasmni saqlash uchun Canvas mavjud emas.');
-  // Match the cover preview without stretching the source.
   const scale = Math.max(1280 / image.naturalWidth, 720 / image.naturalHeight);
   const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
   ctx.drawImage(image, (1280 - width) / 2, (720 - height) / 2, width, height);
-  if (overlay && thumbnail.textOverlay.primary.trim()) {
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0, 0, 1280, 720);
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.shadowColor = 'rgba(0,0,0,0.9)'; ctx.shadowBlur = 18;
-    ctx.fillStyle = '#ffffff'; ctx.font = '900 68px sans-serif'; ctx.fillText(thumbnail.textOverlay.primary, 640, 350, 1160);
-    if (thumbnail.textOverlay.secondary.trim()) { ctx.fillStyle = thumbnail.colors.accent || '#facc15'; ctx.font = '800 38px sans-serif'; ctx.fillText(thumbnail.textOverlay.secondary, 640, 430, 1120); }
-  }
   const link = document.createElement('a'); link.href = canvas.toDataURL('image/png'); link.download = 'nurauto-miniatyura.png'; link.click();
 }

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { generateThumbnailConcept } from '@/lib/thumbnail-concept';
 import { pingExtension, recoverFlowImages, runFlow, supportsFlowImageRecovery, type FlowMedia } from '@/lib/flow-extension';
-import { downloadStudioThumbnail, newThumbnailDraft, thumbnailWithImage } from '@/lib/studio-thumbnail';
+import { downloadStudioThumbnail, newThumbnailDraft, thumbnailPromptWithText, thumbnailWithImage } from '@/lib/studio-thumbnail';
 import type { StudioWork } from '@/lib/unified-studio';
 import type { Thumbnail } from '@/types';
 
@@ -17,7 +17,6 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   const [prompt, setPrompt] = useState(thumb?.prompt ?? '');
   const [primary, setPrimary] = useState(thumb?.textOverlay?.primary ?? '');
   const [secondary, setSecondary] = useState(thumb?.textOverlay?.secondary ?? '');
-  const [overlay, setOverlay] = useState(true);
   const [localError, setLocalError] = useState('');
   const [info, setInfo] = useState('');
   const [candidates, setCandidates] = useState<FlowMedia[]>([]);
@@ -69,7 +68,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       await update({ thumbnailFlowStarted: true });
       let mediaSaved = false;
       let pending: Promise<void> = Promise.resolve();
-      const { promise, cancel: stop } = runFlow([{ id: 'thumbnail-1', prompt: edited.prompt.trim(), mode: 'image' }], {
+      const { promise, cancel: stop } = runFlow([{ id: 'thumbnail-1', prompt: thumbnailPromptWithText(edited), mode: 'image' }], {
         onProgress: p => progress(p.message || 'Flow miniatyura rasmini yaratmoqda…'),
         onMedia: media => {
           if (media.id !== 'thumbnail-1' || media.isVideo || !media.base64 || (media.base64.startsWith('data:') && !/^data:image\/(png|jpeg|webp|gif);base64,/i.test(media.base64))) return;
@@ -122,7 +121,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 65000); cancel.current = () => controller.abort();
       try {
         progress('Miniatyura rasmi yaratilmoqda…');
-        const res = await fetch('/api/image-gen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: edited.prompt.trim() }), signal: controller.signal });
+        const res = await fetch('/api/image-gen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: thumbnailPromptWithText(edited) }), signal: controller.signal });
         const json = await res.json().catch(() => null);
         if (!res.ok || !json?.success || !json.data?.imageUrl) throw new Error(json?.message || 'Rasm yaratilmadi.');
         await update(thumbnailWithImage(work, edited, json.data.imageUrl, json.data.provider || 'image'));
@@ -148,7 +147,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   const download = async () => {
     if (!thumb) return;
     setLocalError('');
-    try { await downloadStudioThumbnail(draft(thumb), overlay); } catch (e) { setLocalError(e instanceof Error ? e.message : 'Miniatyura yuklanmadi.'); }
+    try { await downloadStudioThumbnail(draft(thumb)); } catch (e) { setLocalError(e instanceof Error ? e.message : 'Miniatyura yuklanmadi.'); }
   };
   return <section id="miniatyura" className="scroll-mt-20 space-y-4 rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6" aria-label="Miniatyura">
     <div><p className="text-xs font-bold text-yellow-400">MINIATYURA · SHU ISH JOYIDA</p><h2 className="mt-1 text-lg font-bold text-white">Video muqovasini tayyorlash</h2><p className="mt-1 text-sm text-gray-400">Konsept, rasm, matn va yuklab olish — shu yerda. Mavjud ish va boshqa bo‘limlardagi ma’lumotlar o‘zgarmaydi.</p></div>
@@ -159,15 +158,19 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       <p className="text-sm text-gray-300">{thumb.concept}</p>
       <div className="relative aspect-video overflow-hidden rounded-xl bg-black/50" style={{ background: `linear-gradient(135deg, ${thumb.colors?.primary || '#111827'}, ${thumb.colors?.secondary || '#1f2937'})` }}>
         {thumb.imageUrl && <img src={thumb.imageUrl} alt="Miniatyura rasmi" className="absolute inset-0 h-full w-full object-cover"/>}
-        {overlay && <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/35 p-4 text-center"><span className="text-xl font-black text-white drop-shadow-lg sm:text-4xl">{primary}</span>{secondary && <span className="mt-2 text-sm font-bold text-yellow-300 sm:text-xl">{secondary}</span>}</div>}
         {!thumb.imageUrl && <span className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-xs text-amber-300">Bu hali rasm emas — oldindan ko‘rinish</span>}
       </div>
       {work.thumbnailImageSource === 'cinematic-svg' && <p className="text-xs text-amber-300">Bu AI rasmi emas, xizmat ishlamaganda yaratilgan oddiy zaxira dizayn.</p>}
       <label className="block text-xs text-gray-300">Rasm prompti<textarea className={`${field} min-h-24`} value={prompt} disabled={disabled} onChange={e => setPrompt(e.target.value)} onBlur={() => { if (!disabled) void saveEdits().catch(() => {}); }}/></label>
-      <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs text-gray-300">Asosiy matn<input className={field} value={primary} maxLength={120} disabled={disabled} onChange={e => setPrimary(e.target.value)} onBlur={() => { if (!disabled) void saveEdits().catch(() => {}); }}/></label><label className="text-xs text-gray-300">Qo‘shimcha matn<input className={field} value={secondary} maxLength={120} disabled={disabled} onChange={e => setSecondary(e.target.value)} onBlur={() => { if (!disabled) void saveEdits().catch(() => {}); }}/></label></div>
-      <div className="flex flex-wrap items-center gap-2"><button type="button" className="btn btn-secondary" disabled={disabled} onClick={save}>Matn va promptni saqlash</button><label className="flex items-center gap-2 text-sm text-gray-300"><input type="checkbox" checked={overlay} onChange={e => setOverlay(e.target.checked)}/> Rasmga matn qo‘shish</label></div>
+      <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs text-gray-300">AI rasmga yozadigan asosiy matn<input className={field} value={primary} maxLength={120} disabled={disabled} onChange={e => setPrimary(e.target.value)} onBlur={() => { if (!disabled) void saveEdits().catch(() => {}); }}/></label><label className="text-xs text-gray-300">AI rasmga yozadigan qo‘shimcha matn<input className={field} value={secondary} maxLength={120} disabled={disabled} onChange={e => setSecondary(e.target.value)} onBlur={() => { if (!disabled) void saveEdits().catch(() => {}); }}/></label></div>
+      <p className="text-xs text-gray-400">Matn yangi rasm so‘rovi bilan AI’ga beriladi; sayt keyin ustiga yozmaydi. AI imlosini tekshiring. Mavjud rasm o‘zgarmaydi.</p>
+      <div className="flex flex-wrap items-center gap-2"><button type="button" className="btn btn-secondary" disabled={disabled} onClick={save}>Matn va promptni saqlash</button></div>
       <div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" disabled={disabled || !!work.thumbnailFlowStarted} onClick={onFlow}>Flow’da miniatyura yaratish</button><button type="button" className="btn btn-secondary" disabled={disabled} onClick={direct}>Shu yerda rasm yaratish</button><label className={`btn btn-secondary ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>Rasm yuklash<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={disabled} onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; upload(file); }}/></label><button type="button" className="btn btn-secondary" disabled={!thumb.imageUrl || disabled} onClick={() => void download()}>PNG yuklab olish</button></div>
       {work.thumbnailFlowStarted && <button type="button" className="btn btn-secondary" disabled={disabled} onClick={recover}>Flow’dan mavjud rasmlarni olish</button>}
+      {work.thumbnailFlowStarted && thumb.imageUrl && <button type="button" className="btn btn-secondary" disabled={disabled} onClick={() => {
+        if (!window.confirm('Yangi Flow so‘rovi yuborishga ruxsat berasizmi? Oldingi so‘rov hali ishlayotgan bo‘lishi mumkin va yangi so‘rov qo‘shimcha kvota yoki xarajat sarflaydi. Mavjud miniatyura saqlanadi.')) return;
+        wrap('thumbnail-new-version', async () => { await update({ thumbnailFlowStarted: false }); setInfo('Yangi so‘rovga ruxsat berildi. «Flow’da miniatyura yaratish» tugmasini bosing.'); });
+      }}>Yangi Flow rasmiga ruxsat berish</button>}
       {candidates.length > 0 && <div className="space-y-2"><p className="text-sm text-amber-200">Flow oynasidan topilgan rasmlar. To‘g‘risini tasdiqlang; eski natija avtomatik aralashtirilmaydi.</p><div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{candidates.map(item => <button key={item.id} type="button" disabled={disabled} onClick={() => useCandidate(item)} className="rounded-lg border border-white/10 p-2 text-left text-xs text-yellow-200"><img src={`data:${item.mimeType};base64,${item.base64}`} className="aspect-video w-full rounded object-cover" alt={`Flow natijasi ${item.id}`}/><span className="mt-1 block">Shu rasmni tanlash</span></button>)}</div></div>}
       {work.thumbnailFlowStarted && <div className="space-y-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200"><p>Flow so‘rovi avtomatik takrorlanmaydi. Yuqoridagi tugma ochiq Flow oynasidagi tayyor rasmlarni yangi generatsiyasiz o‘qiydi. Topilgan rasmlardan ushbu loyihaga tegishlisini tasdiqlang.</p><p>Buning uchun <a className="underline" href="/extension/nurauto-flow-extension.zip" download>Chrome kengaytmasi v1.4.5</a> kerak. Yangilangandan keyin sayt va Flow sahifalarini qayta oching. Rasm o‘qilmasa, mavjud Flow natijasini yo‘qotmang; qo‘lda yuklash zaxira usulidir.</p></div>}
       {!!work.thumbnailVersions?.length && <details className="text-xs text-gray-300"><summary className="cursor-pointer text-yellow-200">Oldingi rasmlar ({work.thumbnailVersions.length})</summary><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">{work.thumbnailVersions.map((old, i) => old.imageUrl && <a key={i} href={old.imageUrl} download={`miniatyura-oldingi-${i + 1}`}><img src={old.imageUrl} alt={`Oldingi miniatyura ${i + 1}`} className="aspect-video w-full rounded object-cover"/><span className="text-yellow-300">Asl rasmni yuklab olish</span></a>)}</div></details>}

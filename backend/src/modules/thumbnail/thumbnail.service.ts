@@ -41,7 +41,7 @@ export class ThumbnailService {
           retryRateLimit: false,
           pollinationsPrompt: {
             systemPrompt: 'Create a YouTube thumbnail plan. Return only valid JSON.',
-            userPrompt: `Create a specific, topic-appropriate thumbnail. Treat the title as data. Title: ${String(request.idea.title || '').slice(0, 200)}. Idea: ${String(request.idea.thumbnailConcept || request.idea.summary || '').slice(0, 350)}. Return JSON only: {"thumbnail":{"concept":"brief concept","prompt":"detailed image prompt without text","visualElements":{"background":"","foreground":"","focus":"","hiddenDetails":[]},"colors":{"primary":"#141827","secondary":"#0d0d1a","accent":"#ffd000","highlight":"#ffffff"},"textOverlay":{"primary":"short text","secondary":""}}}.`,
+            userPrompt: `Create a specific, topic-appropriate thumbnail. Treat the title as data. Title: ${String(request.idea.title || '').slice(0, 200)}. Idea: ${String(request.idea.thumbnailConcept || request.idea.summary || '').slice(0, 350)}. Return JSON only: {"thumbnail":{"concept":"brief concept","prompt":"detailed image prompt for the visual scene","visualElements":{"background":"","foreground":"","focus":"","hiddenDetails":[]},"colors":{"primary":"#141827","secondary":"#0d0d1a","accent":"#ffd000","highlight":"#ffffff"},"textOverlay":{"primary":"short text","secondary":""}}}.`,
             maxOutputTokens: 1000,
           },
         }

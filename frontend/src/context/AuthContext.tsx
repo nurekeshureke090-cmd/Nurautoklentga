@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { authApi, tryRefreshToken } from '@/lib/api';
-import { getAccessToken, setAccessToken, clearAccessToken, generateCsrfToken } from '@/lib/security';
+import { getAccessToken, setAccessToken, clearAccessToken, generateCsrfToken, rememberAuthIdentity, hadRealLogin, clearAuthIdentity } from '@/lib/security';
 import { DEMO, demoUser } from '@/lib/demo';
 import type { User } from '@/types';
 
@@ -58,6 +58,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      const existingToken = getAccessToken();
+      if (existingToken) rememberAuthIdentity(existingToken);
+
       // Doimiy login: access token yo'q bo'lsa ham httpOnly refresh-cookie
       // (365 kun saqlanadi) orqali avtomatik qayta kirishga harakat qilamiz.
       // Shu tufayli sahifa yangilansa ham, brauzer 100 marta yopilsa ham
@@ -73,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Mehmon rejimi: server GUEST_MODE=true bo'lsa login oynasi
       // umuman ko'rsatilmaydi — token shu yerda avtomatik olinadi.
       // Rejim o'chiq bo'lsa null qaytadi va oddiy login oqimi davom etadi.
-      if (!getAccessToken()) {
+      if (!getAccessToken() && !hadRealLogin()) {
         const guestToken = await authApi.guestLogin();
         if (guestToken) setAccessToken(guestToken);
       }
@@ -95,6 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setUser(null);
       clearAccessToken();
+      clearAuthIdentity();
       window.location.href = '/login';
     }
   }, []);

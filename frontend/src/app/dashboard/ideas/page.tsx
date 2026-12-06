@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { videoIdeasApi, researchApi, aiApi } from '@/lib/api';
+import { videoIdeasApi, aiApi } from '@/lib/api';
+import { getCompetitorResearch } from '@/lib/youtube/marketing-mcp';
 import IdeasLoader from '@/components/animations/IdeasLoader';
 import type { VideoIdea, VideoIdeasResponse } from '@/types';
 import { motion } from 'framer-motion';
@@ -37,6 +38,8 @@ export default function IdeasPage() {
   const { research: pipelineResearch, analysis: pipelineAnalysis, setResearch: setPipelineResearch, setAnalysis: setPipelineAnalysis, setIdeas: setPipelineIdeas, selectIdea: setPipelineIdea } = usePipeline();
 
   const handleGenerate = useCallback(async (nicheId: string) => {
+    const reuse = researchMatchesNiche(pipelineResearch, nicheId);
+    if (!window.confirm(reuse ? 'Avvalgi tadqiqot AI xizmatiga tahlil va g‘oya uchun yuboriladi; kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?' : 'MCP 30 kunlik YouTube namunasini qidiradi (12 tagacha qidiruv, 1200+ kvota birligi). Ochiq ma’lumotlar tahlil va g‘oya uchun AI xizmatiga yuboriladi; xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
     setStep('generating');
     setError('');
     try {
@@ -45,7 +48,7 @@ export default function IdeasPage() {
 
       if (!research) {
         setGeneratingPhase('research');
-        research = await researchApi.analyzeNiche(nicheId);
+        research = (await getCompetitorResearch(nicheId, 30)).research;
         setPipelineResearch(research);
       } else {
         setGeneratingPhase('research');
