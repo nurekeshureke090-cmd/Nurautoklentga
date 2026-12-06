@@ -169,6 +169,7 @@ export interface VideoIdea {
   contentGapUsed: string;
   risks: string[];
   nextPossibleVideos: string[];
+  inspiredByVideos?: number[];
 }
 
 export interface ScoredIdea extends VideoIdea {

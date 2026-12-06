@@ -24,7 +24,7 @@ test('actual MCP protocol uses isolated auth instances and never enables write t
   const a = await connected(mockAuth('A')); const b = await connected(mockAuth('B'));
   try {
     const tools = (await a.client.listTools()).tools.map(x => x.name);
-    assert.equal(tools.length, 9);
+    assert.equal(tools.length, 10);
     for (const unsafe of ['update_video_seo', 'post_video_comment', 'set_video_thumbnail', 'upload_video']) assert.ok(!tools.includes(unsafe));
     const [ra, rb] = await Promise.all([a.client.callTool({name:'get_channel_overview', arguments:{}}), b.client.callTool({name:'get_channel_overview', arguments:{}})]);
     assert.equal(JSON.parse(ra.content[0].text).id, 'A'); assert.equal(JSON.parse(rb.content[0].text).id, 'B');
@@ -81,8 +81,29 @@ test('competitor sampling is bounded, dated and averages public lifetime views',
     assert.equal(data.research.sampling.channelCount,10); assert.equal(data.research.sampling.days,30);
     const searches=calls.filter(c=>c.url.includes('/search')); assert.equal(searches.length,12);
     for(const c of searches) { assert.equal(c.params.publishedAfter,data.publishedAfter); assert.equal(c.params.publishedBefore,data.publishedBefore); assert.equal(c.params.order,'viewCount'); }
-    assert.equal(searches.filter(c=>c.params.channelId).every(c=>c.params.maxResults===5),true);
+    assert.equal(searches.filter(c=>c.params.channelId).every(c=>c.params.maxResults===5 && c.params.q==='history documentary'),true);
+    assert.equal(searches.every(c=>c.params.videoDuration==='any'),true);
+    const filtered=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:30,duration:'medium'}});
+    assert.equal(filtered.isError,undefined); assert.equal(JSON.parse(filtered.content[0].text).duration,'medium');
+    assert.equal(calls.filter(c=>c.url.includes('/search')).slice(12).every(c=>c.params.videoDuration==='medium'),true);
+    const invalidDuration=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:30,duration:'short'}}); assert.equal(invalidDuration.isError,true);
     const invalid=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:400}}); assert.equal(invalid.isError,true);
     const unknown=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'__proto__',days:30}}); assert.equal(unknown.isError,true);
+  } finally {await x.close();}
+});
+
+test('topic validation performs a separate dated search with the selected duration', async () => {
+  const calls=[]; const published=new Date(Date.now()-86400000).toISOString();
+  const x=await connected({request:async ({url,params})=>{
+    calls.push({url:String(url),params});
+    if(String(url).includes('/search')) return {data:{items:[{id:{videoId:'one'}},{id:{videoId:'two'}}]}};
+    if(String(url).includes('/videos')) return {data:{items:[{id:'one',snippet:{title:'Roman Hair Dye',channelId:'c1',channelTitle:'Channel 1',publishedAt:published},statistics:{viewCount:'460'}},{id:'two',snippet:{title:'Roman Hair History',channelId:'c2',channelTitle:'Channel 2',publishedAt:published},statistics:{viewCount:'200'}}]}};
+    throw new Error('unexpected');
+  }});
+  try {
+    const result=await x.client.callTool({name:'validate_topic_videos',arguments:{query:'Roman Hair Dye',days:14,duration:'medium'}});
+    assert.equal(result.isError,undefined); const data=JSON.parse(result.content[0].text); assert.equal(data.videos.length,2); assert.equal(data.videos[0].viewCount,460);
+    assert.equal(calls[0].params.q,'Roman Hair Dye'); assert.equal(calls[0].params.videoDuration,'medium'); assert.equal(calls[0].params.maxResults,25); assert.ok(calls[0].params.publishedAfter);
+    const bad=await x.client.callTool({name:'validate_topic_videos',arguments:{query:'x',days:14,duration:'medium'}}); assert.equal(bad.isError,true);
   } finally {await x.close();}
 });

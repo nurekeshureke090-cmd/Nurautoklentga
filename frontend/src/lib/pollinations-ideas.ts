@@ -3,8 +3,8 @@ import type { AIAnalysis, ResearchResult } from '@/types';
 /** Keyless, best-effort fallback, called only when the server's Pollinations request fails.
  * Only research titles and a short analysis are shared; no site or Google tokens. */
 export async function generateBrowserIdeas(research: ResearchResult, analysis: AIAnalysis): Promise<unknown[]> {
-  const titles = (research.videos ?? []).slice(0, 8)
-    .map((video, index) => `${index + 1}. ${String(video.title).slice(0, 150)} (${video.viewCount} views)`)
+  const titles = (research.videos ?? []).slice(0, 10)
+    .map((video, index) => `${index + 1}. ${String(video.title).slice(0, 150)} (${video.viewCount} lifetime views, published ${video.publishedAt})`)
     .join('\n');
   if (!titles) throw new Error('Tadqiqotda video topilmadi. Tadqiqotni qayta bajaring.');
   const direction = typeof analysis.recommendedDirection === 'string' ? analysis.recommendedDirection.slice(0, 500) : '';
@@ -12,7 +12,7 @@ export async function generateBrowserIdeas(research: ResearchResult, analysis: A
   const scope = research.source === 'channel'
     ? 'This is the user’s channel only. Do not claim competitor data or market trends.'
     : research.sampling ? 'This is a biased search sample of public videos from up to 10 channels published in a selected period. Views are lifetime counts, not views earned in that period. Do not generalize to all YouTube or invent private analytics.' : 'Use only the supplied video data; do not invent evidence.';
-  const prompt = `Create 3 original, practical YouTube video ideas inspired by these video titles. ${scope} Match the language of the titles. Give each idea a distinct viewer promise, hook and thumbnail concept. Do not invent search volume, CTR or retention statistics.\nNiche: ${research.niche.slice(0, 200)}\nVideos:\n${titles}\nPatterns: ${patterns}\nDirection: ${direction}\nReturn ONLY complete JSON: {"ideas":[{"title":"short title","hook":"opening hook","summary":"one short sentence","whyItWillWork":"reason based on supplied titles","thumbnailConcept":"visual idea","thumbnailText":"short text","searchKeywords":["keyword"],"inspiredByVideos":[1]}]}. Keep each field short.`;
+  const prompt = `Create 3 original, practical YouTube video ideas inspired by these video titles. ${scope} Reference actual source video numbers in inspiredByVideos and use the specific topic of the cited video. Never invent trends or search demand. Match the language of the titles. Give each idea a distinct viewer promise, hook and thumbnail concept. Do not invent search volume, CTR or retention statistics.\nNiche: ${research.niche.slice(0, 200)}\nVideos:\n${titles}\nPatterns: ${patterns}\nDirection: ${direction}\nReturn ONLY complete JSON: {"ideas":[{"title":"short title","hook":"opening hook","summary":"one short sentence","whyItWillWork":"reason based on supplied titles","thumbnailConcept":"visual idea","thumbnailText":"short text","searchKeywords":["keyword"],"inspiredByVideos":[1]}]}. Keep each field short.`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 35_000);
   let response: Response;

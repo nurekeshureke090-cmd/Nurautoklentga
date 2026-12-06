@@ -6,26 +6,29 @@ import { aiApi, videoIdeasApi, setYouTubeConnected } from '@/lib/api';
 import { googleClientId, startGoogleOAuth } from '@/lib/youtube/oauth';
 import { defaultFlowStyleForNiche } from '@/lib/flow-extension';
 import { studioWorkFromMarket, saveStudioWork } from '@/lib/unified-studio';
-import { streamCompetitorResearch, type CompetitorAnalysis, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
+import { streamCompetitorResearch, validateTopicVideos, type CompetitorAnalysis, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
 import MarketVideoGrid from './MarketVideoGrid';
-import type { AIAnalysisResponse, VideoIdea } from '@/types';
+import { groundedIdea, lifetimeViewsPerDay, matchingTopicVideos, topicEvidenceMetrics } from '@/lib/grounded-idea';
+import type { AIAnalysisResponse, ResearchResult, VideoIdea } from '@/types';
 
 const niches = [{ id:'history', name:'Tarix' },{ id:'war_stories', name:'Urush hikoyalari' },{ id:'horror', name:'Qo‘rqinchli hikoyalar' },{ id:'horror_espanol', name:'Ispancha qo‘rqinchli hikoyalar' }];
-type PartialResult = { niche:string; days:number; market:CompetitorAnalysis; analysis?:AIAnalysisResponse; idea?:VideoIdea };
+type Duration = 'any' | 'medium' | 'long';
+type PartialResult = { niche:string; days:number; duration:Duration; market:CompetitorAnalysis; analysis?:AIAnalysisResponse; idea?:VideoIdea; candidate?:VideoIdea; sources?:NonNullable<ResearchResult['videos']>; topicVideos?:NonNullable<ResearchResult['videos']> };
 const fmt=(value:number)=>new Intl.NumberFormat('en-US').format(value);
 
 export default function McpMarketAnalysis() {
   const router=useRouter();
-  const [niche,setNiche]=useState('history'); const [days,setDays]=useState(30);
+  const [niche,setNiche]=useState('history'); const [days,setDays]=useState(30); const [duration,setDuration]=useState<Duration>('medium');
   const [data,setData]=useState<PartialResult|null>(null);
   const [previewVideos,setPreviewVideos]=useState<MarketVideoPreview[]>([]);
   const [searching,setSearching]=useState(false);
   const [busy,setBusy]=useState(false); const [stage,setStage]=useState(''); const [error,setError]=useState('');
   const active=useRef(false);
-  const run=async()=>{
+  const run=async(replaceIdea=false)=>{
     if (active.current) return;
-    const previous=data?.niche===niche && data.days===days && !data.idea ? data : null;
-    if (!window.confirm(previous ? 'Saqlangan MCP natijasi ishlatiladi. Zarur bo‘lsa ma’lumotlar tanlangan AI xizmatiga yuboriladi; kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?' : 'Tanlangan nisha uchun MCP YouTube’dagi 10 tagacha kanal va ularning shu davrda chiqqan ommabop videolarini qidiradi (12 tagacha YouTube qidiruv so‘rovi, taxminan 1200+ kvota birligi). Ochiq ma’lumotlar AI tahlil va g‘oya uchun yuboriladi; AI kvotasi yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
+    const saved=data?.niche===niche && data.days===days && data.duration===duration && !data.idea ? data : null;
+    const previous=replaceIdea && saved ? {...saved,candidate:undefined,sources:undefined,topicVideos:undefined} : saved;
+    if (!window.confirm(previous ? 'Saqlangan MCP natijasi ishlatiladi. Mavzuni yana qidirish Google kvotasini sarflashi mumkin; zarur bo‘lsa ma’lumotlar tanlangan AI xizmatiga yuboriladi; kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?' : 'Tanlangan nisha uchun MCP YouTube’dagi 10 tagacha kanal va ularning shu davrda chiqqan ommabop videolarini qidiradi (13 tagacha YouTube qidiruv so‘rovi, taxminan 1300+ kvota birligi). Ochiq ma’lumotlar AI tahlil va g‘oya uchun yuboriladi; AI kvotasi yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
     active.current=true; setBusy(true); setError('');
     if (!previous) { setData(null); setPreviewVideos([]); }
     try {
@@ -40,21 +43,30 @@ export default function McpMarketAnalysis() {
             for (const video of update.videos) items.set(video.videoId, video);
             return Array.from(items.values()).slice(0,50);
           });
-        });
+        }, undefined, duration);
         setSearching(false);
-        current={niche,days,market}; setData(current);
+        current={niche,days,duration,market}; setData(current);
       }
       if (!current.analysis) {
         setStage('Topilgan ma’lumotlar AI bilan tahlil qilinmoqda…');
         const analysis=await aiApi.analyze(current.market.research);
         current={...current,analysis}; setData(current);
       }
-      if (!current.idea) {
+      if (!current.candidate) {
         setStage('Bitta video g‘oyasi tayyorlanmoqda…');
         const result=await videoIdeasApi.generate(current.market.research,current.analysis!.analysis);
-        const idea=result.topIdeas?.[0] ?? result.ideas?.[0];
-        if (!idea || typeof idea.title !== 'string' || !idea.title.trim()) throw new Error('AI yaroqli video g‘oyasi qaytarmadi.');
-        current={...current,idea}; setData(current);
+        const supported = groundedIdea(result,current.market.research);
+        if (!supported) throw new Error('AI g‘oyani topilgan aniq video bilan bog‘lay olmadi. O‘ylab topilgan trend sifatida ko‘rsatilmadi; natijalarni tekshiring yoki qayta urinib ko‘ring.');
+        current={...current,candidate:supported.idea,sources:supported.sources}; setData(current);
+      }
+      if (!current.idea) {
+        setStage('G‘oya mavzusi YouTube’da alohida qidirilib tekshirilmoqda…');
+        const found = await validateTopicVideos(current.candidate!.title, days, duration);
+        const matches = matchingTopicVideos(current.candidate!.title.slice(0,120), found);
+        current={...current,topicVideos:matches}; setData(current);
+        const evidence = topicEvidenceMetrics(matches, current.market.research.videos ?? []);
+        if (!evidence.sufficient) throw new Error('G‘oya qidiruvida dalil yetarli emas: kamida ikki kanal va eng ko‘p ko‘rish namunadagi medianadan kam bo‘lmasligi kerak. Bu trend isboti emas. Natijalarni quyida tekshiring yoki boshqa davrni tanlang.');
+        current={...current,idea:current.candidate}; setData(current);
       }
       setStage('Tahlil tayyor.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Tahlil tugamadi.'); setStage(''); }
@@ -71,28 +83,30 @@ export default function McpMarketAnalysis() {
     active.current=true; setBusy(true); setError('');
     try {
       const voice={language:'en' as const,voice:'en-US-AriaNeural',rate:0,pitch:0,volume:0};
-      const work=studioWorkFromMarket(crypto.randomUUID(),voice,defaultFlowStyleForNiche(data.niche),data.niche,data.market.research,data.analysis,data.idea,{days:data.days,publishedAfter:data.market.publishedAfter,publishedBefore:data.market.publishedBefore,channelCount:data.market.channels.length,averageChannelViews:data.market.averageChannelViews});
+      const work=studioWorkFromMarket(crypto.randomUUID(),voice,defaultFlowStyleForNiche(data.niche),data.niche,data.market.research,data.analysis,data.idea,{days:data.days,publishedAfter:data.market.publishedAfter,publishedBefore:data.market.publishedBefore,channelCount:data.market.channels.length,averageChannelViews:data.market.averageChannelViews,topicQuery:data.candidate?.title.slice(0,120),topicVideos:data.topicVideos});
       await saveStudioWork(work);
       router.push(`/dashboard/studio?work=${encodeURIComponent(work.id)}`);
     } catch (e) { setError(e instanceof Error ? e.message : 'Ishni saqlab bo‘lmadi.'); active.current=false; setBusy(false); }
   };
   return <section className="card space-y-4" aria-label="Nisha va raqobatchilar tahlili">
     <div><p className="text-xs font-bold text-yellow-400">NISHA TAHLILI · YOUTUBE MARKETING MCP</p><h2 className="mt-1 text-lg font-bold text-white">Kanallarni solishtirish va bitta video g‘oyasi</h2>
-      <p className="mt-2 text-sm text-gray-300">Tanlangan nisha bo‘yicha qidiruvdan 10 tagacha kanal olinadi; har birining tanlangan davrda chiqqan 5 tagacha ommabop videosi solishtiriladi; ayrimlari boshqa mavzuda bo‘lishi mumkin. Bu barcha YouTube kanallari emas, cheklangan namuna.</p></div>
+      <p className="mt-2 text-sm text-gray-300">Tanlangan nisha bo‘yicha qidiruvdan 10 tagacha kanal olinadi; har biridan nisha so‘zlari bilan qidirilgan va tanlangan davrda chiqqan 5 tagacha ommabop video solishtiriladi; YouTube qidiruvi ayrim aloqasiz natijalarni ham qaytarishi mumkin. Bu barcha YouTube kanallari emas, cheklangan namuna.</p></div>
     <div className="flex flex-wrap items-end gap-3"><label className="text-xs text-gray-300">Nisha<select className="field-input mt-1 block" value={niche} disabled={busy} onChange={e=>setNiche(e.target.value)}>{niches.map(n=><option key={n.id} value={n.id}>{n.name}</option>)}</select></label>
       <label className="text-xs text-gray-300">Video chiqqan davr<select className="field-input mt-1 block" value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[7,14,30,90,365].map(d=><option value={d} key={d}>{d} kun</option>)}</select></label>
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void run()}>{data?.niche===niche && data.days===days && !data.idea?'Tahlilni davom ettirish':'Nishani tahlil qilish'}</button></div>
+      <label className="text-xs text-gray-300">Video turi<select className="field-input mt-1 block" value={duration} disabled={busy} onChange={e=>setDuration(e.target.value as Duration)}><option value="medium">4–20 daqiqa (Shorts emas)</option><option value="long">20 daqiqadan uzun</option><option value="any">Barcha davomiyliklar, jumladan Shorts</option></select></label>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void run()}>{data?.niche===niche && data.days===days && data.duration===duration && !data.idea?'Tahlilni davom ettirish':'Nishani tahlil qilish'}</button></div>
     <p className="text-xs text-gray-400">Google YouTube brauzer ruxsati kerak. Boshqa kanallarning yopiq analitikasi, CTR yoki tomosha davomiyligi olinmaydi. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube sozlamalari</Link> · <button type="button" className="text-yellow-300 underline" disabled={busy} onClick={connect}>Google ruxsatini ulash</button></p>
     {stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}{error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {!data && (searching || previewVideos.length > 0) && <MarketVideoGrid videos={previewVideos} searching={searching}/>}
     {data && <div className="space-y-4 rounded-lg border border-white/10 p-4">
-      <p className="text-sm text-gray-200">{niches.find(n=>n.id===data.niche)?.name ?? data.niche} · {data.market.publishedAfter.slice(0,10)} — {data.market.publishedBefore.slice(0,10)} · {data.market.channels.length} ta kanal · {data.market.research.videoCount} ta video · kanal o‘rtachalarining o‘rtachasi: <strong>{fmt(data.market.averageChannelViews)}</strong> ko‘rish</p>
+      <p className="text-sm text-gray-200">{niches.find(n=>n.id===data.niche)?.name ?? data.niche} · {data.market.publishedAfter.slice(0,10)} — {data.market.publishedBefore.slice(0,10)} · {data.duration === 'medium' ? '4–20 daqiqa' : data.duration === 'long' ? '20+ daqiqa' : 'Barcha davomiyliklar'} · {data.market.channels.length} ta kanal · {data.market.research.videoCount} ta video · kanal o‘rtachalarining o‘rtachasi: <strong>{fmt(data.market.averageChannelViews)}</strong> ko‘rish</p>
       <p className="text-xs text-gray-400">Barcha videolar o‘rtachasi: {fmt(data.market.research.averageViews)}. Ko‘rishlar — tanlangan davrda chiqqan videolarning hozirgacha jami ko‘rishlari; davr ichida olingan ko‘rishlar emas. Har bir kanal faqat qidiruvda topilgan eng ko‘p 5 ta video asosida hisoblanadi, shuning uchun tanlov tarafkash bo‘lishi mumkin.</p>
       <details><summary className="cursor-pointer text-sm text-yellow-200">Kanallar va o‘rtacha ko‘rishlar</summary><ul className="mt-2 space-y-3 text-xs text-gray-300">{data.market.channels.map(c=><li key={c.id}><strong>{c.name}: {fmt(c.averageViews)} · {c.videoCount} video</strong><ul className="mt-1 space-y-1 pl-3">{c.videos.map(v=><li key={v.videoId}><a className="text-yellow-200 underline" href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}`} target="_blank" rel="noopener noreferrer">{v.title}</a> · {fmt(v.viewCount)} ko‘rish · {v.publishedAt.slice(0,10)}</li>)}</ul></li>)}</ul></details>
       <MarketVideoGrid videos={data.market.research.videos ?? []} searching={false}/>
       <p className="text-xs text-gray-400">Bu yerda barcha topilgan namunaviy videolar ochiq ko‘rsatiladi (ko‘pi bilan 50 ta), butun YouTube katalogi emas.</p>
-      {data.analysis && <p className="text-sm text-gray-200">{data.analysis.analysis.marketSummary}</p>}
-      {data.idea && <div className="space-y-2 rounded-lg bg-yellow-400/5 p-3"><p className="text-xs font-bold text-yellow-300">TAVSIYA QILINGAN BITTA VIDEO</p><h3 className="font-bold text-white">{data.idea.title}</h3><p className="text-sm text-gray-300">{data.idea.hook || data.idea.summary}</p><button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void transfer()}>Shu videoni yagona ish joyida yaratish</button></div>}
+      {data.analysis && <p className="text-sm text-gray-200"><strong>AI xulosasi (tekshirish kerak): </strong>{data.analysis.analysis.marketSummary}</p>}
+      {data.candidate && data.topicVideos && <div className="space-y-2 rounded-lg border border-white/10 bg-black/20 p-3"><p className="text-xs font-bold text-yellow-300">G‘OYA MAVZUSI BO‘YICHA ALOHIDA YOUTUBE QIDIRUVI</p><p className="text-sm text-gray-200">Qidiruv: “{data.candidate.title.slice(0,120)}” · {data.topicVideos.length} ta mos natija · {topicEvidenceMetrics(data.topicVideos, data.market.research.videos ?? []).channelCount} ta kanal · eng ko‘p: {fmt(topicEvidenceMetrics(data.topicVideos, data.market.research.videos ?? []).peak)} · namuna medianasi: {fmt(topicEvidenceMetrics(data.topicVideos, data.market.research.videos ?? []).median)}</p><p className="text-xs text-gray-400">Bu tanlangan davr va video turidagi birinchi 25 ta ochiq qidiruv natijasidan sarlavhada kamida ikki mavzu so‘zi mos kelganlari. Tavsiya uchun kamida ikki kanal va eng yuqori ko‘rish namuna medianasidan kam bo‘lmasligi talab qilinadi. Bu qidiruv hajmi yoki trend tasdig‘i emas; moslikni va videolarni o‘zingiz ham tekshiring.</p><ul className="space-y-1 text-xs text-gray-300">{data.topicVideos.map(v=><li key={v.videoId}><a className="text-yellow-200 underline" href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}`} target="_blank" rel="noopener noreferrer">{v.title}</a> · {v.channelTitle} · {fmt(v.viewCount)} jami ko‘rish · {v.publishedAt.slice(0,10)}</li>)}</ul>{data.topicVideos.length===0 && <p className="text-xs text-gray-400">Sarlavhasi mos video topilmadi.</p>}{!data.idea && <button type="button" className="btn btn-secondary btn-sm" disabled={busy || data.niche !== niche || data.days !== days || data.duration !== duration} onClick={()=>void run(true)}>Boshqa g‘oya yaratish va tekshirish</button>}</div>}
+      {data.idea && <div className="space-y-2 rounded-lg bg-yellow-400/5 p-3"><p className="text-xs font-bold text-yellow-300">TAVSIYA QILINGAN BITTA VIDEO</p><h3 className="font-bold text-white">{data.idea.title}</h3><p className="text-sm text-gray-300">{data.idea.hook || data.idea.summary}</p><p className="text-xs text-gray-400">Bu — quyidagi videolardan ilhomlangan AI taklifi, trend yoki ko‘rishlar kafolati emas. Mavzu mosligini tekshiring:</p><ul className="space-y-1 text-xs text-gray-300">{data.sources?.map(video => <li key={video.videoId}><a className="text-yellow-200 underline" target="_blank" rel="noopener noreferrer" href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.videoId)}`}>{video.title}</a> · {video.channelTitle} · {fmt(video.viewCount)} jami ko‘rish · {video.publishedAt.slice(0,10)} · ~{fmt(lifetimeViewsPerDay(video,data.market.research.generatedAt) ?? 0)} ko‘rish/kun</li>)}</ul><p className="text-xs text-gray-500">Ko‘rish/kun = jami ko‘rish ÷ chiqqanidan beri kunlar (kamida 1 kun). Bu so‘nggi kunlardagi o‘sish yoki isbotlangan trend emas.</p><button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void transfer()}>Shu videoni yagona ish joyida yaratish</button></div>}
     </div>}
   </section>;
 }

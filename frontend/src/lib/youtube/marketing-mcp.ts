@@ -35,7 +35,7 @@ export async function getMcpNicheResearch(niche: string): Promise<ResearchResult
 }
 
 export type CompetitorAnalysis = {
-  niche: string; days: number; publishedAfter: string; publishedBefore: string;
+  niche: string; days: number; duration?: 'any' | 'medium' | 'long'; publishedAfter: string; publishedBefore: string;
   averageChannelViews: number;
   channels: Array<{id: string; name: string; videoCount: number; averageViews: number; videos: NonNullable<ResearchResult['videos']>}>;
   topVideos: NonNullable<ResearchResult['videos']>;
@@ -51,10 +51,10 @@ export type MarketVideoPreview = Pick<NonNullable<ResearchResult['videos']>[numb
 export type MarketProgress = { completed: number; total: number; channelId: string; videos: MarketVideoPreview[] };
 
 /** The same MCP tool streams real search results while the bounded sample is built. */
-export async function streamCompetitorResearch(niche: string, days: number, onProgress: (update: MarketProgress) => void, signal?: AbortSignal): Promise<CompetitorAnalysis> {
+export async function streamCompetitorResearch(niche: string, days: number, onProgress: (update: MarketProgress) => void, signal?: AbortSignal, duration: 'any' | 'medium' | 'long' = 'any'): Promise<CompetitorAnalysis> {
   const token = isYouTubeConnected() ? loadToken() : null;
   if (!token) throw new Error('MCP uchun Google ruxsatini ulang.');
-  const query = new URLSearchParams({ tool: 'research_competitor_channels', niche, days: String(days), stream: '1' });
+  const query = new URLSearchParams({ tool: 'research_competitor_channels', niche, days: String(days), duration, stream: '1' });
   const response = await fetch(`/marketing-mcp?${query}`, { method:'POST', headers:{ Authorization:`Bearer ${token.accessToken}` }, cache:'no-store', signal });
   if (!response.ok) {
     const result = await response.json().catch(() => null) as {error?: string} | null;
@@ -93,4 +93,15 @@ export async function streamCompetitorResearch(niche: string, days: number, onPr
     await reader.cancel().catch(() => {});
     throw error;
   } finally { reader.releaseLock(); }
+}
+
+export async function validateTopicVideos(query: string, days: number, duration: 'any' | 'medium' | 'long', signal?: AbortSignal): Promise<NonNullable<ResearchResult['videos']>> {
+  const token = isYouTubeConnected() ? loadToken() : null;
+  if (!token) throw new Error('MCP uchun Google ruxsatini ulang.');
+  const params = new URLSearchParams({tool:'validate_topic_videos', query:query.slice(0,120), days:String(days), duration});
+  const response = await fetch(`/marketing-mcp?${params}`, {method:'POST', headers:{Authorization:`Bearer ${token.accessToken}`}, cache:'no-store', signal});
+  const result = await response.json().catch(()=>null) as {error?:string;data?:{videos?:unknown}} | null;
+  if (!response.ok) throw new Error(result?.error || 'Mavzu qidiruvini tekshirib bo‘lmadi.');
+  if (!Array.isArray(result?.data?.videos)) throw new Error('YouTube mavzu natijasi to‘liq emas.');
+  return result.data.videos as NonNullable<ResearchResult['videos']>;
 }
