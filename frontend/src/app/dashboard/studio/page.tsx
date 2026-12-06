@@ -22,7 +22,8 @@ import { buildFlowResults } from '@/lib/flow-media-results';
 import { vaultSourceUrls, vaultFlowItems } from '@/lib/vault-documentary';
 import { researchNicheLabel } from '@/lib/research-niche';
 import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature, type SyncTimeline } from '@/lib/synchronized-timeline';
-import { getCompetitorResearch } from '@/lib/youtube/marketing-mcp';
+import { getCompetitorResearch, type YouTubeProvider, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
+import MarketVideoGrid from '@/components/analytics/MarketVideoGrid';
 import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioResearchProvider, resolveStudioWorkId, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
 import type { AudioLanguageCode, AudioLanguages, VideoIdea, VoiceSettings, VoiceoverPart } from '@/types';
 
@@ -42,6 +43,8 @@ export default function UnifiedStudioPage() {
   const operation = useRef(false);
   const [matching, setMatching] = useState(false);
   const [researchDays, setResearchDays] = useState(30);
+  const [researchProvider,setResearchProvider]=useState<YouTubeProvider>('shared');
+  const [researchPreview,setResearchPreview]=useState<MarketVideoPreview[]>([]);
   const [works, setWorks] = useState<StudioWorkSummary[]>([]);
   const [languages, setLanguages] = useState<AudioLanguages | null>(null);
   const [busy, setBusy] = useState('');
@@ -89,7 +92,7 @@ export default function UnifiedStudioPage() {
   const makeWork = async (copyExisting = false) => {
     if (busy || matching || operation.current) return;
     if (copyExisting && !pipeline.script) { setError('Avval mavjud ssenariyni oching.'); return; }
-    setError(''); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset();
+    setError(''); setResearchPreview([]); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset();
     const base = newStudioWork(crypto.randomUUID(), defaultVoice, defaultFlowStyleForNiche('history'));
     const next: StudioWork = copyExisting ? {
       ...base, research: pipeline.research ?? undefined, analysis: pipeline.analysis ?? undefined,
@@ -112,7 +115,7 @@ export default function UnifiedStudioPage() {
     try {
       await writes.current.catch(() => {});
       const next = await loadStudioWork(id);
-      if (next) { workRef.current = next; setWork(next); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset(); setError(''); }
+      if (next) { workRef.current = next; setWork(next); setResearchPreview([]); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset(); setError(''); }
     } catch { setStorageError('Loyihani ochib bo‘lmadi.'); }
   };
 
@@ -120,7 +123,7 @@ export default function UnifiedStudioPage() {
     if (!workRef.current || busy || matching || operation.current || storageError) return;
     const notice = workRef.current.research
       ? 'Saqlangan tadqiqot va tahlil ma’lumotlari g‘oya yaratish uchun tanlangan tashqi AI xizmatiga yuboriladi. Xizmatga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?'
-      : 'Tanlangan nisha MCP orqali YouTube’da 10 tagacha kanal va har biridan 5 tagacha video bilan qidiriladi (12 tagacha qidiruv, 1200+ Google API kvotasi sarflanishi mumkin). Topilgan video ma’lumotlari tahlil va g‘oyalar uchun tanlangan tashqi AI xizmatiga yuboriladi; standart AI ishlamasa Pollinations ishlatilishi mumkin. Davom etilsinmi?';
+      : (researchProvider === 'shared' ? 'Saytning umumiy YouTube API kvotasi sarflanadi. ' : researchProvider === 'composio' ? 'Composio so‘rovlar va natijalarni qayta ishlaydi. ' : 'Google hisobingiz kvotasi ishlatiladi. ') + 'Tanlangan nisha MCP orqali YouTube’da 10 tagacha kanal va har biridan 5 tagacha video bilan qidiriladi (12 tagacha qidiruv, 1200+ Google API kvotasi sarflanishi mumkin). Topilgan video ma’lumotlari tahlil va g‘oyalar uchun tanlangan tashqi AI xizmatiga yuboriladi; standart AI ishlamasa Pollinations ishlatilishi mumkin. Davom etilsinmi?';
     if (!window.confirm(notice)) return;
     operation.current = true;
     setBusy('research'); setError('');
@@ -130,7 +133,9 @@ export default function UnifiedStudioPage() {
       let research = current.research;
       if (!research) {
         setProgress('Tanlangan nisha MCP orqali YouTube’da tadqiq qilinmoqda…');
-        const market = await getCompetitorResearch(current.niche, researchDays);
+        setResearchPreview([]);
+        const market = await getCompetitorResearch(current.niche, researchDays, undefined, researchProvider, update => { setProgress(`Kanallar qidirilmoqda: ${update.completed}/${update.total}`); setResearchPreview(previous => Array.from(new Map([...previous,...update.videos].map(v=>[v.videoId,v])).values()).slice(0,50)); });
+        setResearchPreview(market.research.videos ?? []);
         research = market.research;
         await update({ research, researchProvider: 'mcp-niche', marketEvidence: { days: market.days, publishedAfter: market.publishedAfter, publishedBefore: market.publishedBefore, channelCount: market.channels.length, averageChannelViews: market.averageChannelViews } });
       }
@@ -376,9 +381,11 @@ export default function UnifiedStudioPage() {
           <p className="text-xs text-amber-200">Havolalar AI’ga yuboriladi, lekin sayt ularning mazmunini o‘qimaydi yoki faktlarni tasdiqlamaydi. Sana, raqam va iqtiboslarni e’lon qilishdan oldin o‘zingiz tekshiring.</p></div>}
         {work.niche !== 'vault_verse' && <label className="block max-w-48 text-xs text-gray-300">Bir kadr uchun soniya (taxminiy)<input className={field} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy || !!work.prompts || !!work.image} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label>}
         <p className="text-xs text-gray-400">Davomiylik — ssenariy uchun maqsad, kafolat emas: AI va bepul zaxira qisqaroq matn berishi mumkin. Yakuniy vaqt haqiqiy ovozdan olinadi.</p>
+        {!work.research && !work.script && <label className="block max-w-xs text-xs text-gray-300">YouTube qidiruv manbasi<select className={field} disabled={!!busy} value={researchProvider} onChange={e=>setResearchProvider(e.target.value as YouTubeProvider)}><option value="shared">Saytning umumiy YouTube API’si</option><option value="google">Google (mavjud ulanish)</option><option value="composio">Composio (sinov)</option></select></label>}
         {!work.research && !work.script && <label className="block max-w-48 text-xs text-gray-300">Video chiqqan davr<select className={field} value={researchDays} disabled={!!busy} onChange={e=>setResearchDays(Number(e.target.value))}>{[7,14,30,90,365].map(days=><option key={days} value={days}>{days} kun</option>)}</select></label>}
         {!work.ideas && !work.idea && !work.script && <div className="space-y-2"><button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void researchAndIdeas()}><Sparkles size={16}/>{work.research ? 'Tahlil va g‘oyalarni davom ettirish' : 'Nishani tahlil qilish va g‘oyalar olish'}</button><p className="text-xs text-gray-400">Tanlangan nisha MCP orqali YouTube’da qidiriladi, keyin AI tahlil va g‘oyalar yaratadi. Ochiq video ma’lumotlari ishlatiladi; yopiq analitika alohida ruxsat talab qiladi. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube ulanishi</Link></p>{work.research && <p className="text-xs text-yellow-200">Bu ishning avvalgi tadqiqoti saqlangan ({studioResearchProvider(work) === 'mcp-niche' ? 'MCP nisha' : studioResearchProvider(work) === 'mcp' ? 'MCP kanal' : studioResearchProvider(work) === 'channel' ? 'kanal' : 'nisha'}). Yangidan MCP tadqiqoti uchun «Yangi ish» yarating; eski ishingiz o‘zgarmaydi.</p>}</div> }
       </section>
+      {researchPreview.length>0 && <MarketVideoGrid videos={researchPreview} searching={busy === 'research'}/>}
       {work.marketEvidence && <p className="text-xs text-gray-400">MCP: {work.marketEvidence.channelCount} ta kanal, {work.marketEvidence.days} kun ichida chiqqan videolar; kanal o‘rtachalarining o‘rtachasi {work.marketEvidence.averageChannelViews.toLocaleString()} ko‘rish. Bu videolarning hozirgacha jami ko‘rishlari, davr ichidagi ko‘rishlar emas.</p>}
       {work.marketEvidence?.topicQuery && <details className="text-xs text-gray-300"><summary className="cursor-pointer text-yellow-200">G‘oya mavzusi uchun YouTube qidiruvi: {work.marketEvidence.topicQuery}</summary><p className="mt-2">Ochiq qidiruv namunasi; bu trend yoki natija kafolati emas.</p><ul className="mt-2 space-y-1">{work.marketEvidence.topicVideos?.map(v=><li key={v.videoId}><a className="text-yellow-200 underline" href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}`} target="_blank" rel="noopener noreferrer">{v.title}</a> · {v.channelTitle} · {v.viewCount.toLocaleString()} jami ko‘rish</li>)}</ul></details>}
       {work.niche === 'vault_verse' && work.script && <details className={`${section} text-sm text-gray-300`}><summary className="cursor-pointer font-semibold text-yellow-200">Faktlarni va manbalarni tekshirish</summary><p className="mt-2 text-xs text-amber-200">AI matni va sanalar avtomatik tasdiqlanmagan. Nashrdan oldin har bir sana, joy, raqam va iqtibosni mustaqil manbada tekshiring; afsona yoki taxminni belgilang.</p>{work.script.factCheck?.length ? <ul className="mt-2 list-inside list-disc">{work.script.factCheck.map((claim,i)=><li key={i}>{claim}</li>)}</ul> : <p className="mt-2">Avtomatik fakt ro‘yxati mavjud emas — ssenariyni qo‘lda tekshiring.</p>}<p className="mt-3 whitespace-pre-wrap break-all text-xs">{work.vaultSources || 'Manba havolalari kiritilmagan.'}</p></details>}

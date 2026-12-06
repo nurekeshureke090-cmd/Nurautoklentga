@@ -3,6 +3,8 @@ import passport from 'passport';
 import { AuthController } from './auth.controller.js';
 import { authenticate } from './auth.middleware.js';
 import { googleConfigured } from './passport.js';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { config } from '../../config/index.js';
 
 const router = Router();
 const authController = new AuthController();
@@ -39,10 +41,11 @@ const requireGoogle: RequestHandler = (_req, res, next) => {
 router.get(
   '/google',
   requireGoogle,
-  passport.authenticate('google', {
-    scope: ['profile', 'email'],
-    session: false,
-  })
+  (req, res, next) => {
+    const state = randomBytes(32).toString('hex');
+    res.cookie('googleLoginState', state, {httpOnly:true,secure:!config.isDevelopment,sameSite:'lax',maxAge:10*60*1000,path:'/auth'});
+    passport.authenticate('google', {scope:['profile','email'],session:false,state})(req,res,next);
+  }
 );
 
 /**
@@ -66,9 +69,18 @@ router.get(
 router.get(
   '/google/callback',
   requireGoogle,
+  (req, res, next) => {
+    const saved = req.cookies?.googleLoginState;
+    const state = req.query.state;
+    res.clearCookie('googleLoginState', {httpOnly:true,secure:!config.isDevelopment,sameSite:'lax',path:'/auth'});
+    if (typeof saved !== 'string' || typeof state !== 'string' || !/^[a-f0-9]{64}$/.test(saved) || !/^[a-f0-9]{64}$/.test(state) || !timingSafeEqual(Buffer.from(saved),Buffer.from(state))) {
+      res.redirect(`${config.frontendUrl}/login?error=authentication_failed`); return;
+    }
+    next();
+  },
   passport.authenticate('google', {
     session: false,
-    failureRedirect: `${process.env.FRONTEND_URL}/login?error=authentication_failed`,
+    failureRedirect: `${config.frontendUrl}/login?error=authentication_failed`,
   }),
   authController.googleCallback
 );

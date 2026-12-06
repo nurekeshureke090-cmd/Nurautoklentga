@@ -67,6 +67,7 @@ export default function InsightsPage() {
       toast.error('Kanal ID, @handle yoki havola kiriting');
       return;
     }
+    if (!window.confirm('YouTube kanali va videolarining ochiq ma’lumotlari so‘raladi. Sayt kaliti ishlatilsa umumiy YouTube kvotasi, shaxsiy kalit bo‘lsa uning kvotasi sarflanadi. Davom etilsinmi?')) return;
     setLoading(true);
     setError(null);
     try {
@@ -95,6 +96,7 @@ export default function InsightsPage() {
   };
 
   const analyzeVideo = async (video: VideoInsight) => {
+    if (!window.confirm('Video nomi va transkript AI xizmatiga yuboriladi. Xizmat kvotasi yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
     setAiAnalysis((prev) => ({ ...prev, [video.id]: 'loading' }));
     try {
       const res = await youtubeApi.analyzeTranscript({
@@ -142,10 +144,9 @@ export default function InsightsPage() {
       {/* Kalit holati */}
       {!hasKey ? (
         <div className="rounded-xl border border-[#facc15]/35 bg-[#facc15]/[0.06] p-3">
-          <p className="text-[12px] font-bold text-[#facc15]">YouTube Data API v3 kaliti kerak</p>
+          <p className="text-[12px] font-bold text-[#facc15]">YouTube Data API v3 kaliti</p>
           <p className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
-            Kalitni shu yerga qo&apos;ying — darhol saqlanadi va so&apos;rovlar to&apos;g&apos;ridan-to&apos;g&apos;ri
-            Google&apos;ga ketadi (server kerak emas).
+            Bu bo‘lim alohida backend YouTube kaliti yoki brauzerda saqlangan shaxsiy kalitdan foydalanadi. Umumiy MCP qidiruv kaliti bu yerda ishlamaydi.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <input

@@ -4,15 +4,21 @@ import { loadToken } from '@/lib/youtube/oauth';
 import { getAccessToken } from '@/lib/security';
 import type { YouTubeVideo, ResearchResult } from '@/types';
 
-export type YouTubeProvider = 'google' | 'composio';
+export type YouTubeProvider = 'google' | 'composio' | 'shared';
+export type PrivateYouTubeProvider = Exclude<YouTubeProvider, 'shared'>;
 function providerHeaders(provider: YouTubeProvider): Record<string, string> {
+  if (provider === 'shared') {
+    const token=getAccessToken();
+    if (!token) throw new Error('Umumiy qidiruv uchun saytga kiring.');
+    return {Authorization:`Bearer ${token}`, 'X-Nurauto-YouTube-Provider':'shared'};
+  }
   if (provider === 'composio') {
     const token = getAccessToken();
     if (!token) throw new Error('Composio uchun saytga shaxsiy hisob bilan kiring.');
     return { Authorization: `Bearer ${token}`, 'X-Nurauto-YouTube-Provider': 'composio' };
   }
   const token = isYouTubeConnected() ? loadToken() : null;
-  if (!token) throw new Error('MCP uchun Google ruxsatini ulang.');
+  if (!token) throw new Error('MCP uchun brauzer YouTube ruxsati kerak. Quyidagi «MCP uchun Google bilan ulash» tugmasini bosing.');
   return { Authorization: `Bearer ${token.accessToken}` };
 }
 
@@ -37,7 +43,7 @@ export async function connectComposioWithConsent(): Promise<ComposioStatus | nul
 
 export type OwnVideo = { id: string; title: string; duration: string; publishedAt: string; thumbnail?: string };
 export type RetentionReport = { videoId: string; title: string; durationSeconds: number; startDate: string; endDate: string; columnHeaders: Array<{name:string}>; rows: Array<Array<string | number>> };
-export async function retentionMcp(tool: 'get_channel_overview' | 'get_all_videos' | 'get_video_retention', provider: YouTubeProvider, videoId?: string, signal?: AbortSignal): Promise<unknown> {
+export async function retentionMcp(tool: 'get_channel_overview' | 'get_all_videos' | 'get_video_retention', provider: PrivateYouTubeProvider, videoId?: string, signal?: AbortSignal): Promise<unknown> {
   const params = new URLSearchParams({tool});
   if (videoId) params.set('videoId', videoId);
   const response = await fetch(`/marketing-mcp?${params}`, {method:'POST',headers:providerHeaders(provider),cache:'no-store',signal});
@@ -49,11 +55,10 @@ export async function retentionMcp(tool: 'get_channel_overview' | 'get_all_video
 export type MarketingTool = 'get_channel_overview' | 'get_all_videos' | 'get_analytics_over_time' | 'get_top_videos_analytics' | 'get_audience_demographics' | 'get_traffic_sources' | 'analyze_and_suggest_topics' | 'search_niche_videos' | 'research_competitor_channels';
 
 /** A token is forwarded only to this site's isolated MCP instance for this single request. */
-export async function callMarketingMcp(tool: MarketingTool, signal?: AbortSignal, niche?: string, days?: number): Promise<unknown> {
-  const token = isYouTubeConnected() ? loadToken() : null;
-  if (!token) throw new Error('MCP uchun brauzer YouTube ruxsati kerak. Quyidagi «MCP uchun Google bilan ulash» tugmasini bosing.');
+export async function callMarketingMcp(tool: MarketingTool, signal?: AbortSignal, niche?: string, days?: number, provider: YouTubeProvider = 'google'): Promise<unknown> {
+  const headers=providerHeaders(provider);
   const response = await fetch(`/marketing-mcp?tool=${encodeURIComponent(tool)}${niche ? `&niche=${encodeURIComponent(niche)}` : ""}${days !== undefined ? `&days=${encodeURIComponent(String(days))}` : ""}`, {
-    method: 'POST', headers: { Authorization: `Bearer ${token.accessToken}` }, cache: 'no-store', signal,
+    method: 'POST', headers, cache: 'no-store', signal,
   });
   const result = await response.json().catch(() => null) as { error?: string; data?: unknown } | null;
   if (!response.ok || !result || !('data' in result)) throw new Error(result?.error || 'MCP javobini olib bo‘lmadi.');
@@ -84,8 +89,9 @@ export type CompetitorAnalysis = {
   topVideos: NonNullable<ResearchResult['videos']>;
   research: ResearchResult;
 };
-export async function getCompetitorResearch(niche: string, days: number, signal?: AbortSignal): Promise<CompetitorAnalysis> {
-  const result = await callMarketingMcp('research_competitor_channels', signal, niche, days);
+export async function getCompetitorResearch(niche: string, days: number, signal?: AbortSignal, provider: YouTubeProvider = 'google', onProgress?: (update: MarketProgress) => void): Promise<CompetitorAnalysis> {
+  if (onProgress) return streamCompetitorResearch(niche, days, onProgress, signal, 'any', provider);
+  const result = await callMarketingMcp('research_competitor_channels', signal, niche, days, provider);
   if (!result || typeof result !== 'object' || !('channels' in result) || !Array.isArray(result.channels) || !result.channels.length || !('research' in result) || !result.research || typeof result.research !== 'object' || !('topVideos' in result) || !Array.isArray(result.topVideos) || !result.topVideos.length) throw new Error('MCP kanallar bo‘yicha yetarli ma’lumot qaytarmadi.');
   return result as CompetitorAnalysis;
 }

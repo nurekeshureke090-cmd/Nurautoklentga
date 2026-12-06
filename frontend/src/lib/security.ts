@@ -108,8 +108,10 @@ export function setAccessToken(token: string, remember?: boolean): void {
   try {
     if (persist) {
       localStorage.setItem(ACCESS_TOKEN_KEY, token);
+      sessionStorage.removeItem(ACCESS_TOKEN_KEY);
     } else {
       sessionStorage.setItem(ACCESS_TOKEN_KEY, token);
+      localStorage.removeItem(ACCESS_TOKEN_KEY);
     }
   } catch {
     // storage might be full or blocked
