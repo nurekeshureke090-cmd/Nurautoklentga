@@ -37,3 +37,9 @@ test('browser script reports provider limits and malformed output', async () => 
     await assert.rejects(generateBrowserScript(idea, research, analysis), /bog‘lanib bo‘lmadi/);
   } finally { globalThis.fetch = original; }
 });
+
+test('five minute fallback allocates a realistic output budget without additional submissions', async () => {
+  const original=globalThis.fetch;let calls=0;
+  globalThis.fetch=async(_url, options)=>{calls++;const body=JSON.parse(String(options?.body));assert.equal(body.max_tokens,1700);assert.match(body.messages[0].content,/725 words/);assert.match(body.messages[0].content,/compelling specific hook/);return new Response(narration);};
+  try {await generateBrowserScript(idea,research,analysis,5,'en');assert.equal(calls,1);} finally {globalThis.fetch=original;}
+});

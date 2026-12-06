@@ -9,7 +9,7 @@ export async function generateBrowserScript(idea: VideoIdea, research: ResearchR
   const summary = typeof idea.summary === 'string' ? idea.summary.slice(0, 300) : '';
   const direction = typeof analysis.recommendedDirection === 'string' ? analysis.recommendedDirection.slice(0, 300) : '';
   const scope = research.source === 'channel' ? 'These are the user’s own videos, not competitors or market research.' : 'Do not invent research evidence.';
-  const prompt = `Write a short complete YouTube voiceover script in ${language ? `the language ${language}` : "the same language as the title"}. ${scope}\nTitle: ${title}\nHook: ${hook}\nSummary: ${summary}\nResearch video titles: ${titles}\nDirection: ${direction}\nFor factual or historical topics, do not invent facts; acknowledge uncertainty. Write a complete script with a beginning, middle, and ending. ${durationMinutes ? `Aim for approximately ${Math.round(durationMinutes * 145)} words for ${durationMinutes} minutes if possible.` : "180-250 words total."} Return only the exact spoken narration as plain text in 3 or 4 paragraphs. No JSON, headings, quotation marks, directions, sound effects, or explanations.`;
+  const prompt = `Write a complete original YouTube voiceover script in ${language ? `the language ${language}` : "the same language as the title"}. ${scope}\nTitle: ${title}\nHook: ${hook}\nSummary: ${summary}\nResearch video titles: ${titles}\nDirection: ${direction}\nFor factual or historical topics, do not invent facts; acknowledge uncertainty. Start with a compelling specific hook. Build a clear beginning, middle and ending with concrete details supported by evidence, natural transitions and no filler. Do not copy video titles or invent quotations or events. ${durationMinutes ? `Aim for approximately ${Math.round(durationMinutes * 145)} words for ${durationMinutes} minutes if possible.` : "180-250 words total."} Return only the exact spoken narration as plain text in 3 or 4 paragraphs. No JSON, headings, quotation marks, directions, sound effects, or explanations.`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 45_000);
   let response: Response;
@@ -17,7 +17,7 @@ export async function generateBrowserScript(idea: VideoIdea, research: ResearchR
     response = await fetch('https://text.pollinations.ai/', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       credentials: 'omit', referrerPolicy: 'no-referrer', signal: controller.signal,
-      body: JSON.stringify({ model: 'openai-fast', messages: [{ role: 'user', content: prompt }], max_tokens: durationMinutes ? Math.min(6000, Math.max(900, Math.ceil(durationMinutes * 210))) : 900 }),
+      body: JSON.stringify({ model: 'openai-fast', messages: [{ role: 'user', content: prompt }], max_tokens: durationMinutes ? Math.min(6000, Math.max(900, Math.ceil(durationMinutes * 300 + 200))) : 900 }),
     });
   } catch {
     throw new Error('Pollinations bilan bog‘lanib bo‘lmadi. Internetni tekshirib, keyinroq qayta urinib ko‘ring.');

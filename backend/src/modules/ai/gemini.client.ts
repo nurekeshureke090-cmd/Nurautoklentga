@@ -703,7 +703,13 @@ export class GeminiClient {
     options: GenerateOptions = {}
   ): Promise<T & { _usage?: { promptTokens: number; candidatesTokens: number; totalTokens: number } }> {
     const response = await this.generate(systemPrompt, userPrompt, options);
-    return this.parseJSON<T>(response);
+    try { return this.parseJSON<T>(response); }
+    catch (error) {
+      // Preserve provider identity when the anonymous service returns invalid JSON,
+      // so the caller can offer the browser fallback without hiding other errors.
+      if (response.provider === 'pollinations') throw new Error('Bepul matn xizmati yaroqli JSON qaytarmadi');
+      throw error;
+    }
   }
 
   parseJSON<T>(response: GenerateResponse): T & { _usage?: { promptTokens: number; candidatesTokens: number; totalTokens: number } } {

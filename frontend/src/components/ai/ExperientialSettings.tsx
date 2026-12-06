@@ -28,7 +28,7 @@ export default function ExperientialSettings() {
   return <details className="rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6">
     <summary className="cursor-pointer font-semibold text-white"><span>Matn AI · Experiential Labs gateway</span><span className="mt-2 block text-sm font-normal text-gray-300" role="status">{settings.enabled ? <>Tanlangan: <strong className="text-violet-300">Experiential · {settings.model || 'model kiritilmagan'}</strong>{!settings.key.trim() && ' — API kalit kiritilmagan'}</> : 'Tanlangan: standart AI (server sozlamalari)'}</span></summary>
     <div className="mt-4 space-y-3 text-sm text-gray-300">
-      <p>Experiential yoqilganida xato chiqsa, Gemini yoki boshqa xizmatga avtomatik o‘tilmaydi.</p>
+      <p>Experiential yoqilganida xato chiqsa, Gemini yoki boshqa xizmatga avtomatik o‘tilmaydi. Pollinations bepul zaxirasidan foydalanish uchun Experiential belgisini olib tashlang; standart AI mavjudligiga qarab ishlaydi.</p>
       <p>Yoqilsa, tadqiqot tahlili, g‘oyalar va ssenariy shu gatewayga yuboriladi. Har bir yaratish pullik bo‘lishi mumkin; mavjud loyihalarni ko‘rish to‘lov qilmaydi. Model mavjudligi hisobingizga bog‘liq.</p>
       <label className="flex items-center gap-2"><input type="checkbox" checked={settings.enabled} onChange={e => change({enabled: e.target.checked})}/> Experiential ni yoqish va yaratiladigan so‘rovlar xarajatini qabul qilish</label>
       <label className="block">Yangi API kalit (chatga yubormang)<input className={input} type="password" autoComplete="off" value={settings.key} onChange={e => change({key: e.target.value})}/></label>

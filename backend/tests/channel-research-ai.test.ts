@@ -8,9 +8,9 @@ test('AI receives channel-only evidence and is told not to invent competitor fin
   const previous = process.env.GUEST_MODE;
   process.env.GUEST_MODE = 'true';
   const oldGenerate = GeminiClient.prototype.generateJSON;
-  let prompt = '';
-  GeminiClient.prototype.generateJSON = async <T>(_system: string, user: string): Promise<T> => {
-    prompt = user;
+  let prompt = ''; let compact = ''; let retry: unknown;
+  GeminiClient.prototype.generateJSON = async <T>(_system: string, user: string, options?: any): Promise<T> => {
+    prompt = user; compact = options?.pollinationsPrompt?.userPrompt ?? ''; retry = options?.retryRateLimit;
     return { marketSummary: 'Tarixiy hikoyalar', successfulPatterns: [], avoidPatterns: [], contentGaps: [], recommendedDirection: 'Tarix', audienceProfile: '', confidence: 0.5 } as T;
   };
   const server = createApp().listen(0, '127.0.0.1');
@@ -26,9 +26,33 @@ test('AI receives channel-only evidence and is told not to invent competitor fin
     assert.match(prompt, /Vault & Verse/);
     assert.match(prompt, /Do not claim to have analyzed competitors/);
     assert.match(prompt, /Ancient History/);
+    assert.match(compact, /Ancient History/);
+    assert.match(compact, /Do not claim competitor/);
+    assert.equal(retry, false);
   } finally {
     await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
     GeminiClient.prototype.generateJSON = oldGenerate;
     if (previous === undefined) delete process.env.GUEST_MODE; else process.env.GUEST_MODE = previous;
   }
+});
+
+test('analysis marks only anonymous Pollinations failures as eligible for browser fallback', async () => {
+  const previous=process.env.GUEST_MODE, oldFree=process.env.FREE_TEXT_FALLBACK;process.env.GUEST_MODE='true'; delete process.env.FREE_TEXT_FALLBACK;
+  const original=GeminiClient.prototype.generateJSON;let calls=0;
+  GeminiClient.prototype.generateJSON=async()=>{calls++;throw new Error('Bepul matn xizmati 402');};
+  const server=createApp().listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('listening',r));
+  try {
+    const addr=server.address();assert.ok(addr&&typeof addr!=='string');const jwt=generateAccessToken({userId:1,email:'guest@nurauto.local',googleId:'guest-user'});
+    const research={niche:'History',language:'en',videoCount:1,averageViews:1,averageLikes:0,averageComments:0,keywords:[],titlePatterns:[],competitors:[],videos:[{title:'History',viewCount:1}],generatedAt:'2026-01-01'};
+    const send=(headers:Record<string,string>={})=>fetch(`http://127.0.0.1:${addr.port}/ai/analyze`,{method:'POST',headers:{authorization:`Bearer ${jwt}`,'content-type':'application/json',...headers},body:JSON.stringify({research})});
+    let res=await send();assert.equal(res.status,503);assert.equal(((await res.json()) as any).code,'POLLINATIONS_ANALYSIS_FALLBACK');assert.equal(calls,1);
+    res=await send({'x-nurauto-provider':'experiential','x-experiential-key':'fake-key','x-experiential-model':'model-a'});assert.notEqual(((await res.json()) as any).code,'POLLINATIONS_ANALYSIS_FALLBACK');assert.equal(calls,2);
+  } finally {GeminiClient.prototype.generateJSON=original;if(previous===undefined)delete process.env.GUEST_MODE;else process.env.GUEST_MODE=previous;if(oldFree===undefined)delete process.env.FREE_TEXT_FALLBACK;else process.env.FREE_TEXT_FALLBACK=oldFree;await new Promise<void>(r=>server.close(()=>r()));}
+});
+
+test('malformed Pollinations analysis is identified for safe fallback without another generation', async () => {
+  const old=GeminiClient.prototype.generate;let calls=0;
+  GeminiClient.prototype.generate=async()=>{calls++;return {provider:'pollinations',text:'not valid JSON'};};
+  try {await assert.rejects(new GeminiClient({apiKey:'',model:'test'}).generateJSON('system','user'),/Bepul matn xizmati.*JSON/);assert.equal(calls,1);}
+  finally {GeminiClient.prototype.generate=old;}
 });

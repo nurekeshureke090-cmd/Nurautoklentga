@@ -86,3 +86,17 @@ test('Gemini fallback sends the shorter prompt to Pollinations', async () => {
     if (oldFallback === undefined) delete process.env.FREE_TEXT_FALLBACK; else process.env.FREE_TEXT_FALLBACK = oldFallback;
   }
 });
+
+test('long free narration keeps the ending and avoids truncating oversized paragraphs', async () => {
+  const { ScriptService } = await import('../src/modules/script/script.service.js');
+  const service = new ScriptService(new GeminiClient({apiKey:'',model:'test'}));
+  const paragraphs = Array.from({length: 24}, (_, i) => `Paragraph ${i} has important narration and a memorable meaningful ending.`);
+  let script = service.prepareNarration(idea as any, paragraphs.join('\n\n'));
+  assert.match(script.structure.map(x=>x.audio).join(' '), /Paragraph 23 has important narration/);
+  assert.ok(script.structure.length <= 20);
+  const long = Array.from({length: 2200}, (_,i)=>`word${i}`).join(' ');
+  script = service.prepareNarration(idea as any,long);
+  assert.match(script.structure.at(-1)!.audio,/word2199/);
+  assert.equal(script.metadata.wordCount,2200);
+  assert.ok(script.structure.every(p=>p.audio.length<=9000));
+});

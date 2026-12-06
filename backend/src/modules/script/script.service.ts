@@ -46,7 +46,7 @@ export class ScriptService {
           pollinationsPrompt: {
             systemPrompt: 'You are a YouTube scriptwriter. Return only spoken narration in plain text.',
             userPrompt: this.promptBuilder.buildFreePrompt(request.idea, request.research, request.analysis, request.durationMinutes, request.language),
-            maxOutputTokens: request.durationMinutes ? Math.min(6000, Math.max(900, Math.ceil(request.durationMinutes * 210))) : 900,
+            maxOutputTokens: request.durationMinutes ? Math.min(6000, Math.max(900, Math.ceil(request.durationMinutes * 300 + 200))) : 900,
             plainText: true,
           },
         }
@@ -88,11 +88,24 @@ export class ScriptService {
       throw new Error('Invalid script: no usable narration');
     }
     const paragraphs = narration.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
-    const parts = paragraphs.length > 1 ? paragraphs : [narration];
+    // Keep every paragraph: the old slice(0, 20) silently dropped endings.
+    // Group many short paragraphs and split exceptionally long blocks before
+    // prepareScript's per-part size limit, without cutting ordinary words.
+    const batch = Math.max(1, Math.ceil(paragraphs.length / 20));
+    const parts: string[] = [];
+    for (let i = 0; i < paragraphs.length; i += batch) {
+      let block = paragraphs.slice(i, i + batch).join('\n\n');
+      while (block.length > 9000) {
+        const at = block.lastIndexOf(' ', 9000);
+        const cut = at > 4500 ? at : 9000;
+        parts.push(block.slice(0, cut).trim()); block = block.slice(cut).trim();
+      }
+      if (block) parts.push(block);
+    }
     return this.prepareScript({
       title: idea.title,
       hook: typeof idea.hook === 'string' ? idea.hook : '',
-      structure: parts.slice(0, 20).map((audio, index) => {
+      structure: parts.map((audio, index) => {
         const content = audio.split(/(?<=[.!?])\s/)[0].slice(0, 300);
         return {
           type: index === 0 ? 'intro' : index === parts.length - 1 ? 'conclusion' : `story_${index}`,

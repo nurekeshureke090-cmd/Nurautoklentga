@@ -17,6 +17,7 @@ import {
 import { DEMO, demoRespond, demoAudioLanguages } from './demo';
 import { uz } from './translations';
 import { generateBrowserIdeas } from './pollinations-ideas';
+import { generateBrowserAnalysis } from './pollinations-analysis';
 import { generateBrowserScript } from './pollinations-script';
 import { fetchChannelInsight, fetchTranscript, testYouTubeKey } from '@/lib/youtube/client';
 import { fetchMyChannel, fetchMyVideos, loadToken } from '@/lib/youtube/oauth';
@@ -705,11 +706,18 @@ export const aiApi = {
   async uploadMetadata(title: string, script: string): Promise<{title: string; description: string; tags: string[]}> { return apiFetch('/ai/experiential/upload-metadata', { method: 'POST', body: JSON.stringify({ title, script }) }); },
   async experientialModels(): Promise<{ models: string[] }> { return apiFetch('/ai/experiential/models', { method: 'GET' }); },
   async analyze(research: ResearchResult, signal?: AbortSignal): Promise<AIAnalysisResponse> {
-    return apiFetch('/ai/analyze', {
-      method: 'POST',
-      body: JSON.stringify({ research }),
-      signal,
-    });
+    try {
+      return await apiFetch('/ai/analyze', {
+        method: 'POST',
+        body: JSON.stringify({ research }),
+        signal,
+      });
+    } catch (error) {
+      if (signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
+      const data = error instanceof ApiError ? error.data as { code?: string } | undefined : undefined;
+      if (data?.code !== 'POLLINATIONS_ANALYSIS_FALLBACK') throw error;
+      return generateBrowserAnalysis(research, signal);
+    }
   },
 };
 
