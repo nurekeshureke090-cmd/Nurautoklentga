@@ -3,6 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { google } from 'googleapis';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createYouTubeMarketingServer, READ_TOOLS, NICHES } from '@/server/youtube-marketing/server.mjs';
+import { createComposioSession, createReadOnlyYouTubeAuth, hasActiveYoutube } from '@/server/composio/youtube';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,16 +34,36 @@ export async function POST(request: Request) {
   if ((tool === 'validate_topic_videos' && duration === null) || (duration !== null && (!['research_competitor_channels','validate_topic_videos'].includes(tool) || !['any','medium','long'].includes(duration)))) return reply('Video davomiyligi noto‘g‘ri.', 400);
   const query = new URL(request.url).searchParams.get('query');
   if (tool === 'validate_topic_videos' ? !query || query.trim().length < 2 || query.length > 120 : query !== null) return reply('Qidiruv so‘zi noto‘g‘ri.', 400);
+  const videoId = new URL(request.url).searchParams.get('videoId');
+  if (tool === 'get_video_retention' ? !videoId || !/^[A-Za-z0-9_-]{11}$/.test(videoId) : videoId !== null) return reply('Video ID noto‘g‘ri.', 400);
   const streaming = new URL(request.url).searchParams.get('stream');
   if (streaming !== null && (streaming !== '1' || tool !== 'research_competitor_channels')) return reply('Oqim parametri noto‘g‘ri.', 400);
-  const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,4096})$/)?.[1];
-  if (!token) return reply('Google ruxsati topilmadi. Kanalni qayta ulang.', 401);
-  const auth = new google.auth.OAuth2();
-  auth.setCredentials({ access_token: token });
+  const provider = request.headers.get('x-nurauto-youtube-provider');
+  if (provider && provider !== 'composio') return reply('YouTube ulanish turi noto‘g‘ri.', 400);
+  let auth: unknown;
+  if (provider === 'composio') {
+    if (!['search_niche_videos', 'research_competitor_channels', 'validate_topic_videos', 'get_channel_overview', 'get_all_videos', 'get_video_retention'].includes(tool)) return reply('Bu vosita Composio sinovida mavjud emas.', 400);
+    try {
+      const {session} = await createComposioSession(request.headers.get('authorization'), tool === 'get_video_retention');
+      if (!await hasActiveYoutube(session)) return reply('Composio orqali YouTube’ni ulang va holatini tekshiring.', 401);
+      auth = createReadOnlyYouTubeAuth(session);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : '';
+      if (reason === 'AUTH_REQUIRED') return reply('Shaxsiy hisob bilan saytga kiring. Mehmon hisobi qo‘llanmaydi.', 401);
+      if (reason === 'NOT_CONFIGURED' || reason === 'YOUTUBE_CONFIG_REQUIRED') return reply('Composio sozlamasi yoki talab qilinadigan YouTube/Analytics scope tasdiqlanmadi.', 503);
+      return reply('Composio ulanishini tekshirib bo‘lmadi.', 502);
+    }
+  } else {
+    const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,4096})$/)?.[1];
+    if (!token) return reply('Google ruxsati topilmadi. Kanalni qayta ulang.', 401);
+    const directAuth = new google.auth.OAuth2();
+    directAuth.setCredentials({ access_token: token });
+    auth = directAuth;
+  }
   const server = createYouTubeMarketingServer(auth);
   const client = new Client({ name: 'nurauto-studio', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const args = tool === 'validate_topic_videos' ? {query:query!, days:Number(daysParam), duration:duration!} : tool === 'research_competitor_channels' ? { niche: niche!, days: Number(daysParam), ...(duration ? { duration } : {}) } : tool === 'search_niche_videos' ? { niche: niche! } : {};
+  const args = tool === 'get_video_retention' ? {videoId: videoId!} : tool === 'validate_topic_videos' ? {query:query!, days:Number(daysParam), duration:duration!} : tool === 'research_competitor_channels' ? { niche: niche!, days: Number(daysParam), ...(duration ? { duration } : {}) } : tool === 'search_niche_videos' ? { niche: niche! } : {};
   if (streaming === '1') {
     const encoder = new TextEncoder();
     let open = true;

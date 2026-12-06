@@ -56,6 +56,7 @@ interface SettingsContextType {
   hasService: (k: 'openrouter' | 'googleFlow' | 'unlimitedVeo' | 'nurVoice') => boolean;
   apiKeys: ApiKeys;
   setApiKey: (k: keyof ApiKeys, v: string) => void;
+  mergeCloudSettings: (settings: Record<string, unknown>) => void;
   voices: SavedVoice[];
   addVoice: (v: Omit<SavedVoice, 'id' | 'createdAt'>) => void;
   removeVoice: (id: string) => void;
@@ -161,6 +162,31 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const setLicenseKey = useCallback((licenseKey: string) => setState((s) => ({ ...s, licenseKey })), []);
   const setApiKey = useCallback((k: keyof ApiKeys, v: string) => setState((s) => ({ ...s, apiKeys: { ...s.apiKeys, [k]: v } })), []);
 
+  const restoredFingerprint = useRef('');
+  /** Restore missing connection fields only; never replace existing local values. */
+  const mergeCloudSettings = useCallback((cloud: Record<string, unknown>) => setState(current => {
+    const incoming = cloud.apiKeys && typeof cloud.apiKeys === 'object' && !Array.isArray(cloud.apiKeys) ? cloud.apiKeys as Record<string, unknown> : {};
+    const apiKeys = { ...current.apiKeys };
+    for (const key of Object.keys(apiKeys) as Array<keyof ApiKeys>) {
+      if (!apiKeys[key] && typeof incoming[key] === 'string') apiKeys[key] = incoming[key] as string;
+    }
+    if (apiKeys.geminiKey !== current.apiKeys.geminiKey || apiKeys.groqKey !== current.apiKeys.groqKey) restoredFingerprint.current = `${apiKeys.geminiKey.trim()}|${apiKeys.groqKey.trim()}`;
+    const voices = [...current.voices];
+    if (Array.isArray(cloud.voices)) for (const item of cloud.voices) {
+      if (item && typeof item === 'object' && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.voiceId === 'string' && typeof item.language === 'string' && typeof item.createdAt === 'number' && !voices.some(v=>v.id===item.id)) voices.push(item as SavedVoice);
+    }
+    const characters = [...current.characters];
+    if (Array.isArray(cloud.characters)) for (const item of cloud.characters) {
+      if (item && typeof item === 'object' && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.createdAt === 'number' && !characters.some(c=>c.id===item.id)) characters.push({id:item.id,name:item.name,createdAt:item.createdAt,imageDataUrl:''});
+    }
+    // Restore preferences only where the current value is still the default.
+    const language = current.language === DEFAULTS.language && ['uz','ru','en'].includes(String(cloud.language)) ? cloud.language as AppLanguage : current.language;
+    const theme = current.theme === DEFAULTS.theme && ['dark','light','system'].includes(String(cloud.theme)) ? cloud.theme as AppTheme : current.theme;
+    return { ...current, apiKeys, voices, characters, language, theme,
+      workingFolder:current.workingFolder === DEFAULTS.workingFolder && typeof cloud.workingFolder === 'string' ? cloud.workingFolder : current.workingFolder,
+      licenseKey:current.licenseKey || (typeof cloud.licenseKey === 'string' ? cloud.licenseKey : '') };
+  }), []);
+
   const addVoice = useCallback((v: Omit<SavedVoice, 'id' | 'createdAt'>) => {
     setState((s) => ({
       ...s,
@@ -196,6 +222,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     if (!gemini && !groq) return;
 
     const fingerprint = `${gemini}|${groq}`;
+    if (restoredFingerprint.current === fingerprint) { restoredFingerprint.current = ''; syncedRef.current = fingerprint; return; }
     if (syncedRef.current === fingerprint) return;
 
     const timer = setTimeout(() => {
@@ -203,7 +230,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       // `geminiKey` — serverdagi umumiy matn kaliti (Gemini yoki bepul Groq),
       // `groqKey` — Groq zaxirasi uchun alohida
       settingsApi
-        .saveAiKeys({ geminiKey: gemini || groq, groqKey: groq })
+        .saveAiKeys({ ...(gemini ? {geminiKey:gemini} : {}), ...(groq ? {groqKey:groq} : {}) })
         .catch(() => {
           // serverga yozilmasa ham UI ishlashda davom etadi (keyingi o'zgarishda qayta urinadi)
           syncedRef.current = '';
@@ -241,6 +268,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         hasService,
         apiKeys: state.apiKeys,
         setApiKey,
+        mergeCloudSettings,
         voices: state.voices,
         addVoice,
         removeVoice,

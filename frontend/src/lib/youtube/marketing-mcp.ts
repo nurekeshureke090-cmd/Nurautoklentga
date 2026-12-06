@@ -1,7 +1,50 @@
 import { isYouTubeConnected } from '@/lib/api';
 import { buildChannelResearch } from '@/lib/youtube/channel-research';
 import { loadToken } from '@/lib/youtube/oauth';
+import { getAccessToken } from '@/lib/security';
 import type { YouTubeVideo, ResearchResult } from '@/types';
+
+export type YouTubeProvider = 'google' | 'composio';
+function providerHeaders(provider: YouTubeProvider): Record<string, string> {
+  if (provider === 'composio') {
+    const token = getAccessToken();
+    if (!token) throw new Error('Composio uchun saytga shaxsiy hisob bilan kiring.');
+    return { Authorization: `Bearer ${token}`, 'X-Nurauto-YouTube-Provider': 'composio' };
+  }
+  const token = isYouTubeConnected() ? loadToken() : null;
+  if (!token) throw new Error('MCP uchun Google ruxsatini ulang.');
+  return { Authorization: `Bearer ${token.accessToken}` };
+}
+
+type ComposioStatus = { connected: boolean; scopes: string[]; url?: string };
+export async function composioYouTube(action: 'status' | 'connect', expectedScopes?: string[]): Promise<ComposioStatus> {
+  const token = getAccessToken();
+  if (!token) throw new Error('Composio uchun saytga shaxsiy hisob bilan kiring.');
+  const response = await fetch(`/api/composio-youtube?action=${action}`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, ...(action === 'connect' ? {'Content-Type':'application/json'} : {}) }, ...(action === 'connect' ? {body: JSON.stringify({scopes:expectedScopes})} : {}), cache: 'no-store' });
+  const result = await response.json().catch(() => null) as { connected?: boolean; scopes?: unknown; url?: string; error?: string } | null;
+  if (!response.ok || typeof result?.connected !== 'boolean' || !Array.isArray(result.scopes) || !result.scopes.every(x=>typeof x==='string')) throw new Error(result?.error || 'Composio holati olinmadi.');
+  return { connected: result.connected, scopes: result.scopes as string[], ...(result.url ? { url: result.url } : {}) };
+}
+
+/** Always show the exact server-validated OAuth scopes before starting a new connection. */
+export async function connectComposioWithConsent(): Promise<ComposioStatus | null> {
+  const current = await composioYouTube('status');
+  if (current.connected) return current;
+  const scopes=current.scopes.map(scope=>scope.replace('https://www.googleapis.com/auth/','')).join('\n• ');
+  if (!window.confirm(`Google orqali Composio uchun quyidagi ruxsatlar so‘raladi:\n\n• ${scopes}\n\nKeng ruxsatlar upload yoki kanalni o‘zgartirishga ham imkon berishi mumkin. Saytning ushbu Composio sinovi hozir faqat o‘qiydi; ammo ruxsatlar Composio va Google hisobiga ham tegishli. Google oynasida tekshirib, rozi bo‘lsangiz davom eting.`)) return null;
+  return composioYouTube('connect',current.scopes);
+}
+
+export type OwnVideo = { id: string; title: string; duration: string; publishedAt: string; thumbnail?: string };
+export type RetentionReport = { videoId: string; title: string; durationSeconds: number; startDate: string; endDate: string; columnHeaders: Array<{name:string}>; rows: Array<Array<string | number>> };
+export async function retentionMcp(tool: 'get_channel_overview' | 'get_all_videos' | 'get_video_retention', provider: YouTubeProvider, videoId?: string, signal?: AbortSignal): Promise<unknown> {
+  const params = new URLSearchParams({tool});
+  if (videoId) params.set('videoId', videoId);
+  const response = await fetch(`/marketing-mcp?${params}`, {method:'POST',headers:providerHeaders(provider),cache:'no-store',signal});
+  const result = await response.json().catch(()=>null) as {error?:string;data?:unknown}|null;
+  if (!response.ok || !result || !('data' in result)) throw new Error(result?.error || 'YouTube retention ma’lumotini olib bo‘lmadi.');
+  return result.data;
+}
 
 export type MarketingTool = 'get_channel_overview' | 'get_all_videos' | 'get_analytics_over_time' | 'get_top_videos_analytics' | 'get_audience_demographics' | 'get_traffic_sources' | 'analyze_and_suggest_topics' | 'search_niche_videos' | 'research_competitor_channels';
 
@@ -51,11 +94,10 @@ export type MarketVideoPreview = Pick<NonNullable<ResearchResult['videos']>[numb
 export type MarketProgress = { completed: number; total: number; channelId: string; videos: MarketVideoPreview[] };
 
 /** The same MCP tool streams real search results while the bounded sample is built. */
-export async function streamCompetitorResearch(niche: string, days: number, onProgress: (update: MarketProgress) => void, signal?: AbortSignal, duration: 'any' | 'medium' | 'long' = 'any'): Promise<CompetitorAnalysis> {
-  const token = isYouTubeConnected() ? loadToken() : null;
-  if (!token) throw new Error('MCP uchun Google ruxsatini ulang.');
+export async function streamCompetitorResearch(niche: string, days: number, onProgress: (update: MarketProgress) => void, signal?: AbortSignal, duration: 'any' | 'medium' | 'long' = 'any', provider: YouTubeProvider = 'google'): Promise<CompetitorAnalysis> {
+  const headers = providerHeaders(provider);
   const query = new URLSearchParams({ tool: 'research_competitor_channels', niche, days: String(days), duration, stream: '1' });
-  const response = await fetch(`/marketing-mcp?${query}`, { method:'POST', headers:{ Authorization:`Bearer ${token.accessToken}` }, cache:'no-store', signal });
+  const response = await fetch(`/marketing-mcp?${query}`, { method:'POST', headers, cache:'no-store', signal });
   if (!response.ok) {
     const result = await response.json().catch(() => null) as {error?: string} | null;
     throw new Error(result?.error || 'MCP ulanishi amalga oshmadi.');
@@ -95,11 +137,10 @@ export async function streamCompetitorResearch(niche: string, days: number, onPr
   } finally { reader.releaseLock(); }
 }
 
-export async function validateTopicVideos(query: string, days: number, duration: 'any' | 'medium' | 'long', signal?: AbortSignal): Promise<NonNullable<ResearchResult['videos']>> {
-  const token = isYouTubeConnected() ? loadToken() : null;
-  if (!token) throw new Error('MCP uchun Google ruxsatini ulang.');
+export async function validateTopicVideos(query: string, days: number, duration: 'any' | 'medium' | 'long', signal?: AbortSignal, provider: YouTubeProvider = 'google'): Promise<NonNullable<ResearchResult['videos']>> {
+  const headers = providerHeaders(provider);
   const params = new URLSearchParams({tool:'validate_topic_videos', query:query.slice(0,120), days:String(days), duration});
-  const response = await fetch(`/marketing-mcp?${params}`, {method:'POST', headers:{Authorization:`Bearer ${token.accessToken}`}, cache:'no-store', signal});
+  const response = await fetch(`/marketing-mcp?${params}`, {method:'POST', headers, cache:'no-store', signal});
   const result = await response.json().catch(()=>null) as {error?:string;data?:{videos?:unknown}} | null;
   if (!response.ok) throw new Error(result?.error || 'Mavzu qidiruvini tekshirib bo‘lmadi.');
   if (!Array.isArray(result?.data?.videos)) throw new Error('YouTube mavzu natijasi to‘liq emas.');

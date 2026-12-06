@@ -1,3 +1,4 @@
+import { nicheLabel } from '../research/niche-label.js';
 import { GeminiClient } from '../ai/gemini.client.js';
 import { VideoIdeaPromptBuilder } from './prompts/video-idea.prompt.js';
 import { VideoIdeaScorer } from './video-idea.scorer.js';
@@ -24,7 +25,7 @@ export class VideoIdeaService {
     const startTime = Date.now();
 
     logger.info('Starting video idea generation', {
-      niche: request.research.niche,
+      niche: nicheLabel(request.research.niche),
       videoCount: request.research.videoCount,
     });
 
@@ -53,13 +54,13 @@ export class VideoIdeaService {
 
       const result = this.prepareIdeas(request, response.ideas);
       logger.info('Video ideas generated successfully', {
-        niche: request.research.niche, totalIdeas: result.ideas.length, executionTime: Date.now() - startTime,
+        niche: nicheLabel(request.research.niche), totalIdeas: result.ideas.length, executionTime: Date.now() - startTime,
       });
       return result;
     } catch (error) {
       const executionTime = Date.now() - startTime;
       logger.error('Failed to generate video ideas', {
-        niche: request.research.niche,
+        niche: nicheLabel(request.research.niche),
         error: error instanceof Error ? error.message : 'Unknown error',
         executionTime,
       });

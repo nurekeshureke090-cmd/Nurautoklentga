@@ -6,29 +6,32 @@ import { aiApi, videoIdeasApi, setYouTubeConnected } from '@/lib/api';
 import { googleClientId, startGoogleOAuth } from '@/lib/youtube/oauth';
 import { defaultFlowStyleForNiche } from '@/lib/flow-extension';
 import { studioWorkFromMarket, saveStudioWork } from '@/lib/unified-studio';
-import { streamCompetitorResearch, validateTopicVideos, type CompetitorAnalysis, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
+import { streamCompetitorResearch, validateTopicVideos, composioYouTube, connectComposioWithConsent, type YouTubeProvider, type CompetitorAnalysis, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
 import MarketVideoGrid from './MarketVideoGrid';
 import { groundedIdea, lifetimeViewsPerDay, matchingTopicVideos, topicEvidenceMetrics } from '@/lib/grounded-idea';
 import type { AIAnalysisResponse, ResearchResult, VideoIdea } from '@/types';
 
-const niches = [{ id:'history', name:'Tarix' },{ id:'war_stories', name:'Urush hikoyalari' },{ id:'horror', name:'Qo‘rqinchli hikoyalar' },{ id:'horror_espanol', name:'Ispancha qo‘rqinchli hikoyalar' }];
+const niches = [{ id:'history', name:'Tarix' },{ id:'vault_verse', name:'2D Animation' },{ id:'war_stories', name:'Urush hikoyalari' },{ id:'horror', name:'Qo‘rqinchli hikoyalar' },{ id:'horror_espanol', name:'Ispancha qo‘rqinchli hikoyalar' }];
 type Duration = 'any' | 'medium' | 'long';
-type PartialResult = { niche:string; days:number; duration:Duration; market:CompetitorAnalysis; analysis?:AIAnalysisResponse; idea?:VideoIdea; candidate?:VideoIdea; sources?:NonNullable<ResearchResult['videos']>; topicVideos?:NonNullable<ResearchResult['videos']> };
+type PartialResult = { provider:YouTubeProvider; niche:string; days:number; duration:Duration; market:CompetitorAnalysis; analysis?:AIAnalysisResponse; idea?:VideoIdea; candidate?:VideoIdea; sources?:NonNullable<ResearchResult['videos']>; topicVideos?:NonNullable<ResearchResult['videos']> };
 const fmt=(value:number)=>new Intl.NumberFormat('en-US').format(value);
 
 export default function McpMarketAnalysis() {
   const router=useRouter();
   const [niche,setNiche]=useState('history'); const [days,setDays]=useState(30); const [duration,setDuration]=useState<Duration>('medium');
   const [data,setData]=useState<PartialResult|null>(null);
+  const [provider,setProvider]=useState<YouTubeProvider>('google');
+  const [composioStatus,setComposioStatus]=useState('Holati tekshirilmagan');
+  const [composioUrl,setComposioUrl]=useState('');
   const [previewVideos,setPreviewVideos]=useState<MarketVideoPreview[]>([]);
   const [searching,setSearching]=useState(false);
   const [busy,setBusy]=useState(false); const [stage,setStage]=useState(''); const [error,setError]=useState('');
   const active=useRef(false);
   const run=async(replaceIdea=false)=>{
     if (active.current) return;
-    const saved=data?.niche===niche && data.days===days && data.duration===duration && !data.idea ? data : null;
+    const saved=data?.provider===provider && data.niche===niche && data.days===days && data.duration===duration && !data.idea ? data : null;
     const previous=replaceIdea && saved ? {...saved,candidate:undefined,sources:undefined,topicVideos:undefined} : saved;
-    if (!window.confirm(previous ? 'Saqlangan MCP natijasi ishlatiladi. Mavzuni yana qidirish Google kvotasini sarflashi mumkin; zarur bo‘lsa ma’lumotlar tanlangan AI xizmatiga yuboriladi; kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?' : 'Tanlangan nisha uchun MCP YouTube’dagi 10 tagacha kanal va ularning shu davrda chiqqan ommabop videolarini qidiradi (13 tagacha YouTube qidiruv so‘rovi, taxminan 1300+ kvota birligi). Ochiq ma’lumotlar AI tahlil va g‘oya uchun yuboriladi; AI kvotasi yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
+    if (!window.confirm((provider === 'composio' ? 'Composio qidiruv so‘rovlari va YouTube natijalarini qayta ishlaydi; hisobingizdagi kvota yoki xarajat bo‘lishi mumkin. ' : '') + (previous ? 'Saqlangan MCP natijasi ishlatiladi. Mavzuni yana qidirish Google kvotasini sarflashi mumkin; zarur bo‘lsa ma’lumotlar tanlangan AI xizmatiga yuboriladi; kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?' : 'Tanlangan nisha uchun MCP YouTube’dagi 10 tagacha kanal va ularning shu davrda chiqqan ommabop videolarini qidiradi (13 tagacha YouTube qidiruv so‘rovi, taxminan 1300+ kvota birligi). Ochiq ma’lumotlar AI tahlil va g‘oya uchun yuboriladi; AI kvotasi yoki xarajat bo‘lishi mumkin. Davom etilsinmi?'))) return;
     active.current=true; setBusy(true); setError('');
     if (!previous) { setData(null); setPreviewVideos([]); }
     try {
@@ -43,9 +46,9 @@ export default function McpMarketAnalysis() {
             for (const video of update.videos) items.set(video.videoId, video);
             return Array.from(items.values()).slice(0,50);
           });
-        }, undefined, duration);
+        }, undefined, duration, provider);
         setSearching(false);
-        current={niche,days,duration,market}; setData(current);
+        current={provider,niche,days,duration,market}; setData(current);
       }
       if (!current.analysis) {
         setStage('Topilgan ma’lumotlar AI bilan tahlil qilinmoqda…');
@@ -61,7 +64,7 @@ export default function McpMarketAnalysis() {
       }
       if (!current.idea) {
         setStage('G‘oya mavzusi YouTube’da alohida qidirilib tekshirilmoqda…');
-        const found = await validateTopicVideos(current.candidate!.title, days, duration);
+        const found = await validateTopicVideos(current.candidate!.title, days, duration, undefined, provider);
         const matches = matchingTopicVideos(current.candidate!.title.slice(0,120), found);
         current={...current,topicVideos:matches}; setData(current);
         const evidence = topicEvidenceMetrics(matches, current.market.research.videos ?? []);
@@ -78,6 +81,13 @@ export default function McpMarketAnalysis() {
     try { setYouTubeConnected(true); if (!startGoogleOAuth(id)) setError('Google ulanishini boshlab bo‘lmadi.'); }
     catch (e) { setError(e instanceof Error ? e.message : 'Google ulanishini boshlab bo‘lmadi.'); }
   };
+  const composioAction=async(action:'status'|'connect')=>{
+    if (active.current) return;
+    active.current=true; setBusy(true); setError(''); setComposioUrl('');
+    try { const result=action==='connect' ? await connectComposioWithConsent() : await composioYouTube('status'); if (!result) return; setComposioStatus(result.connected ? 'YouTube ulangan' : 'YouTube hali ulanmagan'); if(result.url) setComposioUrl(result.url); }
+    catch(e) { setError(e instanceof Error ? e.message : 'Composio ulanmadi.'); }
+    finally {active.current=false;setBusy(false);}
+  };
   const transfer=async()=>{
     if (active.current || !data?.idea || !data.analysis) return;
     active.current=true; setBusy(true); setError('');
@@ -91,11 +101,14 @@ export default function McpMarketAnalysis() {
   return <section className="card space-y-4" aria-label="Nisha va raqobatchilar tahlili">
     <div><p className="text-xs font-bold text-yellow-400">NISHA TAHLILI · YOUTUBE MARKETING MCP</p><h2 className="mt-1 text-lg font-bold text-white">Kanallarni solishtirish va bitta video g‘oyasi</h2>
       <p className="mt-2 text-sm text-gray-300">Tanlangan nisha bo‘yicha qidiruvdan 10 tagacha kanal olinadi; har biridan nisha so‘zlari bilan qidirilgan va tanlangan davrda chiqqan 5 tagacha ommabop video solishtiriladi; YouTube qidiruvi ayrim aloqasiz natijalarni ham qaytarishi mumkin. Bu barcha YouTube kanallari emas, cheklangan namuna.</p></div>
+    <div className="space-y-2 rounded-lg border border-white/10 p-3 text-xs text-gray-300"><label>Ulanish usuli<select className="field-input mt-1 block" value={provider} disabled={busy} onChange={e=>{setProvider(e.target.value as YouTubeProvider);setData(null);setPreviewVideos([]);setError('');}}><option value="google">Google (mavjud ulanish)</option><option value="composio">Composio (sinov)</option></select></label>
+      {provider === 'composio' && <><p>Bu bo‘limda Composio ommaviy qidiruvni amalga oshiradi; o‘z kanalingiz retentioni alohida bo‘limda mavjud. Shaxsiy sayt hisobi va server sozlamasi kerak; mehmon hisobi ishlamaydi.</p><p>{composioStatus}</p><div className="flex flex-wrap gap-3"><button type="button" disabled={busy} className="text-yellow-300 underline" onClick={()=>void composioAction('connect')}>Composio orqali ulash</button><button type="button" disabled={busy} className="text-yellow-300 underline" onClick={()=>void composioAction('status')}>Ulanishni tekshirish</button>{composioUrl && <a className="text-yellow-300 underline" href={composioUrl} target="_blank" rel="noopener noreferrer">Composio ulanish oynasini ochish</a>}</div><p>Ulashdan keyin bu sahifaga qaytib, «Ulanishni tekshirish»ni bosing. Ulanishda so‘raladigan ruxsatlarni tekshiring: keng huquqlar kanalni boshqarish yoki yuklashga ham ruxsat berishi mumkin. Bu sinov faqat o‘qiydi.</p></>}
+    </div>
     <div className="flex flex-wrap items-end gap-3"><label className="text-xs text-gray-300">Nisha<select className="field-input mt-1 block" value={niche} disabled={busy} onChange={e=>setNiche(e.target.value)}>{niches.map(n=><option key={n.id} value={n.id}>{n.name}</option>)}</select></label>
       <label className="text-xs text-gray-300">Video chiqqan davr<select className="field-input mt-1 block" value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[7,14,30,90,365].map(d=><option value={d} key={d}>{d} kun</option>)}</select></label>
       <label className="text-xs text-gray-300">Video turi<select className="field-input mt-1 block" value={duration} disabled={busy} onChange={e=>setDuration(e.target.value as Duration)}><option value="medium">4–20 daqiqa (Shorts emas)</option><option value="long">20 daqiqadan uzun</option><option value="any">Barcha davomiyliklar, jumladan Shorts</option></select></label>
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void run()}>{data?.niche===niche && data.days===days && data.duration===duration && !data.idea?'Tahlilni davom ettirish':'Nishani tahlil qilish'}</button></div>
-    <p className="text-xs text-gray-400">Google YouTube brauzer ruxsati kerak. Boshqa kanallarning yopiq analitikasi, CTR yoki tomosha davomiyligi olinmaydi. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube sozlamalari</Link> · <button type="button" className="text-yellow-300 underline" disabled={busy} onClick={connect}>Google ruxsatini ulash</button></p>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void run()}>{data?.provider===provider && data.niche===niche && data.days===days && data.duration===duration && !data.idea?'Tahlilni davom ettirish':'Nishani tahlil qilish'}</button></div>
+    <p className="text-xs text-gray-400">{provider === 'google' ? 'Google YouTube brauzer ruxsati kerak. ' : 'Composio orqali ulangan YouTube ruxsati kerak. '}Boshqa kanallarning yopiq analitikasi, CTR yoki tomosha davomiyligi olinmaydi. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube sozlamalari</Link>{provider === 'google' && <> · <button type="button" className="text-yellow-300 underline" disabled={busy} onClick={connect}>Google ruxsatini ulash</button></>}</p>
     {stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}{error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {!data && (searching || previewVideos.length > 0) && <MarketVideoGrid videos={previewVideos} searching={searching}/>}
     {data && <div className="space-y-4 rounded-lg border border-white/10 p-4">

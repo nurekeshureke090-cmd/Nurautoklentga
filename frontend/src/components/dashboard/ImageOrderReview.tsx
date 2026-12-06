@@ -87,7 +87,7 @@ export default function ImageOrderReview({ image, script, onChange, voiceoverOve
     <div className="grid max-h-[32rem] grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4">
       {slots.map((slot, i) => {
         const part = script?.structure.find((entry) => entry.part === slot.part);
-        const voiceText = image.sceneFrames ? sceneTexts?.[i] : part ? narrationOf(part) : '';
+        const voiceText = image.sceneFrames ? sceneTexts?.[i] : image.images.find(p=>p.part === slot.part)?.shotNarrations?.[slot.shot] ?? (part ? narrationOf(part) : '');
         return <div key={`${slot.part}-${slot.shot}`} className="rounded-lg border border-white/10 p-2">
           <p className="mb-1 text-sm font-bold text-white">#{String(i + 1).padStart(2, '0')}{!image.sceneFrames && <> · {slot.part}-qism</>}</p>
           {slot.src.startsWith('data:video/') || slot.src.includes('/storage/videos/') ? <video src={imageFileUrl(slot.src)} controls preload="metadata" className="aspect-video w-full object-cover" /> : <img src={imageFileUrl(slot.src)} alt={`${i + 1}-kadr`} loading="lazy" className="aspect-video w-full object-cover" />}

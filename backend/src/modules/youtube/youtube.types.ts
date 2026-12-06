@@ -172,6 +172,11 @@ export interface ChannelAnalysisResult {
   nextActions: string[];
 }
 
+export const RetentionExplanationSchema = z.object({
+  title: z.string().max(300),
+  drops: z.array(z.object({ from: z.number().finite().min(0), to: z.number().finite().min(0), lossPoints: z.number().finite().min(0).max(1000), excerpt: z.string().max(400).nullable() })).min(1).max(5),
+});
+
 // Transkript tahlili request
 export const TranscriptAnalysisSchema = z.object({
   videoId: z.string().min(5),

@@ -1,6 +1,11 @@
 import { type NicheConfigs } from './research.types.js';
 
 export const NICHE_CONFIGS: NicheConfigs = {
+  vault_verse: {
+    id: 'vault_verse', name: '2D Animation', language: 'en',
+    searchKeywords: ['money history documentary', 'historical power and wealth', 'financial history', 'betrayal history documentary'],
+    competitorChannels: [], minViews: 50000, maxResults: 50,
+  },
   horror: {
     id: 'horror',
     name: 'Horror Stories',

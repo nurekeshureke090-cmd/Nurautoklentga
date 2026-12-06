@@ -98,6 +98,7 @@ router.post('/analyze-transcript', authenticate, youtubeController.analyzeTransc
  *         description: Video topilmadi yoki ma'lumot yetarli emas
  */
 router.post('/retention', authenticate, youtubeController.videoRetention);
+router.post('/retention-explain', authenticate, youtubeController.explainRetention);
 
 /**
  * @swagger

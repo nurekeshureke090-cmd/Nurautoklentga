@@ -122,6 +122,7 @@ export interface ResearchResult {
   titlePatterns: TitlePattern[];
   competitors: CompetitorAnalysis[];
   generatedAt: string;
+  vaultDirection?: { thesis: string; sources: string[] };
   sampling?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number };
 }
 
@@ -217,6 +218,7 @@ export interface Script {
   hook: string;
   structure: ScriptPart[];
   metadata: ScriptMetadata;
+  factCheck?: string[];
 }
 
 // Thumbnail
@@ -340,6 +342,7 @@ export interface ImagePart {
   /** Shu qism uchun barcha kadrlar — video yig'ishda ishlatiladi */
   shots?: string[];
   shotPrompts?: string[];
+  shotNarrations?: string[];
 }
 
 /** Response of POST /image/generate */

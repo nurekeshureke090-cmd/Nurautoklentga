@@ -52,10 +52,17 @@ export async function buildSynchronizedTimeline(
       audio.push({ part: part.part, src: audioSrc, startSec: cursor + duration, durationSec: length });
       duration += length;
     }
+    const beats = visual.shotNarrations;
+    const clean = (s: string) => s.trim().replace(/\s+/g, ' ');
+    if (beats && (beats.length !== shots.length || beats.some(b => typeof b !== 'string' || !b.trim()) || clean(beats.join(' ')) !== clean(narrationOf(part)))) throw new Error(`${part.part}-qism kadr matnlari ssenariyga mos emas.`);
+    const weights = beats?.map(b => b.trim().split(/\s+/).length) ?? shots.map(() => 1);
+    const total = weights.reduce((a,b)=>a+b,0);
+    let offset = 0;
     shots.forEach((shot, index) => {
-      const start = cursor + duration * index / shots.length;
-      const end = cursor + duration * (index + 1) / shots.length;
-      frames.push({ num: frames.length + 1, prompt: visual.shotPrompts?.[index] || visual.imagePrompt, src: resolveImage(shot), startSec: start, durationSec: end - start, sceneNum: part.part, voiceText: narrationOf(part) });
+      const start = cursor + duration * offset / total;
+      offset += weights[index]!;
+      const end = cursor + duration * offset / total;
+      frames.push({ num: frames.length + 1, prompt: visual.shotPrompts?.[index] || visual.imagePrompt, src: resolveImage(shot), startSec: start, durationSec: end - start, sceneNum: part.part, voiceText: beats?.[index] ?? narrationOf(part) });
     });
     cursor += duration;
   }

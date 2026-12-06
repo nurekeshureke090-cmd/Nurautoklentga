@@ -18,6 +18,7 @@ import {
   SunMoon,
 } from 'lucide-react';
 import ExperientialSettings from '@/components/ai/ExperientialSettings';
+import CloudBackup from '@/components/settings/CloudBackup';
 import StepHeader from '@/components/dashboard/StepHeader';
 import { ACCENTS } from '@/components/dashboard/accents';
 import { useSettings, type AppLanguage, type AppTheme } from '@/context/SettingsContext';
@@ -267,6 +268,7 @@ export default function SettingsPage() {
       {/* ── ULANISHLAR ── */}
       {tab === 'connections' && (
         <div className="space-y-4">
+          <CloudBackup/>
           <p className="text-[12px] text-[var(--text-tertiary)]">{t.apiKeys}</p>
           {CONNECTIONS.map((c) => {
             const val = apiKeys[c.key];

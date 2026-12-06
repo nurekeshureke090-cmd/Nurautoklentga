@@ -24,7 +24,7 @@ test('actual MCP protocol uses isolated auth instances and never enables write t
   const a = await connected(mockAuth('A')); const b = await connected(mockAuth('B'));
   try {
     const tools = (await a.client.listTools()).tools.map(x => x.name);
-    assert.equal(tools.length, 10);
+    assert.equal(tools.length, 11);
     for (const unsafe of ['update_video_seo', 'post_video_comment', 'set_video_thumbnail', 'upload_video']) assert.ok(!tools.includes(unsafe));
     const [ra, rb] = await Promise.all([a.client.callTool({name:'get_channel_overview', arguments:{}}), b.client.callTool({name:'get_channel_overview', arguments:{}})]);
     assert.equal(JSON.parse(ra.content[0].text).id, 'A'); assert.equal(JSON.parse(rb.content[0].text).id, 'B');
@@ -56,6 +56,10 @@ test('niche research uses selected niche via MCP and returns actual public video
     assert.equal(result.isError, undefined); const data = JSON.parse(result.content[0].text);
     assert.deepEqual(queries, ['hidden history','history documentary']);
     assert.equal(data.niche,'Uncover History'); assert.equal(data.videoCount,1); assert.equal(data.videos[0].viewCount,125); assert.equal(data.videos[0].channelTitle,'Channel');
+    queries.length = 0;
+    const vault = await x.client.callTool({name:'search_niche_videos', arguments:{niche:'vault_verse'}});
+    assert.equal(vault.isError, undefined); assert.equal(JSON.parse(vault.content[0].text).niche, '2D Animation');
+    assert.deepEqual(queries, ['money power history documentary','historical money power documentary']);
     const bad = await x.client.callTool({name:'search_niche_videos', arguments:{niche:'__proto__'}}); assert.equal(bad.isError,true);
     const wrong = await x.client.callTool({name:'search_niche_videos', arguments:{niche:'horror', extra:'x'}}); assert.equal(wrong.isError,true);
   } finally { await x.close(); }
@@ -105,5 +109,27 @@ test('topic validation performs a separate dated search with the selected durati
     assert.equal(result.isError,undefined); const data=JSON.parse(result.content[0].text); assert.equal(data.videos.length,2); assert.equal(data.videos[0].viewCount,460);
     assert.equal(calls[0].params.q,'Roman Hair Dye'); assert.equal(calls[0].params.videoDuration,'medium'); assert.equal(calls[0].params.maxResults,25); assert.ok(calls[0].params.publishedAfter);
     const bad=await x.client.callTool({name:'validate_topic_videos',arguments:{query:'x',days:14,duration:'medium'}}); assert.equal(bad.isError,true);
+  } finally {await x.close();}
+});
+
+
+test('retention checks ownership before querying private Analytics and validates video ID', async () => {
+  const calls=[]; let owner='channel-1';
+  const auth={request: async ({url,params})=>{
+    const u=String(url); calls.push({u,params});
+    if(u.includes('/channels')) return {data:{items:[{id:'channel-1'}]}};
+    if(u.includes('/videos')) return {data:{items:[{id:'abcdef12345',snippet:{channelId:owner,title:'Own video',publishedAt:'2025-01-02T00:00:00Z'},contentDetails:{duration:'PT2M30S'}}]}};
+    if(u.includes('youtubeanalytics.googleapis.com')) return {data:{columnHeaders:[{name:'elapsedVideoTimeRatio'},{name:'audienceWatchRatio'}],rows:[[0.01,1.2],[0.5,0.9],[0.99,0.5]]}};
+    throw new Error('unexpected');
+  }};
+  const x=await connected(auth);
+  try {
+    let r=await x.client.callTool({name:'get_video_retention',arguments:{videoId:'abcdef12345'}});
+    assert.equal(r.isError,undefined,JSON.stringify(r)); const result=JSON.parse(r.content[0].text);
+    assert.equal(result.durationSeconds,150);assert.equal(result.startDate,'2025-01-02');assert.equal(result.rows[0][1],1.2);
+    const q=calls.find(c=>c.u.includes('youtubeanalytics.googleapis.com'));assert.equal(q.params.ids,'channel==MINE');assert.equal(q.params.filters,'video==abcdef12345');assert.equal(q.params.metrics,'audienceWatchRatio');assert.equal(q.params.dimensions,'elapsedVideoTimeRatio');
+    calls.length=0;owner='other-channel';r=await x.client.callTool({name:'get_video_retention',arguments:{videoId:'abcdef12345'}});assert.equal(r.isError,true);assert.equal(calls.some(c=>c.u.includes('youtubeanalytics.googleapis.com')),false);
+    calls.length=0;r=await x.client.callTool({name:'get_video_retention',arguments:{videoId:'bad'}});assert.equal(r.isError,true);assert.equal(calls.length,0);
+    r=await x.client.callTool({name:'get_video_retention',arguments:{videoId:'abcdef12345',extra:'x'}});assert.equal(r.isError,true);
   } finally {await x.close();}
 });

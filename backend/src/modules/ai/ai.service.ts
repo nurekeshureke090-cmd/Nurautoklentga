@@ -1,3 +1,4 @@
+import { nicheLabel } from '../research/niche-label.js';
 import { AnalysisService } from './analysis.service.js';
 import { GeminiClient, AIProviderTimeout } from './gemini.client.js';
 import { GatewayError } from './experiential.client.js';
@@ -21,7 +22,7 @@ export class AIService {
     } catch (error) {
       if (error instanceof GatewayError || error instanceof AIProviderTimeout) throw error;
       logger.error('AI analysis failed:', {
-        niche: research.niche,
+        niche: nicheLabel(research.niche),
         error: error instanceof Error ? error.message : 'Unknown error',
       });
 

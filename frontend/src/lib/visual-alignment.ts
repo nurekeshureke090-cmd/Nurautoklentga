@@ -36,7 +36,12 @@ export function buildVisualTargets(image: ImageGenerationResponse, script: Scrip
       if (!narration || voice?.text.trim() !== narration) throw new Error(`${part.part}-qism ovozi ssenariyga mos emas.`);
       const count = slots.filter((slot) => slot.part === part.part).length;
       if (!count) throw new Error(`${part.part}-qism rasmlari yo‘q.`);
-      texts.push(...splitNarration(narration, count));
+      const beats = image.images.find(p => p.part === part.part)?.shotNarrations;
+      if (beats) {
+        const clean = (s: string) => s.trim().replace(/\s+/g, ' ');
+        if (beats.length !== count || beats.some(b => typeof b !== 'string' || !b.trim()) || clean(beats.join(' ')) !== clean(narration)) throw new Error(`${part.part}-qism kadr matnlari ssenariyga mos emas.`);
+        texts.push(...beats.map(b=>b.slice(0,320)));
+      } else texts.push(...splitNarration(narration, count));
     }
   }
   if (texts.length !== slots.length) throw new Error('Rasm va ovoz qismlari soni mos emas.');

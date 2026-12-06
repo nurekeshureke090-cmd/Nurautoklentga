@@ -15,6 +15,8 @@ test('browser fallback sends only relevant research to Pollinations and parses i
     const body = JSON.parse(String(options?.body));
     assert.equal(body.model, 'openai-fast');
     assert.match(body.messages[0].content, /Ancient mysteries/);
+    assert.match(body.messages[0].content, /Niche: 2D Animation/);
+    assert.doesNotMatch(body.messages[0].content, /Vault & Verse/);
     assert.match(body.messages[0].content, /Do not claim competitor data/);
     assert.doesNotMatch(JSON.stringify(options?.headers), /authorization/i);
     return Response.json({ choices: [{ message: { content: '```json\n{"ideas":[{"title":"New mystery"}]}\n```' } }] });

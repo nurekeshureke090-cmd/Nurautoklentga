@@ -1,3 +1,4 @@
+import { nicheLabel } from '../../research/niche-label.js';
 import { type ResearchResult } from '../../research/research.types.js';
 import { type AIAnalysisResponse } from '../../ai/ai.types.js';
 
@@ -51,7 +52,7 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
     return `Generate 3 unique YouTube video ideas based on this research data. ${scope}
 
 === RESEARCH DATA ===
-Niche: ${research.niche}
+Niche: ${nicheLabel(research.niche)}
 Language: ${research.language}
 Total Videos Analyzed: ${research.videoCount}
 Average Views: ${research.averageViews}

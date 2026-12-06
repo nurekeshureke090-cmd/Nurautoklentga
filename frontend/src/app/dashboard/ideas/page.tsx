@@ -21,6 +21,7 @@ const niches = [
   { id: 'horror_espanol', name: uz.research.nicheNames.horror_espanol, icon: '💀' },
   { id: 'war_stories', name: uz.research.nicheNames.war_stories, icon: '⚔️' },
   { id: 'history', name: uz.research.nicheNames.history, icon: '🏛️' },
+  { id: 'vault_verse', name: '2D Animation', icon: '📜' },
 ];
 
 const stagger = { hidden: {}, visible: { transition: { staggerChildren: 0.06 } } };

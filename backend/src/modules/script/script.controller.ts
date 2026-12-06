@@ -1,3 +1,4 @@
+import { isAnimationNiche } from '../research/niche-label.js';
 import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import { clientForRequest, gatewaySelection, GatewayError } from '../ai/experiential.client.js';
 import { freeTextFallbackEnabled, hasTextAiKey } from '../ai/ai-keys.js';
@@ -23,9 +24,10 @@ export class ScriptController {
   prepareScript: RequestHandler = async (req, res): Promise<void> => {
     try {
       const data = ScriptRequestSchema.parse(req.body);
+      const wpm = isAnimationNiche(data.research.niche) ? 120 : 156;
       const script = typeof req.body.narration === 'string'
-        ? scriptService.prepareNarration(data.idea as unknown as ScriptRequest['idea'], req.body.narration)
-        : scriptService.prepareScript(req.body.script);
+        ? scriptService.prepareNarration(data.idea as unknown as ScriptRequest['idea'], req.body.narration, wpm)
+        : scriptService.prepareScript(req.body.script, wpm);
       res.json({ success: true, data: { script } });
     } catch (error) {
       res.status(400).json({ success: false, message: 'Ssenariy yoki tadqiqot ma’lumotlari to‘liq emas.' });
