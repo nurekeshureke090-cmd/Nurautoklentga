@@ -64,8 +64,8 @@ test('ideas endpoint handles imperfect AI data, reuses research, and reports pro
 
     calls = 0; mode = 'json';
     response = await post({ research, analysis });
-    assert.equal(response.status, 200);
-    assert.equal(calls, 2, 'retry malformed JSON only');
+    assert.equal(response.status, 502);
+    assert.equal(calls, 1, 'do not silently generate again for malformed JSON');
 
     calls = 0; mode = 'empty';
     response = await post({ research, analysis });

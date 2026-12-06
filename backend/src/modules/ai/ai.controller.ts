@@ -3,7 +3,7 @@ import { freeTextFallbackEnabled, hasTextAiKey } from './ai-keys.js';
 import { ZodError } from 'zod';
 import { AIService } from './ai.service.js';
 import { clientForRequest, gatewaySelection, listExperientialModels, GatewayError } from './experiential.client.js';
-import { GeminiClient } from './gemini.client.js';
+import { GeminiClient, AIProviderTimeout } from './gemini.client.js';
 import { AIAnalysisSchema } from './ai.types.js';
 import { logger } from '../../utils/logger.js';
 
@@ -98,6 +98,7 @@ export class AIController {
       });
 
       if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
+      if (error instanceof AIProviderTimeout) { res.status(504).json({ success: false, code: 'AI_PROVIDER_TIMEOUT', message: error.message }); return; }
       if (error instanceof Error && req.header('x-nurauto-provider') !== 'experiential' && freeTextFallbackEnabled() && /bepul matn xizmati|bepul matn xizmatiga/i.test(error.message)) {
         res.status(503).json({ success: false, code: 'POLLINATIONS_ANALYSIS_FALLBACK', message: 'Pollinations serverdan ishlamadi; brauzer orqali sinash mumkin.' });
         return;

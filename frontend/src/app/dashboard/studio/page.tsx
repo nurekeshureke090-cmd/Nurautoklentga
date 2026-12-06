@@ -118,6 +118,7 @@ export default function UnifiedStudioPage() {
     if (!window.confirm(notice)) return;
     operation.current = true;
     setBusy('research'); setError('');
+    let stage = 'Nisha qidiruvi';
     try {
       let current = workRef.current;
       let research = current.research;
@@ -129,18 +130,20 @@ export default function UnifiedStudioPage() {
       current = workRef.current!;
       let analysis = current.analysis;
       if (!analysis) {
+        stage = 'AI tahlili';
         setProgress('Tadqiqot tahlil qilinmoqda…');
         analysis = await aiApi.analyze(research);
         await update({ analysis });
       }
       current = workRef.current!;
       if (!current.ideas) {
+        stage = 'G‘oya yaratish';
         setProgress('G‘oyalar yaratilmoqda…');
         const ideas = await videoIdeasApi.generate(research, analysis.analysis);
         await update({ ideas });
       }
       await refreshList(); setProgress('G‘oyalardan birini tanlang.');
-    } catch (e) { setProgress(''); setError(e instanceof Error ? e.message : 'Tadqiqot tugamadi.'); }
+    } catch (e) { setProgress(''); setError(`${stage}: ${e instanceof Error ? e.message : 'Bosqich tugamadi.'} Avval saqlangan ma’lumotlar o‘chirilmaydi; shu ishni davom ettirishingiz mumkin.`); }
     finally { operation.current = false; setBusy(''); }
   };
 
@@ -149,17 +152,20 @@ export default function UnifiedStudioPage() {
     if (!workRef.current.script && !window.confirm('G‘oya va tadqiqot tanlangan tashqi AI xizmatiga ssenariy uchun yuboriladi; keyin ovoz va kadr rejasi ham yaratiladi. Xizmat va hisobga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
     operation.current = true;
     setBusy('prepare'); setError('');
+    let stage = 'G‘oyani saqlash';
     try {
       let current = workRef.current;
       if (selected && !current.idea) { await update({ idea: selected }); current = workRef.current!; }
       if (!current.script) {
         if (!current.idea || !current.research || !current.analysis) throw new Error('G‘oya va tadqiqot kerak.');
+        stage = 'Ssenariy yaratish';
         setProgress('Ssenariy yaratilmoqda…');
         const { script } = await scriptApi.generate(current.idea, current.research, current.analysis.analysis, current.durationMinutes, current.voice.language);
         await update({ script }); current = workRef.current!;
       }
       if (!current.voiceover) {
         const script = current.script!;
+        stage = 'Ovoz yaratish';
         setProgress('Ovoz yaratilmoqda…');
         const voiceover = await audioApi.generateVoiceover(script, current.voice, (done, total) => setProgress(`Ovoz: ${done}/${total} qism`), {
           resumeParts: current.audioParts,
@@ -172,6 +178,7 @@ export default function UnifiedStudioPage() {
       }
       if (!current.prompts && !current.image) {
         if (!current.research || !current.analysis) throw new Error('Kadr promptlari uchun tadqiqot va tahlil kerak.');
+        stage = 'Kadr rejasini tayyorlash';
         setProgress('Ovoz davomiyligi va kadrlar hisoblanmoqda…');
         const measured = await scriptWithMeasuredAudio(current.script!, current.voiceover!, audioFileUrl, measureAudioDuration);
         const planned = measured.structure.reduce((sum, p) => sum + Math.min(24, Math.max(2, Math.ceil((p.durationSeconds ?? 0) / current.secondsPerShot))), 0);
@@ -183,7 +190,7 @@ export default function UnifiedStudioPage() {
         await update({ prompts: items });
       }
       await refreshList(); setProgress('Ssenariy va ovoz tayyor. Flow yuborishni tasdiqlashingiz kutilmoqda.');
-    } catch (e) { setProgress(''); setError(e instanceof Error ? e.message : 'Tayyorlash tugamadi.'); }
+    } catch (e) { setProgress(''); setError(`${stage}: ${e instanceof Error ? e.message : 'Bosqich tugamadi.'} Avval saqlangan ish o‘chirilmaydi.`); }
     finally { operation.current = false; setBusy(''); }
   };
 

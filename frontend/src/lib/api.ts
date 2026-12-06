@@ -164,6 +164,9 @@ export class ApiError extends Error {
   }
 }
 
+// AI requests can approach the serverless deadline; leave time to receive its error response.
+const AI_REQUEST_TIMEOUT = 68_000;
+
 // ===== Core Fetch Wrapper =====
 async function apiFetch<T>(
   endpoint: string,
@@ -237,7 +240,14 @@ async function apiFetch<T>(
       throw new ApiError(401, 'Session expired. Please login again.');
     }
 
-    const data: APIResponse<T> = await response.json();
+    const data = await response.json().catch((error) => {
+      if (controller.signal.aborted) throw error;
+      return null;
+    }) as APIResponse<T> | null;
+    if (!data) {
+      const timeout = response.status === 408 || response.status === 504;
+      throw new ApiError(response.status, timeout ? 'Xizmat vaqtida javob bermadi. So‘rov bajarilgan va xarajat bo‘lgan bo‘lishi mumkin; qayta urinishdan oldin xizmat hisobini tekshiring.' : 'Server yaroqli javob qaytarmadi.');
+    }
 
     if (!response.ok || !data.success) {
       throw new ApiError(response.status, data.message ?? 'Request failed', data);
@@ -248,7 +258,7 @@ async function apiFetch<T>(
     if (error instanceof ApiError) throw error;
     if (options.signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new ApiError(408, 'Request timed out. Please try again.');
+      throw new ApiError(408, 'So‘rov vaqtida javob kelmadi. U xizmatda bajarilgan va xarajat bo‘lgan bo‘lishi mumkin; qayta urinishdan oldin hisob tarixini tekshiring.');
     }
     throw new ApiError(0, 'Network error. Please check your connection.');
   } finally {
@@ -711,7 +721,7 @@ export const aiApi = {
         method: 'POST',
         body: JSON.stringify({ research }),
         signal,
-      });
+      }, API_BASE, AI_REQUEST_TIMEOUT);
     } catch (error) {
       if (signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
       const data = error instanceof ApiError ? error.data as { code?: string } | undefined : undefined;
@@ -731,7 +741,7 @@ export const videoIdeasApi = {
       return await apiFetch('/video-ideas/generate', {
         method: 'POST',
         body: JSON.stringify({ research, analysis }),
-      });
+      }, API_BASE, AI_REQUEST_TIMEOUT);
     } catch (error) {
       // A browser connection uses a separate IP from the serverless backend.
       // Never bypass authentication, validation or explicitly disabled AI.
@@ -757,7 +767,7 @@ export const scriptApi = {
     try {
       return await apiFetch('/script/generate', {
         method: 'POST', body: JSON.stringify({ idea, research, analysis, ...(durationMinutes ? { durationMinutes } : {}), ...(language ? { language } : {}) }),
-      });
+      }, API_BASE, AI_REQUEST_TIMEOUT);
     } catch (error) {
       const data = error instanceof ApiError ? error.data as { code?: string } | undefined : undefined;
       if (data?.code !== 'POLLINATIONS_SCRIPT_FALLBACK') throw error;
@@ -802,7 +812,7 @@ export const thumbnailApi = {
       method: 'POST',
       body: JSON.stringify({ idea, research, analysis }),
       signal,
-    });
+    }, API_BASE, AI_REQUEST_TIMEOUT);
   },
 };
 

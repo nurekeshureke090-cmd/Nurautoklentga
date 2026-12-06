@@ -39,20 +39,11 @@ export class VideoIdeaService {
       logger.info('System Prompt length:', { length: systemPrompt.length });
       logger.info('User Prompt length:', { length: userPrompt.length });
 
-      let response: { ideas: VideoIdea[] } | undefined;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          response = await this.geminiClient.generateJSON<{ ideas: VideoIdea[] }>(
-            systemPrompt, userPrompt,
-            { temperature: 0.7, maxOutputTokens: 4096, topP: 0.9, retryRateLimit: false },
-          );
-          break;
-        } catch (error) {
-          // Retry malformed JSON once, but preserve provider/quota/network errors.
-          if (attempt === 0 && error instanceof Error && /parse.*json/i.test(error.message)) continue;
-          throw error;
-        }
-      }
+      // A second generation can outlive the serverless deadline and incur a second charge.
+      const response = await this.geminiClient.generateJSON<{ ideas: VideoIdea[] }>(
+        systemPrompt, userPrompt,
+        { temperature: 0.7, maxOutputTokens: 4096, topP: 0.9, retryRateLimit: false },
+      );
 
       if (!Array.isArray(response?.ideas) || response.ideas.length === 0) {
         throw new Error('No ideas generated');
