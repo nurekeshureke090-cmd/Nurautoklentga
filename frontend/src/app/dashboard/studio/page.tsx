@@ -10,6 +10,7 @@ import StudioCinematicCards from '@/components/studio/StudioCinematicCards';
 import StudioUpload from '@/components/studio/StudioUpload';
 import ExperientialSettings from '@/components/ai/ExperientialSettings';
 import StudioThumbnail from '@/components/studio/StudioThumbnail';
+import YouTubeMarketingMcp from '@/components/studio/YouTubeMarketingMcp';
 import RemotionPreview from '@/components/montage/RemotionPreview';
 import { useMp4Export } from '@/components/montage/useMp4Export';
 import { imageOrderSlots } from '@/lib/image-order';
@@ -19,7 +20,8 @@ import { buildFlowMasterTemplate, cleanSceneDescription, DEFAULT_FLOW_STYLE, pin
 import { buildFlowResults } from '@/lib/flow-media-results';
 import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature, type SyncTimeline } from '@/lib/synchronized-timeline';
 import { getChannelResearch } from '@/lib/youtube/channel-research';
-import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
+import { getMcpChannelResearch } from '@/lib/youtube/marketing-mcp';
+import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioResearchProvider, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
 import type { AudioLanguageCode, AudioLanguages, VideoIdea, VoiceSettings, VoiceoverPart } from '@/types';
 
 const defaultVoice: VoiceSettings = { language: 'en', voice: 'en-US-AriaNeural', rate: 0, pitch: 0, volume: 0 };
@@ -109,11 +111,11 @@ export default function UnifiedStudioPage() {
     } catch { setStorageError('Loyihani ochib bo‘lmadi.'); }
   };
 
-  const researchAndIdeas = async (source: 'niche' | 'channel' = 'niche') => {
+  const researchAndIdeas = async (source: 'niche' | 'channel' | 'mcp' = 'niche') => {
     if (!workRef.current || busy || matching || operation.current || storageError) return;
-    const existingSource = workRef.current.research?.source === 'channel' ? 'channel' : 'niche';
-    if (workRef.current.research && existingSource !== source) { setError('Bu ishda boshqa tadqiqot saqlangan. Manbani almashtirish uchun yangi ish yarating; mavjud ish o‘zgarmaydi.'); return; }
-    const notice = source === 'channel'
+    const existingSource = studioResearchProvider(workRef.current);
+    if (existingSource && existingSource !== source) { setError('Bu ishda boshqa tadqiqot saqlangan. Manbani almashtirish uchun yangi ish yarating; mavjud ish o‘zgarmaydi.'); return; }
+    const notice = source === 'channel' || source === 'mcp'
       ? 'Ulangan kanalingizdagi videolar haqidagi ma’lumotlar o‘qilib, tahlil va g‘oyalar yaratish uchun tanlangan tashqi AI xizmatiga yuboriladi. Standart AI ishlamasa Pollinations orqali ham yuborilishi mumkin. Xizmatlarda limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?'
       : 'Tadqiqot ma’lumotlari tanlangan tashqi AI xizmatiga yuboriladi. Standart AI ishlamasa Pollinations orqali ham yuborilishi mumkin. Xizmat va hisobga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?';
     if (!window.confirm(notice)) return;
@@ -123,9 +125,9 @@ export default function UnifiedStudioPage() {
       let current = workRef.current;
       let research = current.research;
       if (!research) {
-        setProgress(source === 'channel' ? 'Ulangan kanal videolari olinmoqda…' : 'Nisha tadqiq qilinmoqda…');
-        research = source === 'channel' ? await getChannelResearch() : await researchApi.analyzeNiche(current.niche);
-        await update({ research });
+        setProgress(source !== 'niche' ? 'Ulangan kanal videolari olinmoqda…' : 'Nisha tadqiq qilinmoqda…');
+        research = source === 'mcp' ? await getMcpChannelResearch() : source === 'channel' ? await getChannelResearch() : await researchApi.analyzeNiche(current.niche);
+        await update({ research, researchProvider: source });
       }
       current = workRef.current!;
       let analysis = current.analysis;
@@ -306,7 +308,8 @@ export default function UnifiedStudioPage() {
   const partialImage = work && !work.image && work.script && work.prompts && work.media.length ? buildFlowResults(work.prompts, new Map(work.media.map((m) => [m.id, m])), work.script) : null;
   return <div className="mx-auto max-w-5xl space-y-6 pb-16">
     <ExperientialSettings/>
-    <details className="rounded-2xl border border-white/10 bg-[#111118] p-4 text-sm text-gray-300"><summary className="cursor-pointer font-semibold text-white">YouTube marketing yo‘nalishi</summary><p className="mt-2">G‘oya va ssenariyda tomoshabinga aniq va’da, qiziqarli kirish va mazmunga mos davomiylik usullari qo‘llanadi. Natija AI va mavjud tadqiqot ma’lumotlariga bog‘liq; AI’dan CTR yoki auditoriya ko‘rsatkichlarini uydirmaslik so‘raladi; natijani tekshirish kerak.</p><p className="mt-2 text-amber-200">Quyidagi «Kanalim asosida» tugmasi mavjud YouTube ulanishidan ochiq videolarni o‘qiydi. Bu MCP serveri emas; yopiq analytics olinmaydi va kanalda o‘zgarish qilinmaydi.</p></details>
+    <details className="rounded-2xl border border-white/10 bg-[#111118] p-4 text-sm text-gray-300"><summary className="cursor-pointer font-semibold text-white">YouTube marketing yo‘nalishi</summary><p className="mt-2">G‘oya va ssenariyda tomoshabinga aniq va’da, qiziqarli kirish va mazmunga mos davomiylik usullari qo‘llanadi. Natija AI va mavjud tadqiqot ma’lumotlariga bog‘liq; AI’dan CTR yoki auditoriya ko‘rsatkichlarini uydirmaslik so‘raladi; natijani tekshirish kerak.</p><p className="mt-2 text-amber-200">MCP serverining faqat o‘qish vositalari studiyaga ulandi. Ruxsatingiz bilan kanal statistikasi va analitika olinadi; kanalda o‘zgarish qilinmaydi.</p></details>
+    <YouTubeMarketingMcp/>
     <header className="space-y-2"><p className="text-xs font-bold tracking-[0.2em] text-yellow-400">NURAUTO · YAGONA ISH JOYI</p><h1 className="text-2xl font-extrabold text-white sm:text-3xl">Bitta joyda video yarating</h1><p className="max-w-3xl text-sm text-gray-400">Nisha va davomiylikni tanlang. G‘oyani siz tanlaysiz; ssenariy, ovoz va kadr rejasi ketma-ket tayyorlanadi. Flow va AI uchun avval tasdiq so‘raladi.</p></header>
     <div className={`${section} flex flex-wrap items-end gap-3`}>
       <button type="button" className="btn btn-primary" disabled={!!busy || matching} onClick={() => void makeWork()}><FolderPlus size={16}/> Yangi ish</button>
@@ -329,7 +332,7 @@ export default function UnifiedStudioPage() {
         </div>
         <label className="block max-w-48 text-xs text-gray-300">Bir kadr uchun soniya (taxminiy)<input className={field} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy || !!work.prompts || !!work.image} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label>
         <p className="text-xs text-gray-400">Davomiylik — ssenariy uchun maqsad, kafolat emas: AI va bepul zaxira qisqaroq matn berishi mumkin. Yakuniy vaqt haqiqiy ovozdan olinadi.</p>
-        {!work.ideas && !work.idea && !work.script && <div className="space-y-2"><div className="flex flex-wrap gap-2"><button className="btn btn-primary" disabled={!!busy || !!storageError || work.research?.source === 'channel'} onClick={() => void researchAndIdeas('niche')}><Sparkles size={16}/> Nisha asosida g‘oyalar</button><button className="btn btn-secondary" disabled={!!busy || !!storageError || (!!work.research && work.research.source !== 'channel')} onClick={() => void researchAndIdeas('channel')}><Sparkles size={16}/> Kanalim asosida g‘oyalar</button></div><p className="text-xs text-gray-400">Kanalim asosida: ulangan kanalingizning so‘nggi ochiq videolari ishlatiladi; AI’ga yuborishdan oldin tasdiq so‘raladi. Manbani o‘zgartirish uchun yangi ish yarating. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube ulanishi</Link></p>{work.research && <p className="text-xs text-yellow-200">Saqlangan manba: {work.research.source === 'channel' ? `kanal — ${work.research.channelName ?? ''}` : 'nisha'}. Davom etish uchun shu manba tugmasini bosing.</p>}</div>}
+        {!work.ideas && !work.idea && !work.script && <div className="space-y-2"><div className="flex flex-wrap gap-2"><button className="btn btn-primary" disabled={!!busy || !!storageError || (!!work.research && studioResearchProvider(work) !== 'niche')} onClick={() => void researchAndIdeas('niche')}><Sparkles size={16}/> Nisha asosida g‘oyalar</button><button className="btn btn-secondary" disabled={!!busy || !!storageError || (!!work.research && studioResearchProvider(work) !== 'channel')} onClick={() => void researchAndIdeas('channel')}><Sparkles size={16}/> Kanalim asosida g‘oyalar</button><button className="btn btn-secondary" disabled={!!busy || !!storageError || (!!work.research && studioResearchProvider(work) !== 'mcp')} onClick={() => void researchAndIdeas('mcp')}><Sparkles size={16}/> MCP orqali g‘oyalar</button></div><p className="text-xs text-gray-400">Kanalim va MCP orqali: kanalingizning so‘nggi ochiq videolari ishlatiladi; AI’ga yuborishdan oldin tasdiq so‘raladi. Manbani o‘zgartirish uchun yangi ish yarating. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube ulanishi</Link></p>{work.research && <p className="text-xs text-yellow-200">Saqlangan manba: {studioResearchProvider(work) === 'mcp' ? `MCP — ${work.research.channelName ?? ''}` : studioResearchProvider(work) === 'channel' ? `kanal — ${work.research.channelName ?? ''}` : 'nisha'}. Davom etish uchun shu manba tugmasini bosing.</p>}</div>}
       </section>
       {work.ideas && !work.idea && !work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">02 · TANLASH</p><h2 className="text-lg font-bold text-white">G‘oyani tanlang</h2><div className="grid gap-3 sm:grid-cols-2">{work.ideas.ideas.map((idea) => <button key={idea.id} type="button" disabled={!!busy} onClick={() => void prepare(idea)} className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-left hover:border-yellow-400/50"><strong className="block text-sm text-white">{idea.title}</strong><span className="mt-2 block text-xs text-gray-400">{idea.hook}</span><span className="mt-3 inline-flex items-center gap-1 text-xs text-yellow-300">Tanlash va davom etish <ArrowRight size={13}/></span></button>)}</div></section>}
       {work.idea && !work.script && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Tanlangan g‘oya: {work.idea.title}</h2><button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ssenariyni yaratishda davom etish</button></section>}

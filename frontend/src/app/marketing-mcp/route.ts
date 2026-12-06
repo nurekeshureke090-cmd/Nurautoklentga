@@ -1,0 +1,48 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { google } from 'googleapis';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+import { createYouTubeMarketingServer, READ_TOOLS } from '@/server/youtube-marketing/server.mjs';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+const headers = { 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff' };
+const reply = (message: string, status: number) => Response.json({ error: message }, { status, headers });
+
+export async function POST(request: Request) {
+  // Only the page at this same origin can initiate this token-bearing request.
+  const origin = request.headers.get('origin');
+  // Next may normalize request.url to the internal bind host (0.0.0.0). Compare
+  // the browser Origin to the externally requested Host instead of that URL.
+  try {
+    const parsed = new URL(origin ?? '');
+    const host = request.headers.get('host');
+    const forwardedProto = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+    if (!host || parsed.host.toLowerCase() !== host.toLowerCase() || !['http:', 'https:'].includes(parsed.protocol) || (forwardedProto && `${forwardedProto}:` !== parsed.protocol)) return reply('So‘rov manbasi noto‘g‘ri.', 403);
+  } catch { return reply('So‘rov manbasi noto‘g‘ri.', 403); }
+  const tool = new URL(request.url).searchParams.get('tool') ?? '';
+  if (!READ_TOOLS.includes(tool)) return reply('Bu vosita yoqilmagan.', 400);
+  const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,4096})$/)?.[1];
+  if (!token) return reply('Google ruxsati topilmadi. Kanalni qayta ulang.', 401);
+  const auth = new google.auth.OAuth2();
+  auth.setCredentials({ access_token: token });
+  const server = createYouTubeMarketingServer(auth);
+  const client = new Client({ name: 'nurauto-studio', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    const result = await client.callTool({ name: tool, arguments: {} }, CallToolResultSchema, { timeout: 45_000 });
+    const content = Array.isArray(result.content) ? result.content : [];
+    const text = content.find((item: unknown) => typeof item === 'object' && item !== null && 'type' in item && item.type === 'text' && 'text' in item)?.text;
+    if (typeof text !== 'string') return reply('MCP javobi bo‘sh.', 502);
+    if (result.isError) return reply(text, 502);
+    return Response.json({ tool, data: JSON.parse(text) }, { headers });
+  } catch {
+    return reply('MCP yoki YouTube bilan ulanish amalga oshmadi.', 502);
+  } finally {
+    await Promise.allSettled([client.close(), server.close()]);
+  }
+}
