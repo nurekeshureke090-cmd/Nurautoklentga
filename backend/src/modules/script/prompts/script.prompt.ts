@@ -81,7 +81,7 @@ Audience Profile: ${analysis.audienceProfile}
 
 === SCRIPT REQUIREMENTS ===
 ${language ? `Write all spoken narration in ${language}.` : ""}
-1. Write a complete video script targeting ${durationMinutes ? `${durationMinutes} minutes` : "10-15 minutes"} of spoken narration; do not pad or truncate the narration.
+1. Open with a specific attention-grabbing hook, a clear promise and stakes appropriate to the topic. Deliver the promise; use short transitions and occasional relevant shifts in perspective without inventing evidence. Avoid unsupported claims about guaranteed retention or performance. Write a complete video script targeting ${durationMinutes ? `${durationMinutes} minutes` : "10-15 minutes"} of spoken narration; do not pad or truncate the narration.
 2. Split the script into coherent parts, each roughly 30-90 seconds when read aloud
 3. Hook must be attention-grabbing (first 30 seconds)
 4. Structure: intro → many story chapters → conclusion/outro (do NOT stop at 3 stories; use as many chapters as the duration requires)
@@ -133,7 +133,7 @@ Hook: ${(idea.hook || '').slice(0, 300)}
 Summary: ${(idea.summary || '').slice(0, 400)}
 Video titles for context: ${titles}
 Direction: ${(analysis.recommendedDirection || '').slice(0, 300)}
-For historical topics, do not invent facts; acknowledge uncertainty. Start with a compelling specific hook. Build a clear beginning, middle and ending with concrete details supported by evidence, natural transitions and no filler. Do not copy video titles or invent quotations or events. ${durationMinutes ? `Aim for approximately ${Math.round(durationMinutes * 145)} words for ${durationMinutes} minutes, if the service allows.` : "180-250 words total."} Return only the exact spoken narration as plain text in 3 or 4 paragraphs. No JSON, headings, quotation marks, directions, sound effects, or explanations.`;
+For historical topics, do not invent facts; acknowledge uncertainty. Start with a compelling specific hook, a clear promise and appropriate stakes. Deliver the promise; use natural changes of perspective without inventing facts. Build a clear beginning, middle and ending with concrete details supported by evidence, natural transitions and no filler. Do not copy video titles or invent quotations or events. ${durationMinutes ? `Aim for approximately ${Math.round(durationMinutes * 145)} words for ${durationMinutes} minutes, if the service allows.` : "180-250 words total."} Return only the exact spoken narration as plain text in 3 or 4 paragraphs. No JSON, headings, quotation marks, directions, sound effects, or explanations.`;
   }
 
 }
