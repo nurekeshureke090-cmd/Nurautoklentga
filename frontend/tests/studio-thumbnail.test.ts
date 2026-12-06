@@ -38,3 +38,16 @@ test('thumbnail generation can be stopped without replacing the current image', 
     await assert.rejects(promise, { name: 'AbortError' });
   } finally { globalThis.fetch = original; }
 });
+
+test('thumbnail wording is requested inside AI artwork, not applied by a separate overlay', async () => {
+  const { thumbnailPromptWithText, downloadStudioThumbnail } = await import('../src/lib/studio-thumbnail');
+  const thumb={...newThumbnailDraft('HUMAN ORIGINS'),prompt:'Cinematic fossil scene without text, high contrast.',textOverlay:{primary:'HUMAN ORIGINS',secondary:'ANCIENT'}};
+  const prompt=thumbnailPromptWithText(thumb);
+  assert.match(prompt,/Write exactly "HUMAN ORIGINS" and "ANCIENT"/); assert.doesNotMatch(prompt,/without text/i); assert.match(prompt,/fossil scene/);
+  let draw=0, clicked=0; const oldImage=globalThis.Image, oldDocument=globalThis.document;
+  class FakeImage { onload:(()=>void)|null=null; onerror:(()=>void)|null=null; crossOrigin=''; naturalWidth=1280; naturalHeight=720; set src(_url:string){ queueMicrotask(()=>this.onload?.()); } }
+  const ctx={drawImage:()=>{draw++;},fillText:()=>{throw new Error('overlay should not be drawn');}};
+  Object.assign(globalThis,{Image:FakeImage,document:{createElement:(name:string)=>name==='canvas'?{width:0,height:0,getContext:()=>ctx,toDataURL:()=> 'data:image/png;base64,YQ=='}:{click:()=>{clicked++;}}}});
+  try { await downloadStudioThumbnail({...thumb,imageUrl:'data:image/png;base64,YQ=='}); assert.equal(draw,1); assert.equal(clicked,1); }
+  finally {globalThis.Image=oldImage;globalThis.document=oldDocument;}
+});

@@ -13,6 +13,7 @@ export interface StudioWork {
   style: string;
   research?: ResearchResult;
   researchProvider?: 'niche' | 'channel' | 'mcp' | 'mcp-niche';
+  marketEvidence?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number; averageChannelViews: number };
   analysis?: AIAnalysisResponse;
   ideas?: VideoIdeasResponse;
   idea?: VideoIdea;
@@ -96,6 +97,17 @@ export async function loadStudioWork(id: string): Promise<StudioWork | null> {
 
 export function newStudioWork(id: string, voice: VoiceSettings, style: string): StudioWork {
   return { id, updatedAt: Date.now(), niche: 'history', durationMinutes: 5, secondsPerShot: 3.5, voice, style, audioParts: [], media: [], flowStarted: false };
+}
+
+/** Do not accidentally open a different work when a transfer ID cannot be found. */
+export function resolveStudioWorkId(works: StudioWorkSummary[], requested: string | null): string | undefined {
+  if (requested && !works.some(item => item.id === requested)) throw new Error('O‘tkazilgan ish bu brauzerda topilmadi.');
+  return requested || works[0]?.id;
+}
+
+/** Creates a separate work without changing any saved project. */
+export function studioWorkFromMarket(id: string, voice: VoiceSettings, style: string, niche: string, research: ResearchResult, analysis: AIAnalysisResponse, idea: VideoIdea, evidence: NonNullable<StudioWork['marketEvidence']>): StudioWork {
+  return { ...newStudioWork(id, voice, style), niche, research, researchProvider: 'mcp-niche', analysis, idea, marketEvidence: evidence };
 }
 
 /** Calculate prompt durations from actual separately encoded voice chunks. */

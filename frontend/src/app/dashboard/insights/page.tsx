@@ -1,5 +1,7 @@
 'use client';
 
+import McpMarketAnalysis from '@/components/analytics/McpMarketAnalysis';
+
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -134,6 +136,8 @@ export default function InsightsPage() {
         title="vidIQ uslubidagi tahlil"
         desc="Istalgan YouTube kanalni kiriting — videolar, outlierlar, taglar, kalit so'zlar va to'liq transkript."
       />
+
+      <McpMarketAnalysis/>
 
       {/* Kalit holati */}
       {!hasKey ? (

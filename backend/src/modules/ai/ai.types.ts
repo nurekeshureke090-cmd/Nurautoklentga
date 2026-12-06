@@ -54,6 +54,7 @@ export const AIAnalysisSchema = z.object({
     })),
     videos: z.array(z.any()),
     generatedAt: z.string(),
+    sampling: z.object({ days: z.number().int().min(1).max(365), publishedAfter: z.string().max(40), publishedBefore: z.string().max(40), channelCount: z.number().int().min(1).max(10) }).optional(),
   }),
 });
 

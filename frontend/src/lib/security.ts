@@ -57,6 +57,24 @@ export function isAllowedUrl(url: string): boolean {
 const ACCESS_TOKEN_KEY = 'nurauto_access_token';
 const CSRF_TOKEN_KEY = 'nurauto_csrf_token';
 const REMEMBER_KEY = 'nurauto_remember_me';
+const AUTH_IDENTITY_KEY = 'nurauto_last_auth_kind';
+/** A local UX hint only; server JWT verification still controls authorization. */
+export function rememberAuthIdentity(token: string): void {
+  try {
+    const part = token.split('.')[1];
+    if (!part) return;
+    const payload = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
+    if (typeof payload.googleId !== 'string' || !payload.googleId) return;
+    localStorage.setItem(AUTH_IDENTITY_KEY, payload.googleId === 'guest-user' ? 'guest' : 'user');
+  } catch { /* storage unavailable or not a JWT */ }
+}
+export function hadRealLogin(): boolean {
+  try { return localStorage.getItem(AUTH_IDENTITY_KEY) === 'user'; } catch { return false; }
+}
+export function clearAuthIdentity(): void {
+  try { localStorage.removeItem(AUTH_IDENTITY_KEY); } catch { /* unavailable */ }
+}
+
 
 /**
  * User permission — "Eslab qolish" (remember me).
@@ -85,6 +103,7 @@ export function setRememberPreference(remember: boolean): void {
  * - remember=false → sessionStorage (cleared when browser closes)
  */
 export function setAccessToken(token: string, remember?: boolean): void {
+  rememberAuthIdentity(token);
   const persist = remember ?? getRememberPreference();
   try {
     if (persist) {

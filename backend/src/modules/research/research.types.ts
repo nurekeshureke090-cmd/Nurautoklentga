@@ -71,6 +71,7 @@ export interface ResearchResult {
   competitors: CompetitorAnalysis[];
   videos: YouTubeVideo[];
   generatedAt: string;
+  sampling?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number };
 }
 
 // Request schemas

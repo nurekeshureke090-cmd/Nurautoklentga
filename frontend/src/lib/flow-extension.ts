@@ -20,6 +20,19 @@ export const DEFAULT_FLOW_HEADER =
 export const DEFAULT_FLOW_STYLE =
   'flat 2D vector cartoon illustration, simple expressive characters with big heads and thick black outlines, educational history explainer style, slightly humorous, clean simple backgrounds, muted earthy palette (olive, brown, slate blue, sand) with bright red and yellow accents, 16:9 landscape, no text, no watermark, no gore.';
 
+/** New projects choose visuals by niche; saved/custom styles are never overwritten. */
+export function defaultFlowStyleForNiche(niche: string): string {
+  switch (niche) {
+    case 'history': return 'Photorealistic historical documentary reenactment, historically plausible clothing, architecture and artifacts, cinematic natural lighting, realistic people and locations, atmospheric detail, 16:9 landscape, no text, no watermark, no gore. Clearly distinguish reenactment from archival evidence.';
+    case 'war_stories': return 'Photorealistic historical war documentary reenactment, era-appropriate uniforms and locations, cinematic natural lighting, realistic people and environments, 16:9 landscape, no text, no watermark, no graphic gore.';
+    case 'horror': case 'horror_espanol': return 'Cinematic photorealistic suspense and horror, realistic people and environments, atmospheric shadows and practical lighting, 16:9 landscape, no text, no watermark, no graphic gore.';
+    default: return DEFAULT_FLOW_STYLE;
+  }
+}
+export function isDefaultFlowStyle(style: string): boolean {
+  return [DEFAULT_FLOW_STYLE, ...['history','war_stories','horror','horror_espanol'].map(defaultFlowStyleForNiche)].includes(style);
+}
+
 export const DEFAULT_FLOW_BATCH_RULE =
   'Before each image write only its number (e.g. "#06"). After every 6 images, stop and wait until I write "continue".';
 

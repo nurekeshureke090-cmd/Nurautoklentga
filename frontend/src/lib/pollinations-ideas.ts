@@ -11,7 +11,7 @@ export async function generateBrowserIdeas(research: ResearchResult, analysis: A
   const patterns = Array.isArray(analysis.successfulPatterns) ? analysis.successfulPatterns.filter(x => typeof x === 'string').join(', ').slice(0, 500) : '';
   const scope = research.source === 'channel'
     ? 'This is the user’s channel only. Do not claim competitor data or market trends.'
-    : 'Use only the supplied video data; do not invent evidence.';
+    : research.sampling ? 'This is a biased search sample of public videos from up to 10 channels published in a selected period. Views are lifetime counts, not views earned in that period. Do not generalize to all YouTube or invent private analytics.' : 'Use only the supplied video data; do not invent evidence.';
   const prompt = `Create 3 original, practical YouTube video ideas inspired by these video titles. ${scope} Match the language of the titles. Give each idea a distinct viewer promise, hook and thumbnail concept. Do not invent search volume, CTR or retention statistics.\nNiche: ${research.niche.slice(0, 200)}\nVideos:\n${titles}\nPatterns: ${patterns}\nDirection: ${direction}\nReturn ONLY complete JSON: {"ideas":[{"title":"short title","hook":"opening hook","summary":"one short sentence","whyItWillWork":"reason based on supplied titles","thumbnailConcept":"visual idea","thumbnailText":"short text","searchKeywords":["keyword"],"inspiredByVideos":[1]}]}. Keep each field short.`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 35_000);

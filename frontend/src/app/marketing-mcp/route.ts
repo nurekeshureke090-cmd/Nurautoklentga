@@ -25,7 +25,10 @@ export async function POST(request: Request) {
   const tool = new URL(request.url).searchParams.get('tool') ?? '';
   if (!READ_TOOLS.includes(tool)) return reply('Bu vosita yoqilmagan.', 400);
   const niche = new URL(request.url).searchParams.get('niche');
-  if (tool === 'search_niche_videos' ? !niche || !Object.hasOwn(NICHES, niche) : niche !== null) return reply('Nisha noto‘g‘ri.', 400);
+  const daysParam = new URL(request.url).searchParams.get('days');
+  const hasNiche = tool === 'search_niche_videos' || tool === 'research_competitor_channels';
+  if (hasNiche ? !niche || !Object.hasOwn(NICHES, niche) : niche !== null) return reply('Nisha noto‘g‘ri.', 400);
+  if (tool === 'research_competitor_channels' ? !daysParam || !['7','14','30','90','365'].includes(daysParam) : daysParam !== null) return reply('Davr noto‘g‘ri.', 400);
   const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,4096})$/)?.[1];
   if (!token) return reply('Google ruxsati topilmadi. Kanalni qayta ulang.', 401);
   const auth = new google.auth.OAuth2();
@@ -36,7 +39,7 @@ export async function POST(request: Request) {
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
-    const result = await client.callTool({ name: tool, arguments: tool === 'search_niche_videos' ? { niche: niche! } : {} }, CallToolResultSchema, { timeout: 45_000 });
+    const result = await client.callTool({ name: tool, arguments: tool === 'research_competitor_channels' ? { niche: niche!, days: Number(daysParam) } : tool === 'search_niche_videos' ? { niche: niche! } : {} }, CallToolResultSchema, { timeout: 45_000 });
     const content = Array.isArray(result.content) ? result.content : [];
     const text = content.find((item: unknown) => typeof item === 'object' && item !== null && 'type' in item && item.type === 'text' && 'text' in item)?.text;
     if (typeof text !== 'string') return reply('MCP javobi bo‘sh.', 502);

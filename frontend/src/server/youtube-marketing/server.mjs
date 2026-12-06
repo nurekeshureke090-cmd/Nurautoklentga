@@ -193,18 +193,71 @@ async function researchNiche(auth, niche) {
   return {niche: config.name, language: config.language, videoCount: videos.length, averageViews: avg('viewCount'), averageLikes: avg('likeCount'), averageComments: avg('commentCount'), keywords, titlePatterns: [], competitors: [], videos, generatedAt: new Date().toISOString()};
 }
 
-export const READ_TOOLS = ["get_channel_overview", "get_all_videos", "get_analytics_over_time", "get_top_videos_analytics", "get_audience_demographics", "get_traffic_sources", "analyze_and_suggest_topics", "search_niche_videos"];
+// Public YouTube Data API only. Results are a bounded, biased search sample,
+// never private channel analytics or views accumulated within the period.
+async function researchCompetitorChannels(auth, niche, days) {
+  const config = NICHES[niche];
+  if (!config || ![7, 14, 30, 90, 365].includes(days)) throw new Error('Invalid research arguments');
+  const youtube = google.youtube({ version: 'v3', auth });
+  const now = new Date();
+  const after = new Date(now.getTime() - days * 86400000).toISOString();
+  const before = now.toISOString();
+  const discoveries = await Promise.all(config.queries.map(q => youtube.search.list({ part:['snippet'], q, type:['video'], maxResults:50, order:'viewCount', relevanceLanguage:config.language, publishedAfter:after, publishedBefore:before })));
+  const ids = [];
+  for (const result of discoveries) for (const item of result.data.items || []) {
+    const channel = item.snippet?.channelId;
+    if (typeof channel === 'string' && channel && !ids.includes(channel)) ids.push(channel);
+  }
+  const channelIds = ids.slice(0,10);
+  if (!channelIds.length) throw new Error('No channels found');
+  // 100 quota units per search: at most 12 search calls in total.
+  const [channelDetails, ...searches] = await Promise.all([
+    youtube.channels.list({part:['snippet','statistics'],id:channelIds}),
+    ...channelIds.map(channelId => youtube.search.list({ part:['snippet'], channelId, type:['video'], maxResults:5, order:'viewCount', publishedAfter:after, publishedBefore:before })),
+  ]);
+  const found = new Set();
+  for (const search of searches) for (const item of search.data.items || []) if (item.id?.videoId) found.add(item.id.videoId);
+  const videoIds = [...found].slice(0,50);
+  if (!videoIds.length) throw new Error('No videos found');
+  const details = await youtube.videos.list({part:['snippet','statistics','contentDetails'], id:videoIds});
+  const videoMap = new Map();
+  for (const v of details.data.items || []) {
+    const sn = v.snippet || {}, st = v.statistics || {};
+    if (!v.id || !found.has(v.id) || !channelIds.includes(sn.channelId) || !sn.title || !st.viewCount || !Number.isFinite(Number(st.viewCount))) continue;
+    const published = Date.parse(sn.publishedAt || '');
+    if (!Number.isFinite(published) || published < Date.parse(after) || published > Date.parse(before)) continue;
+    videoMap.set(v.id, {videoId:v.id,title:sn.title,description:(sn.description || '').slice(0,300),publishedAt:sn.publishedAt,channelId:sn.channelId,channelTitle:sn.channelTitle || '',viewCount:Number(st.viewCount),likeCount:Number(st.likeCount || 0),commentCount:Number(st.commentCount || 0),duration:v.contentDetails?.duration || '',thumbnail:sn.thumbnails?.medium?.url || ''});
+  }
+  const channels = [];
+  for (let i=0; i<channelIds.length; i++) {
+    const id=channelIds[i];
+    const list = (searches[i].data.items || []).map(x => videoMap.get(x.id?.videoId)).filter(v => v && v.channelId === id);
+    const unique = [...new Map(list.map(v => [v.videoId,v])).values()].sort((a,b) => b.viewCount-a.viewCount);
+    if (!unique.length) continue;
+    const channel = (channelDetails.data.items || []).find(x => x.id === id);
+    channels.push({id, name:channel?.snippet?.title || unique[0].channelTitle, videoCount:unique.length, averageViews:Math.round(unique.reduce((sum,v)=>sum+v.viewCount,0)/unique.length), videos:unique});
+  }
+  if (!channels.length) throw new Error('No videos found');
+  const videos = channels.flatMap(c=>c.videos).sort((a,b)=>b.viewCount-a.viewCount);
+  const avg = key => Math.round(videos.reduce((sum,v)=>sum+(Number.isFinite(v[key])?v[key]:0),0)/videos.length);
+  const averageChannelViews = Math.round(channels.reduce((sum,c)=>sum+c.videos.reduce((n,v)=>n+v.viewCount,0)/c.videos.length,0)/channels.length);
+  const research = {niche:config.name,language:config.language,videoCount:videos.length,averageViews:avg('viewCount'),averageLikes:avg('likeCount'),averageComments:avg('commentCount'),keywords:[],titlePatterns:[],competitors:channels.map(c=>({channelId:c.id,channelName:c.name,latestVideos:[],mostViewedVideos:c.videos,averageViews:c.averageViews,totalVideos:c.videoCount,uploadFrequency:'unknown'})),videos,generatedAt:before,sampling:{days,publishedAfter:after,publishedBefore:before,channelCount:channels.length}};
+  return {niche, days, publishedAfter:after, publishedBefore:before, channels, averageChannelViews, topVideos:videos.slice(0,10), research};
+}
+
+export const READ_TOOLS = ["get_channel_overview", "get_all_videos", "get_analytics_over_time", "get_top_videos_analytics", "get_audience_demographics", "get_traffic_sources", "analyze_and_suggest_topics", "search_niche_videos", "research_competitor_channels"];
 export function createYouTubeMarketingServer(auth) {
   const server = new Server({ name: "youtube-analytics", version: "2.3.0-nurauto" }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: READ_TOOLS.map(name => ({ name, description: `YouTube marketing read tool: ${name}`, inputSchema: name === "search_niche_videos" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) } }, required: ["niche"], additionalProperties: false } : { type: "object", properties: {}, additionalProperties: false } })) }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: READ_TOOLS.map(name => ({ name, description: `YouTube marketing read tool: ${name}`, inputSchema: name === "research_competitor_channels" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) }, days: { type: "integer", enum: [7,14,30,90,365] } }, required: ["niche", "days"], additionalProperties: false } : name === "search_niche_videos" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) } }, required: ["niche"], additionalProperties: false } : { type: "object", properties: {}, additionalProperties: false } })) }));
   server.setRequestHandler(CallToolRequestSchema, async ({params}) => {
     const name = params.name;
     const args = params.arguments || {};
-    const validArgs = name === "search_niche_videos" ? Object.keys(args).length === 1 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) : Object.keys(args).length === 0;
+    const validArgs = name === "research_competitor_channels" ? Object.keys(args).length === 2 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) && [7,14,30,90,365].includes(args.days) : name === "search_niche_videos" ? Object.keys(args).length === 1 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) : Object.keys(args).length === 0;
     if (!READ_TOOLS.includes(name) || !validArgs) return {isError: true, content: [{type: "text", text: "Tool not enabled or invalid arguments"}]};
     try {
       let result;
       switch(name) {
+        case "research_competitor_channels": result = await researchCompetitorChannels(auth, args.niche, args.days); break;
         case "search_niche_videos": result = await researchNiche(auth, args.niche); break;
         case "get_channel_overview": result = await getChannelStats(auth); break;
         case "get_all_videos": result = await getVideos(auth, 20, "date"); break;
@@ -222,7 +275,7 @@ export function createYouTubeMarketingServer(auth) {
     } catch (error) {
       // Do not send OAuth tokens, raw Google errors or stack traces to the browser.
       const status = error?.response?.status || error?.code;
-      const message = status === 401 ? "Google ruxsati tugagan. Kanalni qayta ulang." : status === 403 ? "Google ruxsat bermadi: Analytics API va kanal ruxsatlarini tekshiring." : "YouTube ma’lumotlarini olib bo‘lmadi. Keyinroq qayta urinib ko‘ring.";
+      const message = status === 401 ? "Google ruxsati tugagan. Kanalni qayta ulang." : status === 403 ? "Google ruxsat bermadi: YouTube API kvotasi, API yoqilgani va Google ruxsatlarini tekshiring." : "YouTube ma’lumotlarini olib bo‘lmadi. Keyinroq qayta urinib ko‘ring.";
       return {isError: true, content: [{type: "text", text: message}]};
     }
   });

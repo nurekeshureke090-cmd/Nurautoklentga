@@ -24,7 +24,7 @@ test('actual MCP protocol uses isolated auth instances and never enables write t
   const a = await connected(mockAuth('A')); const b = await connected(mockAuth('B'));
   try {
     const tools = (await a.client.listTools()).tools.map(x => x.name);
-    assert.equal(tools.length, 8);
+    assert.equal(tools.length, 9);
     for (const unsafe of ['update_video_seo', 'post_video_comment', 'set_video_thumbnail', 'upload_video']) assert.ok(!tools.includes(unsafe));
     const [ra, rb] = await Promise.all([a.client.callTool({name:'get_channel_overview', arguments:{}}), b.client.callTool({name:'get_channel_overview', arguments:{}})]);
     assert.equal(JSON.parse(ra.content[0].text).id, 'A'); assert.equal(JSON.parse(rb.content[0].text).id, 'B');
@@ -59,4 +59,30 @@ test('niche research uses selected niche via MCP and returns actual public video
     const bad = await x.client.callTool({name:'search_niche_videos', arguments:{niche:'__proto__'}}); assert.equal(bad.isError,true);
     const wrong = await x.client.callTool({name:'search_niche_videos', arguments:{niche:'horror', extra:'x'}}); assert.equal(wrong.isError,true);
   } finally { await x.close(); }
+});
+
+test('competitor sampling is bounded, dated and averages public lifetime views', async () => {
+  const calls=[]; const published=new Date(Date.now()-86400000).toISOString();
+  const auth={request:async ({url,params})=>{
+    calls.push({url:String(url),params});
+    if(String(url).includes('/search') && !params.channelId) return {data:{items:Array.from({length:12},(_,i)=>({id:{videoId:`d${i}`},snippet:{channelId:`c${i}`}}))}};
+    if(String(url).includes('/search')) return {data:{items:[0,1].map(i=>({id:{videoId:`${params.channelId}-v${i}`}}))}};
+    if(String(url).includes('/channels')) return {data:{items:(Array.isArray(params.id)?params.id:params.id.split(',')).map(id=>({id,snippet:{title:`Channel ${id}`}}))}};
+    if(String(url).includes('/videos')) return {data:{items:(Array.isArray(params.id)?params.id:params.id.split(',')).map((id,i)=>({id,snippet:{title:`Title ${id}`,channelId:id.split('-')[0],channelTitle:'Channel',publishedAt:published},statistics:{viewCount:String(i%2===0?100:300),likeCount:'5',commentCount:'2'},contentDetails:{duration:'PT1M'}}))}};
+    throw new Error('unexpected URL');
+  }};
+  const x=await connected(auth);
+  try {
+    const result=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:30}});
+    assert.equal(result.isError,undefined, result.content[0].text);
+    const data=JSON.parse(result.content[0].text);
+    assert.equal(data.channels.length,10); assert.equal(data.research.videoCount,20); assert.equal(data.averageChannelViews,200); assert.equal(data.research.averageViews,200);
+    assert.equal(data.research.competitors[0].mostViewedVideos.length,2); assert.deepEqual(data.research.competitors[0].latestVideos,[]);
+    assert.equal(data.research.sampling.channelCount,10); assert.equal(data.research.sampling.days,30);
+    const searches=calls.filter(c=>c.url.includes('/search')); assert.equal(searches.length,12);
+    for(const c of searches) { assert.equal(c.params.publishedAfter,data.publishedAfter); assert.equal(c.params.publishedBefore,data.publishedBefore); assert.equal(c.params.order,'viewCount'); }
+    assert.equal(searches.filter(c=>c.params.channelId).every(c=>c.params.maxResults===5),true);
+    const invalid=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:400}}); assert.equal(invalid.isError,true);
+    const unknown=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'__proto__',days:30}}); assert.equal(unknown.isError,true);
+  } finally {await x.close();}
 });

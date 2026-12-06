@@ -22,3 +22,9 @@ test('MCP route uses request-scoped auth, not cached channel or credentials', as
     assert.match(a.headers.get('cache-control') ?? '',/no-store/);
   } finally { proto.request = original; }
 });
+test('bounded competitor route requires a supported period and niche', async () => {
+  assert.equal((await POST(mk('research_competitor_channels&niche=history','token'))).status,400);
+  assert.equal((await POST(mk('research_competitor_channels&niche=history&days=366','token'))).status,400);
+  assert.equal((await POST(mk('research_competitor_channels&niche=__proto__&days=30','token'))).status,400);
+  assert.equal((await POST(mk('get_channel_overview&days=30','token'))).status,400);
+});

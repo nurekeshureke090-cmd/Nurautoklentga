@@ -16,11 +16,12 @@ import { useMp4Export } from '@/components/montage/useMp4Export';
 import { imageOrderSlots } from '@/lib/image-order';
 import { applyCinematicCards, type CinematicCardSelection } from '@/lib/cinematic-card';
 import { applyDocumentaryMotion } from '@/lib/documentary-motion';
-import { buildFlowMasterTemplate, cleanSceneDescription, DEFAULT_FLOW_STYLE, pingExtension, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
+import { buildFlowMasterTemplate, cleanSceneDescription, defaultFlowStyleForNiche, isDefaultFlowStyle, pingExtension, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
+import { mergeSuggestedCards, suggestCinematicCards } from '@/lib/auto-cinematic-cards';
 import { buildFlowResults } from '@/lib/flow-media-results';
 import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature, type SyncTimeline } from '@/lib/synchronized-timeline';
-import { getMcpNicheResearch } from '@/lib/youtube/marketing-mcp';
-import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioResearchProvider, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
+import { getCompetitorResearch } from '@/lib/youtube/marketing-mcp';
+import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioResearchProvider, resolveStudioWorkId, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
 import type { AudioLanguageCode, AudioLanguages, VideoIdea, VoiceSettings, VoiceoverPart } from '@/types';
 
 const defaultVoice: VoiceSettings = { language: 'en', voice: 'en-US-AriaNeural', rate: 0, pitch: 0, volume: 0 };
@@ -38,6 +39,7 @@ export default function UnifiedStudioPage() {
   const writes = useRef<Promise<void>>(Promise.resolve());
   const operation = useRef(false);
   const [matching, setMatching] = useState(false);
+  const [researchDays, setResearchDays] = useState(30);
   const [works, setWorks] = useState<StudioWorkSummary[]>([]);
   const [languages, setLanguages] = useState<AudioLanguages | null>(null);
   const [busy, setBusy] = useState('');
@@ -71,11 +73,13 @@ export default function UnifiedStudioPage() {
         const list = await listStudioWorks();
         if (!alive) return;
         setWorks(list);
-        if (list[0]) {
-          const last = await loadStudioWork(list[0].id);
+        const requested = new URLSearchParams(window.location.search).get('work');
+        const workId = resolveStudioWorkId(list, requested);
+        if (workId) {
+          const last = await loadStudioWork(workId);
           if (alive && last) { workRef.current = last; setWork(last); }
         }
-      } catch { if (alive) setStorageError('Brauzer xotirasi ochilmadi. Loyiha xavfsiz saqlanmaguncha ishni boshlamang.'); }
+      } catch (e) { if (alive) setStorageError(e instanceof Error && e.message.includes('O‘tkazilgan ish') ? e.message : 'Brauzer xotirasi ochilmadi. Loyiha xavfsiz saqlanmaguncha ishni boshlamang.'); }
     })();
     return () => { alive = false; };
   }, []);
@@ -84,7 +88,7 @@ export default function UnifiedStudioPage() {
     if (busy || matching || operation.current) return;
     if (copyExisting && !pipeline.script) { setError('Avval mavjud ssenariyni oching.'); return; }
     setError(''); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset();
-    const base = newStudioWork(crypto.randomUUID(), defaultVoice, DEFAULT_FLOW_STYLE);
+    const base = newStudioWork(crypto.randomUUID(), defaultVoice, defaultFlowStyleForNiche('history'));
     const next: StudioWork = copyExisting ? {
       ...base, research: pipeline.research ?? undefined, analysis: pipeline.analysis ?? undefined,
       ideas: pipeline.ideas ?? undefined, idea: pipeline.selectedIdea ?? undefined,
@@ -114,7 +118,7 @@ export default function UnifiedStudioPage() {
     if (!workRef.current || busy || matching || operation.current || storageError) return;
     const notice = workRef.current.research
       ? 'Saqlangan tadqiqot va tahlil ma’lumotlari g‘oya yaratish uchun tanlangan tashqi AI xizmatiga yuboriladi. Xizmatga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?'
-      : 'Tanlangan nisha MCP orqali YouTube’da qidiriladi (Google API kvotasi sarflanadi). Topilgan video ma’lumotlari tahlil va g‘oyalar uchun tanlangan tashqi AI xizmatiga yuboriladi; standart AI ishlamasa Pollinations ishlatilishi mumkin. Davom etilsinmi?';
+      : 'Tanlangan nisha MCP orqali YouTube’da 10 tagacha kanal va har biridan 5 tagacha video bilan qidiriladi (12 tagacha qidiruv, 1200+ Google API kvotasi sarflanishi mumkin). Topilgan video ma’lumotlari tahlil va g‘oyalar uchun tanlangan tashqi AI xizmatiga yuboriladi; standart AI ishlamasa Pollinations ishlatilishi mumkin. Davom etilsinmi?';
     if (!window.confirm(notice)) return;
     operation.current = true;
     setBusy('research'); setError('');
@@ -124,8 +128,9 @@ export default function UnifiedStudioPage() {
       let research = current.research;
       if (!research) {
         setProgress('Tanlangan nisha MCP orqali YouTube’da tadqiq qilinmoqda…');
-        research = await getMcpNicheResearch(current.niche);
-        await update({ research, researchProvider: 'mcp-niche' });
+        const market = await getCompetitorResearch(current.niche, researchDays);
+        research = market.research;
+        await update({ research, researchProvider: 'mcp-niche', marketEvidence: { days: market.days, publishedAfter: market.publishedAfter, publishedBefore: market.publishedBefore, channelCount: market.channels.length, averageChannelViews: market.averageChannelViews } });
       }
       current = workRef.current!;
       let analysis = current.analysis;
@@ -303,6 +308,29 @@ export default function UnifiedStudioPage() {
     void update({ cinematicCards: cards }).catch(() => {});
   };
 
+  const autoCards = async (provider: 'groq' | 'gemini', key: string, signal: AbortSignal, progressCallback: (done: number, total: number) => void): Promise<number> => {
+    const current = workRef.current;
+    if (!current?.image?.orderVerified || busy || matching || operation.current || storageError) throw new Error('Avval joriy ishni tugating va rasm tartibini tasdiqlang.');
+    const slots = imageOrderSlots(current.image, current.script ?? null);
+    if (!slots) throw new Error('Rasmlar tartibini tekshirib bo‘lmadi.');
+    operation.current = true; setBusy('cards-auto');
+    try {
+      await writes.current;
+      const suggestions = await suggestCinematicCards({ slots, provider, key, signal, onProgress: progressCallback });
+      if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
+      const latest = workRef.current;
+      if (!latest || latest.id !== current.id || latest.image !== current.image) throw new Error('Tahlil vaqtida ish o‘zgardi. Kartalar o‘zgartirilmadi.');
+      const existing = latest.cinematicCards ?? [];
+      const merged = mergeSuggestedCards(existing, suggestions);
+      const added = merged.length - existing.length;
+      if (added) {
+        await update({ cinematicCards: merged });
+        setTimeline(null); if (mp4.url) setVideoOutdated(true);
+      }
+      return added;
+    } finally { operation.current = false; setBusy(''); }
+  };
+
   const currentVoices = languages?.[work?.voice.language ?? 'en']?.voices ?? [];
   const imported = !!work?.script && !work?.research;
   const motionSlots = work?.image?.orderVerified ? imageOrderSlots(work.image, work.script ?? null) : null;
@@ -329,15 +357,17 @@ export default function UnifiedStudioPage() {
     {work && <>
       <section className={`${section} space-y-4`}><div><p className="text-xs font-bold text-yellow-400">01 · SOZLASH</p><h2 className="mt-1 text-lg font-bold text-white">Nisha, davomiylik va ovoz</h2></div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="text-xs text-gray-300">Nisha<select className={field} value={work.niche} disabled={!!busy || !!work.research || !!work.script} onChange={(e) => void update({ niche: e.target.value })}>{niches.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}</select></label>
+          <label className="text-xs text-gray-300">Nisha<select className={field} value={work.niche} disabled={!!busy || !!work.research || !!work.script} onChange={(e) => { const niche = e.target.value; void update({ niche, ...(isDefaultFlowStyle(work.style) && !work.prompts && !work.image && !work.flowStarted ? { style: defaultFlowStyleForNiche(niche) } : {}) }); }}>{niches.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}</select></label>
           <label className="text-xs text-gray-300">Maqsadli davomiylik (daqiqa)<input className={field} type="number" min="1" max="20" step="1" disabled={!!busy || !!work.script} value={work.durationMinutes} onChange={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 20) void update({ durationMinutes: n }); }}/></label>
           <label className="text-xs text-gray-300">Ssenariy va ovoz tili<select className={field} disabled={!!busy || (!!work.script && !imported) || work.audioParts.length > 0} value={work.voice.language} onChange={(e) => { const language = e.target.value as AudioLanguageCode; void update({ voice: { ...work.voice, language, voice: languages?.[language]?.voices[0]?.id ?? '' } }); }}>{(['en','uz','ru','es'] as const).map((l) => <option key={l} value={l}>{languages?.[l]?.name ?? l.toUpperCase()}</option>)}</select></label>
           <label className="text-xs text-gray-300">Ovoz<select className={field} disabled={!!busy || work.audioParts.length > 0} value={work.voice.voice} onChange={(e) => void update({ voice: { ...work.voice, voice: e.target.value } })}>{currentVoices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}{!currentVoices.some(v => v.id === work.voice.voice) && <option value={work.voice.voice}>{work.voice.voice}</option>}</select></label>
         </div>
         <label className="block max-w-48 text-xs text-gray-300">Bir kadr uchun soniya (taxminiy)<input className={field} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy || !!work.prompts || !!work.image} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label>
         <p className="text-xs text-gray-400">Davomiylik — ssenariy uchun maqsad, kafolat emas: AI va bepul zaxira qisqaroq matn berishi mumkin. Yakuniy vaqt haqiqiy ovozdan olinadi.</p>
+        {!work.research && !work.script && <label className="block max-w-48 text-xs text-gray-300">Video chiqqan davr<select className={field} value={researchDays} disabled={!!busy} onChange={e=>setResearchDays(Number(e.target.value))}>{[7,14,30,90,365].map(days=><option key={days} value={days}>{days} kun</option>)}</select></label>}
         {!work.ideas && !work.idea && !work.script && <div className="space-y-2"><button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void researchAndIdeas()}><Sparkles size={16}/>{work.research ? 'Tahlil va g‘oyalarni davom ettirish' : 'Nishani tahlil qilish va g‘oyalar olish'}</button><p className="text-xs text-gray-400">Tanlangan nisha MCP orqali YouTube’da qidiriladi, keyin AI tahlil va g‘oyalar yaratadi. Ochiq video ma’lumotlari ishlatiladi; yopiq analitika alohida ruxsat talab qiladi. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube ulanishi</Link></p>{work.research && <p className="text-xs text-yellow-200">Bu ishning avvalgi tadqiqoti saqlangan ({studioResearchProvider(work) === 'mcp-niche' ? 'MCP nisha' : studioResearchProvider(work) === 'mcp' ? 'MCP kanal' : studioResearchProvider(work) === 'channel' ? 'kanal' : 'nisha'}). Yangidan MCP tadqiqoti uchun «Yangi ish» yarating; eski ishingiz o‘zgarmaydi.</p>}</div> }
       </section>
+      {work.marketEvidence && <p className="text-xs text-gray-400">MCP: {work.marketEvidence.channelCount} ta kanal, {work.marketEvidence.days} kun ichida chiqqan videolar; kanal o‘rtachalarining o‘rtachasi {work.marketEvidence.averageChannelViews.toLocaleString()} ko‘rish. Bu videolarning hozirgacha jami ko‘rishlari, davr ichidagi ko‘rishlar emas.</p>}
       {work.analysis && <details className={`${section} text-sm text-gray-300`}><summary className="cursor-pointer font-semibold text-white">Nisha tahlilini ko‘rish{work.research ? ` · ${work.research.videoCount} ta video` : ''}</summary><div className="mt-3 space-y-3"><p>{work.analysis.analysis.marketSummary}</p>{work.analysis.analysis.successfulPatterns?.length > 0 && <div><strong className="text-yellow-200">Kuzatilgan yo‘nalishlar</strong><ul className="mt-1 list-inside list-disc">{work.analysis.analysis.successfulPatterns.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}{work.analysis.analysis.contentGaps?.length > 0 && <div><strong className="text-yellow-200">G‘oya imkoniyatlari</strong><ul className="mt-1 list-inside list-disc">{work.analysis.analysis.contentGaps.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}<p><strong className="text-yellow-200">Tavsiya:</strong> {work.analysis.analysis.recommendedDirection}</p><p className="text-xs text-gray-400">AI xulosalari qidiruvda topilgan ochiq videolar namunasiga asoslanadi; ular kafolatlangan natija yoki butun bozorning to‘liq o‘lchovi emas.</p></div></details>}
       {work.ideas && !work.idea && !work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">02 · TANLASH</p><h2 className="text-lg font-bold text-white">G‘oyani tanlang</h2><div className="grid gap-3 sm:grid-cols-2">{work.ideas.ideas.map((idea) => <button key={idea.id} type="button" disabled={!!busy} onClick={() => void prepare(idea)} className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-left hover:border-yellow-400/50"><strong className="block text-sm text-white">{idea.title}</strong><span className="mt-2 block text-xs text-gray-400">{idea.hook}</span><span className="mt-3 inline-flex items-center gap-1 text-xs text-yellow-300">Tanlash va davom etish <ArrowRight size={13}/></span></button>)}</div></section>}
       {work.idea && !work.script && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Tanlangan g‘oya: {work.idea.title}</h2><button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ssenariyni yaratishda davom etish</button></section>}
@@ -354,7 +384,7 @@ export default function UnifiedStudioPage() {
       </section>}
       {(partialImage || (work.image && work.image.complete === false)) && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Olingan rasmlar: {(partialImage ?? work.image)!.totalImages}</h2><p className="text-xs text-amber-200">Natija to‘liq emas. Mavjud rasmlarni saqlab oling; Flow’ga qayta yuborilmaydi.</p><div className="grid max-h-72 grid-cols-2 gap-2 overflow-auto sm:grid-cols-4">{(partialImage ?? work.image)!.images.flatMap(p => (p.shots ?? []).map((src, i) => <a key={`${p.part}-${i}`} href={imageFileUrl(src)} download={`qism-${p.part}-rasm-${i+1}.png`}><img src={imageFileUrl(src)} alt={`${p.part}-qism`} className="aspect-video w-full rounded object-cover"/><span className="text-xs text-yellow-300">Yuklab olish</span></a>))}</div></section>}
       {work.image && work.image.complete !== false && <section className="space-y-4"><div className={`${section} space-y-2`}><p className="text-xs font-bold text-yellow-400">05 · MOSLASH VA VIDEO</p><p className="text-sm text-gray-300">AI rasm mazmunini ovoz matniga moslaydi. Natija taxminiy; tartib tasdiqlangach ixtiyoriy harakatni tanlab, videoni yig‘ing.</p></div><ImageOrderReview image={work.image} script={work.script ?? null} voiceoverOverride={work.voiceover ?? null} onBusyChange={setMatching} disabled={!!busy} onChange={(image) => { setTimeline(null); setPreviewPosition(null); if (mp4.url) setVideoOutdated(true); void update({ image, motionFrames: [], cinematicCards: [] }).catch(() => {}); }}/>
-        {motionSlots && <StudioCinematicCards key={work.id} slots={motionSlots} selections={work.cinematicCards ?? []} motionFrames={selectedMotion} disabled={!!busy || matching || !!storageError} onChange={changeCards}/>}
+        {motionSlots && <StudioCinematicCards key={work.id} slots={motionSlots} selections={work.cinematicCards ?? []} motionFrames={selectedMotion} disabled={!!busy || matching || !!storageError} onChange={changeCards} onAutoSelect={autoCards}/>}
         {motionSlots && <div className={`${section} space-y-4`}>
           <div><p className="text-xs font-bold text-yellow-400">06 · HUJJATLI KADR HARAKATI</p><h2 className="mt-1 text-lg font-bold text-white">Ayrim rasmlarga yengil aylanish</h2><p className="mt-1 text-sm text-gray-400">Obyekt markazda joylashgan rasmlarni tanlang. Rasmning markazi va xira foni turlicha siljiydi; bu taxminiy 2.5D effekt. Obyekt aniq ajratilmaydi, orqa tomoni yaratilmaydi va bu haqiqiy 180° 3D aylanish emas. Qolgan kadrlar avvalgidek qoladi.</p></div>
           <p className="text-xs text-gray-300">Tanlangan: {selectedMotion.length} ta. Harakat ovoz vaqtini va rasm tartibini o‘zgartirmaydi.</p>
