@@ -46,3 +46,51 @@ export async function getCompetitorResearch(niche: string, days: number, signal?
   if (!result || typeof result !== 'object' || !('channels' in result) || !Array.isArray(result.channels) || !result.channels.length || !('research' in result) || !result.research || typeof result.research !== 'object' || !('topVideos' in result) || !Array.isArray(result.topVideos) || !result.topVideos.length) throw new Error('MCP kanallar bo‘yicha yetarli ma’lumot qaytarmadi.');
   return result as CompetitorAnalysis;
 }
+
+export type MarketVideoPreview = Pick<NonNullable<ResearchResult['videos']>[number], 'videoId' | 'title' | 'channelId' | 'channelTitle' | 'publishedAt' | 'thumbnail'>;
+export type MarketProgress = { completed: number; total: number; channelId: string; videos: MarketVideoPreview[] };
+
+/** The same MCP tool streams real search results while the bounded sample is built. */
+export async function streamCompetitorResearch(niche: string, days: number, onProgress: (update: MarketProgress) => void, signal?: AbortSignal): Promise<CompetitorAnalysis> {
+  const token = isYouTubeConnected() ? loadToken() : null;
+  if (!token) throw new Error('MCP uchun Google ruxsatini ulang.');
+  const query = new URLSearchParams({ tool: 'research_competitor_channels', niche, days: String(days), stream: '1' });
+  const response = await fetch(`/marketing-mcp?${query}`, { method:'POST', headers:{ Authorization:`Bearer ${token.accessToken}` }, cache:'no-store', signal });
+  if (!response.ok) {
+    const result = await response.json().catch(() => null) as {error?: string} | null;
+    throw new Error(result?.error || 'MCP ulanishi amalga oshmadi.');
+  }
+  if (!response.body) throw new Error('MCP oqimi mavjud emas.');
+  const reader = response.body.getReader(), decoder = new TextDecoder();
+  let buffer = '', finalResult: CompetitorAnalysis | undefined;
+  const parse = (line: string) => {
+    if (!line.trim()) return;
+    const event = JSON.parse(line) as {type?:string; completed?:number; total?:number; data?:unknown; message?:string};
+    if (event.type === 'error') throw new Error(event.message || 'MCP xatosi.');
+    if (event.type === 'progress' && typeof event.completed === 'number' && typeof event.total === 'number' && event.data && typeof event.data === 'object' && 'channelId' in event.data && typeof event.data.channelId === 'string' && 'videos' in event.data && Array.isArray(event.data.videos)) {
+      const videos = event.data.videos.filter((v): v is MarketVideoPreview => !!v && typeof v === 'object' && typeof v.videoId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v.videoId) && typeof v.title === 'string' && typeof v.channelId === 'string' && typeof v.channelTitle === 'string' && typeof v.publishedAt === 'string' && typeof v.thumbnail === 'string').slice(0,5);
+      onProgress({completed:event.completed,total:event.total,channelId:event.data.channelId,videos});
+    }
+    if (event.type === 'result') {
+      const result = event.data;
+      if (!result || typeof result !== 'object' || !('channels' in result) || !Array.isArray(result.channels) || !result.channels.length || !('research' in result) || !result.research || typeof result.research !== 'object' || !('topVideos' in result) || !Array.isArray(result.topVideos) || !result.topVideos.length) throw new Error('MCP yetarli ma’lumot qaytarmadi.');
+      finalResult = result as CompetitorAnalysis;
+    }
+  };
+  try {
+    while (true) {
+      const {done,value} = await reader.read();
+      buffer += decoder.decode(value, {stream:!done});
+      if (buffer.length > 2_000_000) throw new Error('MCP javobi juda katta.');
+      const lines = buffer.split('\n'); buffer = lines.pop() ?? '';
+      for (const line of lines) parse(line);
+      if (done) break;
+    }
+    parse(buffer);
+    if (!finalResult) throw new Error('Qidiruv to‘liq tugamadi.');
+    return finalResult;
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally { reader.releaseLock(); }
+}

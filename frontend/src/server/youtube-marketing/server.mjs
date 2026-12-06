@@ -195,7 +195,7 @@ async function researchNiche(auth, niche) {
 
 // Public YouTube Data API only. Results are a bounded, biased search sample,
 // never private channel analytics or views accumulated within the period.
-async function researchCompetitorChannels(auth, niche, days) {
+async function researchCompetitorChannels(auth, niche, days, onProgress) {
   const config = NICHES[niche];
   if (!config || ![7, 14, 30, 90, 365].includes(days)) throw new Error('Invalid research arguments');
   const youtube = google.youtube({ version: 'v3', auth });
@@ -213,7 +213,18 @@ async function researchCompetitorChannels(auth, niche, days) {
   // 100 quota units per search: at most 12 search calls in total.
   const [channelDetails, ...searches] = await Promise.all([
     youtube.channels.list({part:['snippet','statistics'],id:channelIds}),
-    ...channelIds.map(channelId => youtube.search.list({ part:['snippet'], channelId, type:['video'], maxResults:5, order:'viewCount', publishedAfter:after, publishedBefore:before })),
+    ...channelIds.map(async channelId => {
+      const result = await youtube.search.list({ part:['snippet'], channelId, type:['video'], maxResults:5, order:'viewCount', publishedAfter:after, publishedBefore:before });
+      if (onProgress) {
+        const videos = (result.data.items || []).slice(0,5).flatMap(item => {
+          const sn = item.snippet || {}, videoId = item.id?.videoId;
+          if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string') return [];
+          return [{videoId, title:sn.title.slice(0,300), channelId, channelTitle:String(sn.channelTitle || '').slice(0,200), publishedAt:String(sn.publishedAt || '').slice(0,40), thumbnail:String(sn.thumbnails?.medium?.url || '').slice(0,500)}];
+        });
+        await onProgress({channelId, videos, total:channelIds.length});
+      }
+      return result;
+    }),
   ]);
   const found = new Set();
   for (const search of searches) for (const item of search.data.items || []) if (item.id?.videoId) found.add(item.id.videoId);
@@ -249,7 +260,7 @@ export const READ_TOOLS = ["get_channel_overview", "get_all_videos", "get_analyt
 export function createYouTubeMarketingServer(auth) {
   const server = new Server({ name: "youtube-analytics", version: "2.3.0-nurauto" }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: READ_TOOLS.map(name => ({ name, description: `YouTube marketing read tool: ${name}`, inputSchema: name === "research_competitor_channels" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) }, days: { type: "integer", enum: [7,14,30,90,365] } }, required: ["niche", "days"], additionalProperties: false } : name === "search_niche_videos" ? { type: "object", properties: { niche: { type: "string", enum: Object.keys(NICHES) } }, required: ["niche"], additionalProperties: false } : { type: "object", properties: {}, additionalProperties: false } })) }));
-  server.setRequestHandler(CallToolRequestSchema, async ({params}) => {
+  server.setRequestHandler(CallToolRequestSchema, async ({params}, extra) => {
     const name = params.name;
     const args = params.arguments || {};
     const validArgs = name === "research_competitor_channels" ? Object.keys(args).length === 2 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) && [7,14,30,90,365].includes(args.days) : name === "search_niche_videos" ? Object.keys(args).length === 1 && typeof args.niche === "string" && Object.hasOwn(NICHES, args.niche) : Object.keys(args).length === 0;
@@ -257,7 +268,15 @@ export function createYouTubeMarketingServer(auth) {
     try {
       let result;
       switch(name) {
-        case "research_competitor_channels": result = await researchCompetitorChannels(auth, args.niche, args.days); break;
+        case "research_competitor_channels": {
+          let completed = 0;
+          const token = params._meta?.progressToken;
+          const onProgress = token === undefined ? undefined : async (update) => {
+            completed++;
+            await extra.sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: completed, total: update.total, message: JSON.stringify(update) } });
+          };
+          result = await researchCompetitorChannels(auth, args.niche, args.days, onProgress); break;
+        }
         case "search_niche_videos": result = await researchNiche(auth, args.niche); break;
         case "get_channel_overview": result = await getChannelStats(auth); break;
         case "get_all_videos": result = await getVideos(auth, 20, "date"); break;

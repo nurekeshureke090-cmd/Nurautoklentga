@@ -6,7 +6,8 @@ import { aiApi, videoIdeasApi, setYouTubeConnected } from '@/lib/api';
 import { googleClientId, startGoogleOAuth } from '@/lib/youtube/oauth';
 import { defaultFlowStyleForNiche } from '@/lib/flow-extension';
 import { studioWorkFromMarket, saveStudioWork } from '@/lib/unified-studio';
-import { getCompetitorResearch, type CompetitorAnalysis } from '@/lib/youtube/marketing-mcp';
+import { streamCompetitorResearch, type CompetitorAnalysis, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
+import MarketVideoGrid from './MarketVideoGrid';
 import type { AIAnalysisResponse, VideoIdea } from '@/types';
 
 const niches = [{ id:'history', name:'Tarix' },{ id:'war_stories', name:'Urush hikoyalari' },{ id:'horror', name:'Qo‘rqinchli hikoyalar' },{ id:'horror_espanol', name:'Ispancha qo‘rqinchli hikoyalar' }];
@@ -17,6 +18,8 @@ export default function McpMarketAnalysis() {
   const router=useRouter();
   const [niche,setNiche]=useState('history'); const [days,setDays]=useState(30);
   const [data,setData]=useState<PartialResult|null>(null);
+  const [previewVideos,setPreviewVideos]=useState<MarketVideoPreview[]>([]);
+  const [searching,setSearching]=useState(false);
   const [busy,setBusy]=useState(false); const [stage,setStage]=useState(''); const [error,setError]=useState('');
   const active=useRef(false);
   const run=async()=>{
@@ -24,12 +27,21 @@ export default function McpMarketAnalysis() {
     const previous=data?.niche===niche && data.days===days && !data.idea ? data : null;
     if (!window.confirm(previous ? 'Saqlangan MCP natijasi ishlatiladi. Zarur bo‘lsa ma’lumotlar tanlangan AI xizmatiga yuboriladi; kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?' : 'Tanlangan nisha uchun MCP YouTube’dagi 10 tagacha kanal va ularning shu davrda chiqqan ommabop videolarini qidiradi (12 tagacha YouTube qidiruv so‘rovi, taxminan 1200+ kvota birligi). Ochiq ma’lumotlar AI tahlil va g‘oya uchun yuboriladi; AI kvotasi yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
     active.current=true; setBusy(true); setError('');
-    if (!previous) setData(null);
+    if (!previous) { setData(null); setPreviewVideos([]); }
     try {
       let current=previous;
       if (!current) {
         setStage('MCP YouTube kanallari va videolarini qidirmoqda…');
-        const market=await getCompetitorResearch(niche,days);
+        setSearching(true);
+        const market=await streamCompetitorResearch(niche,days, update => {
+          setStage(`Kanallar qidirilmoqda: ${update.completed}/${update.total}. Topilgan videolar quyida ko‘rinadi.`);
+          setPreviewVideos(existing => {
+            const items = new Map(existing.map(video => [video.videoId, video]));
+            for (const video of update.videos) items.set(video.videoId, video);
+            return Array.from(items.values()).slice(0,50);
+          });
+        });
+        setSearching(false);
         current={niche,days,market}; setData(current);
       }
       if (!current.analysis) {
@@ -46,7 +58,7 @@ export default function McpMarketAnalysis() {
       }
       setStage('Tahlil tayyor.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Tahlil tugamadi.'); setStage(''); }
-    finally { active.current=false; setBusy(false); }
+    finally { active.current=false; setBusy(false); setSearching(false); }
   };
   const connect=()=>{
     const id=googleClientId();
@@ -72,11 +84,13 @@ export default function McpMarketAnalysis() {
       <button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void run()}>{data?.niche===niche && data.days===days && !data.idea?'Tahlilni davom ettirish':'Nishani tahlil qilish'}</button></div>
     <p className="text-xs text-gray-400">Google YouTube brauzer ruxsati kerak. Boshqa kanallarning yopiq analitikasi, CTR yoki tomosha davomiyligi olinmaydi. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube sozlamalari</Link> · <button type="button" className="text-yellow-300 underline" disabled={busy} onClick={connect}>Google ruxsatini ulash</button></p>
     {stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}{error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+    {!data && (searching || previewVideos.length > 0) && <MarketVideoGrid videos={previewVideos} searching={searching}/>}
     {data && <div className="space-y-4 rounded-lg border border-white/10 p-4">
       <p className="text-sm text-gray-200">{niches.find(n=>n.id===data.niche)?.name ?? data.niche} · {data.market.publishedAfter.slice(0,10)} — {data.market.publishedBefore.slice(0,10)} · {data.market.channels.length} ta kanal · {data.market.research.videoCount} ta video · kanal o‘rtachalarining o‘rtachasi: <strong>{fmt(data.market.averageChannelViews)}</strong> ko‘rish</p>
       <p className="text-xs text-gray-400">Barcha videolar o‘rtachasi: {fmt(data.market.research.averageViews)}. Ko‘rishlar — tanlangan davrda chiqqan videolarning hozirgacha jami ko‘rishlari; davr ichida olingan ko‘rishlar emas. Har bir kanal faqat qidiruvda topilgan eng ko‘p 5 ta video asosida hisoblanadi, shuning uchun tanlov tarafkash bo‘lishi mumkin.</p>
       <details><summary className="cursor-pointer text-sm text-yellow-200">Kanallar va o‘rtacha ko‘rishlar</summary><ul className="mt-2 space-y-3 text-xs text-gray-300">{data.market.channels.map(c=><li key={c.id}><strong>{c.name}: {fmt(c.averageViews)} · {c.videoCount} video</strong><ul className="mt-1 space-y-1 pl-3">{c.videos.map(v=><li key={v.videoId}><a className="text-yellow-200 underline" href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}`} target="_blank" rel="noopener noreferrer">{v.title}</a> · {fmt(v.viewCount)} ko‘rish · {v.publishedAt.slice(0,10)}</li>)}</ul></li>)}</ul></details>
-      <details><summary className="cursor-pointer text-sm text-yellow-200">Eng ommabop videolar</summary><ul className="mt-2 space-y-2 text-xs text-gray-300">{data.market.topVideos.map(v=><li key={v.videoId}><a className="text-yellow-200 underline" href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}`} target="_blank" rel="noopener noreferrer">{v.title}</a> · {v.channelTitle} · {fmt(v.viewCount)} ko‘rish · {v.publishedAt.slice(0,10)}</li>)}</ul></details>
+      <MarketVideoGrid videos={data.market.research.videos ?? []} searching={false}/>
+      <p className="text-xs text-gray-400">Bu yerda barcha topilgan namunaviy videolar ochiq ko‘rsatiladi (ko‘pi bilan 50 ta), butun YouTube katalogi emas.</p>
       {data.analysis && <p className="text-sm text-gray-200">{data.analysis.analysis.marketSummary}</p>}
       {data.idea && <div className="space-y-2 rounded-lg bg-yellow-400/5 p-3"><p className="text-xs font-bold text-yellow-300">TAVSIYA QILINGAN BITTA VIDEO</p><h3 className="font-bold text-white">{data.idea.title}</h3><p className="text-sm text-gray-300">{data.idea.hook || data.idea.summary}</p><button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void transfer()}>Shu videoni yagona ish joyida yaratish</button></div>}
     </div>}
