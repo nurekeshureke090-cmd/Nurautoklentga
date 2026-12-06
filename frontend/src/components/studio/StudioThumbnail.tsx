@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { thumbnailApi } from '@/lib/api';
+import { generateThumbnailConcept } from '@/lib/thumbnail-concept';
 import { pingExtension, recoverFlowImages, runFlow, supportsFlowImageRecovery, type FlowMedia } from '@/lib/flow-extension';
 import { downloadStudioThumbnail, newThumbnailDraft, thumbnailWithImage } from '@/lib/studio-thumbnail';
 import type { StudioWork } from '@/lib/unified-studio';
@@ -42,9 +42,12 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
     const controller = new AbortController(); cancel.current = () => controller.abort();
     try {
       progress('Miniatyura konsepti yaratilmoqda. Bu bir daqiqagacha vaqt olishi mumkin…');
-      const result = await thumbnailApi.generate(work.idea, work.research, work.analysis.analysis, controller.signal);
+      const thumbnail = await generateThumbnailConcept(work.idea, work.research, work.analysis.analysis, controller.signal,
+        () => window.confirm('Serverdagi bepul Pollinations javob bermadi. Video nomi va g‘oya matnini brauzeringizdan Pollinations xizmatiga yuborib, bepul zaxirani sinashga rozimisiz? Google yoki sayt kalitlari yuborilmaydi.'),
+        () => progress('Bepul Pollinations brauzer orqali miniatyura konseptini yaratmoqda…'),
+      );
       if (controller.signal.aborted) return;
-      await update({ thumbnail: result.thumbnail });
+      await update({ thumbnail });
       setInfo('AI konsept tayyor. Endi rasm yaratish usulini tanlang.');
     } finally { cancel.current = null; }
     });

@@ -1,5 +1,5 @@
 import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
-import { hasTextAiKey } from '../ai/ai-keys.js';
+import { freeTextFallbackEnabled, hasTextAiKey } from '../ai/ai-keys.js';
 import { clientForRequest, gatewaySelection, GatewayError } from '../ai/experiential.client.js';
 import { normalizeAnalysis } from '../ai/normalize-analysis.js';
 import { ZodError } from 'zod';
@@ -33,7 +33,7 @@ export class ThumbnailController {
 
       const validatedData = ThumbnailRequestSchema.parse(req.body);
 
-      if (!validatedData.idea) {
+      if (!validatedData.idea || typeof validatedData.idea !== 'object' || typeof validatedData.idea.title !== 'string' || !validatedData.idea.title.trim()) {
         res.status(400).json({
           success: false,
           message: 'Idea is required',
@@ -41,7 +41,7 @@ export class ThumbnailController {
         return;
       }
 
-      if (!validatedData.research) {
+      if (!validatedData.research || typeof validatedData.research !== 'object' || Array.isArray(validatedData.research)) {
         res.status(400).json({
           success: false,
           message: 'Research data is required',
@@ -49,7 +49,7 @@ export class ThumbnailController {
         return;
       }
 
-      if (!validatedData.analysis) {
+      if (!validatedData.analysis || typeof validatedData.analysis !== 'object' || Array.isArray(validatedData.analysis)) {
         res.status(400).json({
           success: false,
           message: 'Analysis data is required',
@@ -60,7 +60,7 @@ export class ThumbnailController {
       // Matn (Groq — bepul), rasm (Pollinations — bepul). Gemini bo'lsa sifatliroq.
       const selected = gatewaySelection(req);
       if (!selected && !hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
-        logger.warn('AI kaliti yo\'q — bepul zaxira rejimida davom etiladi');
+        res.status(503).json({ success: false, message: 'AI xizmati sozlanmagan va bepul matn zaxirasi o‘chirilgan. AI sozlamalarini tekshiring.' }); return;
       }
 
       const result = await (selected ? new ThumbnailService(clientForRequest(req, geminiClient)) : thumbnailService).generateThumbnail({
@@ -81,6 +81,13 @@ export class ThumbnailController {
 
       if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
       if (error instanceof AIProviderTimeout) { res.status(504).json({ success: false, code: 'AI_PROVIDER_TIMEOUT', message: error.message }); return; }
+      // Only an identified anonymous Pollinations failure may offer the browser route.
+      if (error instanceof Error && req.header('x-nurauto-provider') !== 'experiential' && freeTextFallbackEnabled() && /bepul matn xizmati|bepul matn xizmatiga/i.test(error.message)) {
+        res.status(503).json({ success: false, code: 'POLLINATIONS_THUMBNAIL_FALLBACK', message: 'Serverdagi bepul AI ishlamadi. Brauzer orqali bepul zaxirani sinash mumkin.' }); return;
+      }
+      if (error instanceof Error && /invalid thumbnail|failed to generate thumbnail/i.test(error.message)) {
+        res.status(502).json({ success: false, message: 'AI miniatyura uchun to‘liq konsept va rasm prompti qaytarmadi. Qayta urinib ko‘ring.' }); return;
+      }
       if (error instanceof Error) {
         if (error.message.includes('API key')) {
           res.status(503).json({

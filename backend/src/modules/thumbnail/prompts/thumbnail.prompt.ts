@@ -30,11 +30,12 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
     analysis: AIAnalysisResponse
   ): string {
     // Extract top performing videos thumbnails concepts
-    const topVideos = research.videos
+    const topVideos = (Array.isArray(research.videos) ? research.videos : [])
       .slice(0, 5)
       .map((v: any, index: number) => {
-        const views = v.viewCount.toLocaleString();
-        return `${index + 1}. "${v.title}" (${views} views)`;
+        const views = typeof v?.viewCount === 'number' && Number.isFinite(v.viewCount) ? v.viewCount.toLocaleString() : 'unknown';
+        const title = typeof v?.title === 'string' ? v.title.slice(0, 200) : 'Untitled';
+        return `${index + 1}. "${title}" (${views} views)`;
       })
       .join('\n');
 
