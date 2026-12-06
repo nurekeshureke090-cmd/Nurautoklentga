@@ -12,7 +12,7 @@ export async function generateBrowserIdeas(research: ResearchResult, analysis: A
   const scope = research.source === 'channel'
     ? 'This is the user’s channel only. Do not claim competitor data or market trends.'
     : 'Use only the supplied video data; do not invent evidence.';
-  const prompt = `Create 3 original, practical YouTube video ideas inspired by these video titles. ${scope} Match the language of the titles.\nNiche: ${research.niche.slice(0, 200)}\nVideos:\n${titles}\nPatterns: ${patterns}\nDirection: ${direction}\nReturn ONLY complete JSON: {"ideas":[{"title":"short title","hook":"opening hook","summary":"one short sentence","whyItWillWork":"reason based on supplied titles","thumbnailConcept":"visual idea","thumbnailText":"short text","searchKeywords":["keyword"],"inspiredByVideos":[1]}]}. Keep each field short.`;
+  const prompt = `Create 3 original, practical YouTube video ideas inspired by these video titles. ${scope} Match the language of the titles. Give each idea a distinct viewer promise, hook and thumbnail concept. Do not invent search volume, CTR or retention statistics.\nNiche: ${research.niche.slice(0, 200)}\nVideos:\n${titles}\nPatterns: ${patterns}\nDirection: ${direction}\nReturn ONLY complete JSON: {"ideas":[{"title":"short title","hook":"opening hook","summary":"one short sentence","whyItWillWork":"reason based on supplied titles","thumbnailConcept":"visual idea","thumbnailText":"short text","searchKeywords":["keyword"],"inspiredByVideos":[1]}]}. Keep each field short.`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 35_000);
   let response: Response;

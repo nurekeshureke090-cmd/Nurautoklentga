@@ -71,6 +71,7 @@ Audience Profile: ${analysis.audienceProfile.slice(0, 600)}
 
 === REQUIREMENTS ===
 Generate exactly 3 concise ideas. Use only a few words for each field and return valid complete JSON.
+For each idea propose a clear viewer promise, a distinct hook and thumbnail concept. Treat unsupported search volume, CTR, retention or views as unknown, not measured data.
 Each idea must be:
 - Directly inspired by the research
 - Supported only by videos present in the input (reference them by number)
