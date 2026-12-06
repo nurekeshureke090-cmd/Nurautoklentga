@@ -29,6 +29,8 @@ export async function POST(request: Request) {
   const hasNiche = tool === 'search_niche_videos' || tool === 'research_competitor_channels';
   if (hasNiche ? !niche || !Object.hasOwn(NICHES, niche) : niche !== null) return reply('Nisha noto‘g‘ri.', 400);
   if (tool === 'research_competitor_channels' ? !daysParam || !['7','14','30','90','365'].includes(daysParam) : daysParam !== null) return reply('Davr noto‘g‘ri.', 400);
+  const streaming = new URL(request.url).searchParams.get('stream');
+  if (streaming !== null && (streaming !== '1' || tool !== 'research_competitor_channels')) return reply('Oqim parametri noto‘g‘ri.', 400);
   const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,4096})$/)?.[1];
   if (!token) return reply('Google ruxsati topilmadi. Kanalni qayta ulang.', 401);
   const auth = new google.auth.OAuth2();
@@ -36,10 +38,46 @@ export async function POST(request: Request) {
   const server = createYouTubeMarketingServer(auth);
   const client = new Client({ name: 'nurauto-studio', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const args = tool === 'research_competitor_channels' ? { niche: niche!, days: Number(daysParam) } : tool === 'search_niche_videos' ? { niche: niche! } : {};
+  if (streaming === '1') {
+    const encoder = new TextEncoder();
+    let open = true;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const emit = (value: unknown) => { if (open) { try { controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`)); } catch { open = false; } } };
+        void (async () => {
+          try {
+            await server.connect(serverTransport);
+            await client.connect(clientTransport);
+            const result = await client.callTool({ name: tool, arguments: args }, CallToolResultSchema, {
+              timeout: 45_000,
+              signal: request.signal,
+              onprogress: (progress) => {
+                if (!progress.message) return;
+                try { emit({ type: 'progress', completed: progress.progress, total: progress.total, data: JSON.parse(progress.message) }); } catch { /* ignore malformed progress */ }
+              },
+            });
+            const content = Array.isArray(result.content) ? result.content : [];
+            const item = content.find((part: unknown) => typeof part === 'object' && part !== null && 'type' in part && part.type === 'text' && 'text' in part);
+            if (!item || typeof item.text !== 'string') throw new Error('MCP javobi bo‘sh.');
+            if (result.isError) { emit({ type: 'error', message: item.text }); return; }
+            emit({ type: 'result', data: JSON.parse(item.text) });
+          } catch {
+            emit({ type: 'error', message: 'MCP yoki YouTube bilan ulanish amalga oshmadi.' });
+          } finally {
+            await Promise.allSettled([client.close(), server.close()]);
+            if (open) { open = false; controller.close(); }
+          }
+        })();
+      },
+      cancel() { open = false; void Promise.allSettled([client.close(), server.close()]); },
+    });
+    return new Response(stream, { headers: { ...headers, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'X-Accel-Buffering': 'no' } });
+  }
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
-    const result = await client.callTool({ name: tool, arguments: tool === 'research_competitor_channels' ? { niche: niche!, days: Number(daysParam) } : tool === 'search_niche_videos' ? { niche: niche! } : {} }, CallToolResultSchema, { timeout: 45_000 });
+    const result = await client.callTool({ name: tool, arguments: args }, CallToolResultSchema, { timeout: 45_000 });
     const content = Array.isArray(result.content) ? result.content : [];
     const text = content.find((item: unknown) => typeof item === 'object' && item !== null && 'type' in item && item.type === 'text' && 'text' in item)?.text;
     if (typeof text !== 'string') return reply('MCP javobi bo‘sh.', 502);
