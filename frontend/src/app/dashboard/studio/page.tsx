@@ -110,6 +110,7 @@ export default function UnifiedStudioPage() {
 
   const researchAndIdeas = async () => {
     if (!workRef.current || busy || matching || operation.current || storageError) return;
+    if (!window.confirm('Tadqiqot ma’lumotlari tanlangan tashqi AI xizmatiga yuboriladi. Standart AI ishlamasa bepul Pollinations orqali ham yuborilishi mumkin. Xizmat va hisobga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
     operation.current = true;
     setBusy('research'); setError('');
     try {
@@ -140,6 +141,7 @@ export default function UnifiedStudioPage() {
 
   const prepare = async (selected?: VideoIdea) => {
     if (!workRef.current || busy || matching || operation.current || storageError) return;
+    if (!workRef.current.script && !window.confirm('G‘oya va tadqiqot tanlangan tashqi AI xizmatiga ssenariy uchun yuboriladi; keyin ovoz va kadr rejasi ham yaratiladi. Xizmat va hisobga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
     operation.current = true;
     setBusy('prepare'); setError('');
     try {

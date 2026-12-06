@@ -127,13 +127,13 @@ Return valid JSON with this structure:
   buildFreePrompt(idea: VideoIdea, research: ResearchResult, analysis: AIAnalysisResponse, durationMinutes?: number, language?: string): string {
     const titles = research.videos.slice(0, 5).map((v) => v.title.slice(0, 120)).join('; ');
     const scope = research.source === 'channel' ? 'These are the user’s own videos, not competitors or a market study.' : '';
-    return `Write a short complete YouTube voiceover script, using ${language ? `the language ${language}` : "the language of the chosen title"}. ${scope}
+    return `Write a complete original YouTube voiceover script, using ${language ? `the language ${language}` : "the language of the chosen title"}. ${scope}
 Topic: ${idea.title.slice(0, 200)}
 Hook: ${(idea.hook || '').slice(0, 300)}
 Summary: ${(idea.summary || '').slice(0, 400)}
 Video titles for context: ${titles}
 Direction: ${(analysis.recommendedDirection || '').slice(0, 300)}
-For historical topics, do not invent facts; acknowledge uncertainty. Write a complete script with a beginning, middle, and ending. ${durationMinutes ? `Aim for approximately ${Math.round(durationMinutes * 145)} words for ${durationMinutes} minutes, if the service allows.` : "180-250 words total."} Return only the exact spoken narration as plain text in 3 or 4 paragraphs. No JSON, headings, quotation marks, directions, sound effects, or explanations.`;
+For historical topics, do not invent facts; acknowledge uncertainty. Start with a compelling specific hook. Build a clear beginning, middle and ending with concrete details supported by evidence, natural transitions and no filler. Do not copy video titles or invent quotations or events. ${durationMinutes ? `Aim for approximately ${Math.round(durationMinutes * 145)} words for ${durationMinutes} minutes, if the service allows.` : "180-250 words total."} Return only the exact spoken narration as plain text in 3 or 4 paragraphs. No JSON, headings, quotation marks, directions, sound effects, or explanations.`;
   }
 
 }

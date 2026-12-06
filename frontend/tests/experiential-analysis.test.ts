@@ -57,3 +57,19 @@ test('model catalog can be loaded without choosing a model first, but generation
   await assert.rejects(()=>scriptApi.generate({title:'Topic'} as any,{niche:'history'} as any,{} as any),/model ID/);
   assert.equal(calls,1);
 });
+
+test('analysis browser fallback is used only on explicit anonymous Pollinations failure', async () => {
+  const local=storage(),session=storage();
+  Object.assign(globalThis,{localStorage:local,sessionStorage:session,window:{localStorage:local,crypto:webcrypto,location:{origin:'https://example.test'}}});
+  const research={niche:'history',source:'channel',videos:[{title:'Old Rome',viewCount:10}]} as ResearchResult;
+  let requests:string[]=[];
+  globalThis.fetch=async(url)=>{
+    requests.push(String(url));
+    if(String(url)==='/backend/ai/analyze') return Response.json({success:false,code:'POLLINATIONS_ANALYSIS_FALLBACK',message:'fail'},{status:503});
+    return Response.json({choices:[{message:{content:JSON.stringify({marketSummary:'History',recommendedDirection:'Stories'})}}]});
+  };
+  const result=await aiApi.analyze(research);assert.match(result.metrics.model,/Pollinations/);assert.deepEqual(requests,['/backend/ai/analyze','https://text.pollinations.ai/openai']);
+  requests=[];saveGateway({enabled:true,key:'fake-key',model:'gpt-6-luna'});
+  globalThis.fetch=async(url)=>{requests.push(String(url));return Response.json({success:false,message:'HTTP 402'},{status:402});};
+  await assert.rejects(()=>aiApi.analyze(research),/HTTP 402/);assert.deepEqual(requests,['/backend/ai/analyze']);
+});
