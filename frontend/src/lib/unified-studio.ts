@@ -12,7 +12,7 @@ export interface StudioWork {
   voice: VoiceSettings;
   style: string;
   research?: ResearchResult;
-  researchProvider?: 'niche' | 'channel' | 'mcp';
+  researchProvider?: 'niche' | 'channel' | 'mcp' | 'mcp-niche';
   analysis?: AIAnalysisResponse;
   ideas?: VideoIdeasResponse;
   idea?: VideoIdea;
@@ -36,7 +36,7 @@ export interface StudioWork {
 }
 
 /** Old saved works predate the provider field; infer their original route. */
-export function studioResearchProvider(work: StudioWork): 'niche' | 'channel' | 'mcp' | null {
+export function studioResearchProvider(work: StudioWork): 'niche' | 'channel' | 'mcp' | 'mcp-niche' | null {
   if (!work.research) return null;
   return work.researchProvider ?? (work.research.source === 'channel' ? 'channel' : 'niche');
 }

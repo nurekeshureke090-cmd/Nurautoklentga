@@ -1,5 +1,7 @@
 import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import { hasTextAiKey } from '../ai/ai-keys.js';
+import { clientForRequest, gatewaySelection, GatewayError } from '../ai/experiential.client.js';
+import { normalizeAnalysis } from '../ai/normalize-analysis.js';
 import { ZodError } from 'zod';
 import { ThumbnailService } from './thumbnail.service.js';
 import { GeminiClient } from '../ai/gemini.client.js';
@@ -56,14 +58,15 @@ export class ThumbnailController {
       }
 
       // Matn (Groq — bepul), rasm (Pollinations — bepul). Gemini bo'lsa sifatliroq.
-      if (!hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
+      const selected = gatewaySelection(req);
+      if (!selected && !hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
         logger.warn('AI kaliti yo\'q — bepul zaxira rejimida davom etiladi');
       }
 
-      const result = await thumbnailService.generateThumbnail({
+      const result = await (selected ? new ThumbnailService(clientForRequest(req, geminiClient)) : thumbnailService).generateThumbnail({
         idea: validatedData.idea,
         research: validatedData.research,
-        analysis: validatedData.analysis,
+        analysis: normalizeAnalysis(validatedData.analysis),
       });
 
       res.status(200).json({
@@ -76,11 +79,12 @@ export class ThumbnailController {
         stack: error instanceof Error ? error.stack : undefined,
       });
 
+      if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
       if (error instanceof Error) {
         if (error.message.includes('API key')) {
-          res.status(401).json({
+          res.status(503).json({
             success: false,
-            message: 'Invalid API key. Please check your GEMINI_API_KEY.',
+            message: 'AI xizmatiga ruxsat berilmadi. AI sozlamalarini tekshiring.',
           });
           return;
         }
@@ -121,7 +125,7 @@ export class ThumbnailController {
 
       res.status(500).json({
         success: false,
-        message: 'Failed to generate thumbnail. Please try again later.',
+        message: 'Miniatyura konsepti yaratilmadi. AI xizmatini tekshirib qayta urinib ko‘ring; mavjud rasmlar saqlangan.',
       });
     }
   };

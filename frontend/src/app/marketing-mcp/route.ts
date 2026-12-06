@@ -2,7 +2,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { google } from 'googleapis';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
-import { createYouTubeMarketingServer, READ_TOOLS } from '@/server/youtube-marketing/server.mjs';
+import { createYouTubeMarketingServer, READ_TOOLS, NICHES } from '@/server/youtube-marketing/server.mjs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,6 +24,8 @@ export async function POST(request: Request) {
   } catch { return reply('So‘rov manbasi noto‘g‘ri.', 403); }
   const tool = new URL(request.url).searchParams.get('tool') ?? '';
   if (!READ_TOOLS.includes(tool)) return reply('Bu vosita yoqilmagan.', 400);
+  const niche = new URL(request.url).searchParams.get('niche');
+  if (tool === 'search_niche_videos' ? !niche || !Object.hasOwn(NICHES, niche) : niche !== null) return reply('Nisha noto‘g‘ri.', 400);
   const token = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9._-]{1,4096})$/)?.[1];
   if (!token) return reply('Google ruxsati topilmadi. Kanalni qayta ulang.', 401);
   const auth = new google.auth.OAuth2();
@@ -34,7 +36,7 @@ export async function POST(request: Request) {
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
-    const result = await client.callTool({ name: tool, arguments: {} }, CallToolResultSchema, { timeout: 45_000 });
+    const result = await client.callTool({ name: tool, arguments: tool === 'search_niche_videos' ? { niche: niche! } : {} }, CallToolResultSchema, { timeout: 45_000 });
     const content = Array.isArray(result.content) ? result.content : [];
     const text = content.find((item: unknown) => typeof item === 'object' && item !== null && 'type' in item && item.type === 'text' && 'text' in item)?.text;
     if (typeof text !== 'string') return reply('MCP javobi bo‘sh.', 502);

@@ -1,6 +1,6 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { getMcpChannelResearch, callMarketingMcp } from '../src/lib/youtube/marketing-mcp';
+import { getMcpChannelResearch, getMcpNicheResearch, callMarketingMcp } from '../src/lib/youtube/marketing-mcp';
 function storage() { const m = new Map<string,string>(); return {getItem:(k:string) => m.get(k) ?? null, setItem:(k:string,v:string) => m.set(k,v), removeItem:(k:string) => m.delete(k)}; }
 const original = globalThis.fetch;
 afterEach(() => {globalThis.fetch = original; Reflect.deleteProperty(globalThis, 'window'); Reflect.deleteProperty(globalThis,'localStorage');});
@@ -19,4 +19,11 @@ test('missing or disconnected token never makes a network request', async () => 
   await assert.rejects(() => callMarketingMcp('get_channel_overview'), /brauzer YouTube ruxsati/);
   local.setItem('nurauto_yt_token',JSON.stringify({accessToken:'abc',expiresAt:Date.now()+100000})); local.setItem('nurauto_youtube_connected','0');
   await assert.rejects(() => callMarketingMcp('get_channel_overview'), /brauzer YouTube ruxsati/);
+});
+
+
+test('selected niche is sent to MCP and returns researched videos, not channel-only data', async () => {
+  const local=storage(); local.setItem('nurauto_yt_token',JSON.stringify({accessToken:'token-A',expiresAt:Date.now()+100000})); Object.assign(globalThis,{localStorage:local,window:{localStorage:local}});
+  globalThis.fetch = async (url) => { assert.equal(String(url), '/marketing-mcp?tool=search_niche_videos&niche=history'); return Response.json({data:{niche:'Uncover History',videos:[{title:'History',viewCount:5}]}}); };
+  const research = await getMcpNicheResearch('history'); assert.equal(research.niche,'Uncover History'); assert.equal(research.source,undefined);
 });

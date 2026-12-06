@@ -1,15 +1,15 @@
 import { isYouTubeConnected } from '@/lib/api';
 import { buildChannelResearch } from '@/lib/youtube/channel-research';
 import { loadToken } from '@/lib/youtube/oauth';
-import type { YouTubeVideo } from '@/types';
+import type { YouTubeVideo, ResearchResult } from '@/types';
 
-export type MarketingTool = 'get_channel_overview' | 'get_all_videos' | 'get_analytics_over_time' | 'get_top_videos_analytics' | 'get_audience_demographics' | 'get_traffic_sources' | 'analyze_and_suggest_topics';
+export type MarketingTool = 'get_channel_overview' | 'get_all_videos' | 'get_analytics_over_time' | 'get_top_videos_analytics' | 'get_audience_demographics' | 'get_traffic_sources' | 'analyze_and_suggest_topics' | 'search_niche_videos';
 
 /** A token is forwarded only to this site's isolated MCP instance for this single request. */
-export async function callMarketingMcp(tool: MarketingTool, signal?: AbortSignal): Promise<unknown> {
+export async function callMarketingMcp(tool: MarketingTool, signal?: AbortSignal, niche?: string): Promise<unknown> {
   const token = isYouTubeConnected() ? loadToken() : null;
   if (!token) throw new Error('MCP uchun brauzer YouTube ruxsati kerak. Quyidagi «MCP uchun Google bilan ulash» tugmasini bosing.');
-  const response = await fetch(`/marketing-mcp?tool=${encodeURIComponent(tool)}`, {
+  const response = await fetch(`/marketing-mcp?tool=${encodeURIComponent(tool)}${niche ? `&niche=${encodeURIComponent(niche)}` : ""}`, {
     method: 'POST', headers: { Authorization: `Bearer ${token.accessToken}` }, cache: 'no-store', signal,
   });
   const result = await response.json().catch(() => null) as { error?: string; data?: unknown } | null;
@@ -25,4 +25,11 @@ export async function getMcpChannelResearch() {
   const mapped = videos.filter((v): v is Record<string, unknown> => !!v && typeof v === 'object')
     .map((v): YouTubeVideo => ({ id: String(v.id ?? ''), title: String(v.title ?? ''), description: String(v.description ?? ''), thumbnail: String(v.thumbnail ?? ''), publishedAt: String(v.publishedAt ?? ''), viewCount: Number(v.viewCount ?? 0), likeCount: Number(v.likeCount ?? 0), commentCount: Number(v.commentCount ?? 0), duration: String(v.duration ?? '') }));
   return buildChannelResearch({ channelId: channel.id, channelName: channel.title }, mapped);
+}
+
+/** Actual public niche search through MCP; no private channel analytics is assumed. */
+export async function getMcpNicheResearch(niche: string): Promise<ResearchResult> {
+  const result = await callMarketingMcp('search_niche_videos', undefined, niche);
+  if (!result || typeof result !== 'object' || !('videos' in result) || !Array.isArray(result.videos) || !result.videos.length || !('niche' in result) || typeof result.niche !== 'string') throw new Error('Bu nisha bo‘yicha video topilmadi yoki ma’lumot to‘liq emas.');
+  return result as ResearchResult;
 }

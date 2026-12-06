@@ -73,3 +73,14 @@ test('analysis browser fallback is used only on explicit anonymous Pollinations 
   globalThis.fetch=async(url)=>{requests.push(String(url));return Response.json({success:false,message:'HTTP 402'},{status:402});};
   await assert.rejects(()=>aiApi.analyze(research),/HTTP 402/);assert.deepEqual(requests,['/backend/ai/analyze']);
 });
+
+
+test('thumbnail concept forwards the selected gateway without putting the key in its body', async () => {
+  const {thumbnailApi} = await import('../src/lib/api');
+  const local=storage(), session=storage();
+  Object.assign(globalThis,{localStorage:local,sessionStorage:session,window:{localStorage:local,crypto:webcrypto,location:{origin:'https://example.test'}}});
+  saveGateway({enabled:true,key:'test-session-key',model:'gpt-6-luna'});
+  let calls=0;
+  globalThis.fetch=async (url,init)=>{ calls++; assert.equal(String(url),'/backend/thumbnail/generate'); const headers=init?.headers as Record<string,string>; assert.equal(headers['X-Nurauto-Provider'],'experiential'); assert.equal(headers['X-Experiential-Model'],'gpt-6-luna'); assert.doesNotMatch(String(init?.body),/test-session-key/); return Response.json({success:false,message:'HTTP 429'},{status:429}); };
+  await assert.rejects(()=>thumbnailApi.generate({title:'Topic'} as any,{niche:'history'} as any,{} as any),/429/); assert.equal(calls,1);
+});
