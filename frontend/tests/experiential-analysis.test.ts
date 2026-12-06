@@ -27,3 +27,33 @@ test('analysis passes session gateway choice to the backend without placing the 
   assert.equal(result.metrics.model,'gpt-6-luna');
   assert.equal(local.getItem('nurauto_experiential_session'),null);
 });
+
+test('script uses the gateway selected in this tab, and a provider error does not silently retry or fall back', async () => {
+  const {scriptApi} = await import('../src/lib/api');
+  const local=storage(),session=storage();
+  Object.assign(globalThis,{localStorage:local,sessionStorage:session,window:{localStorage:local,crypto:webcrypto,location:{origin:'https://example.test'}}});
+  saveGateway({enabled:true,key:'test-session-key',model:'gpt-6-luna'});
+  let calls=0;
+  globalThis.fetch=async (url, init) => {
+    calls++;
+    assert.equal(String(url),'/backend/script/generate');
+    const headers=init?.headers as Record<string,string>;
+    assert.equal(headers['X-Experiential-Key'],'test-session-key'); assert.equal(headers['X-Experiential-Model'],'gpt-6-luna');
+    assert.doesNotMatch(String(init?.body),/test-session-key/);
+    return Response.json({success:false,message:'Experiential kalitni qabul qilmadi (HTTP 401).'}, {status:403});
+  };
+  await assert.rejects(()=>scriptApi.generate({title:'Topic'} as any,{niche:'history'} as any,{} as any,5,'en'),/HTTP 401/);
+  assert.equal(calls,1);
+});
+
+test('model catalog can be loaded without choosing a model first, but generation requires one', async () => {
+  const {scriptApi} = await import('../src/lib/api');
+  const local=storage(),session=storage();
+  Object.assign(globalThis,{localStorage:local,sessionStorage:session,window:{localStorage:local,crypto:webcrypto,location:{origin:'https://example.test'}}});
+  saveGateway({enabled:true,key:'test-session-key',model:''});
+  let calls=0;
+  globalThis.fetch=async (url,init)=>{calls++;assert.equal(String(url),'/backend/ai/experiential/models');assert.equal((init?.headers as Record<string,string>)['X-Experiential-Key'],'test-session-key');return Response.json({success:true,data:{models:['gpt-6-luna']}});};
+  assert.deepEqual((await aiApi.experientialModels()).models,['gpt-6-luna']);
+  await assert.rejects(()=>scriptApi.generate({title:'Topic'} as any,{niche:'history'} as any,{} as any),/model ID/);
+  assert.equal(calls,1);
+});

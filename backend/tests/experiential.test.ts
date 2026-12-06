@@ -135,3 +135,56 @@ test('model-list authentication failures distinguish gateway 401 from gateway 40
     assert.match(result.message,/HTTP 403/);assert.match(result.message,/ro‘yxatiga/);
   } finally {globalThis.fetch=oldFetch; if(guest===undefined)delete process.env.GUEST_MODE;else process.env.GUEST_MODE=guest;await new Promise<void>(r=>server.close(()=>r()));}
 });
+
+test('studio script generation uses the selected Experiential key and model, reports errors without retry or fallback', async () => {
+  const { createApp } = await import('../src/app.js');
+  const { generateAccessToken } = await import('../src/modules/auth/jwt.js');
+  const { GeminiClient } = await import('../src/modules/ai/gemini.client.js');
+  const oldGuest = process.env.GUEST_MODE; process.env.GUEST_MODE = 'true';
+  const oldFetch = globalThis.fetch, oldGenerate = GeminiClient.prototype.generate;
+  let calls = 0, fallback = 0, status = 200;
+  GeminiClient.prototype.generate = async () => { fallback++; throw new Error('Unexpected fallback'); };
+  globalThis.fetch = async (url, init) => {
+    if (String(url) !== 'https://api.experientiallabs.ai/v1/messages') return oldFetch(url, init);
+    calls++;
+    assert.equal(new Headers(init?.headers).get('x-api-key'), 'xpl_fake-key-for-test');
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.model, 'gpt-6-luna'); assert.match(body.messages[0].content, /TEST SUBJECT/);
+    if (status !== 200) return new Response('confidential response', { status });
+    return Response.json({ content: [{type:'text',text:JSON.stringify({script:{title:'TEST SUBJECT',hook:'Hook',structure:[{type:'intro',audio:'The story begins here with an event worth understanding.',visual:'A historical illustration'}]}})}] });
+  };
+  const server = createApp().listen(0, '127.0.0.1'); await new Promise<void>(r=>server.once('listening',r));
+  try {
+    const addr = server.address(); assert.ok(addr && typeof addr !== 'string');
+    const token = generateAccessToken({userId:1,email:'guest@nurauto.local',googleId:'guest-user'});
+    const request = () => oldFetch(`http://127.0.0.1:${addr.port}/script/generate`, {method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`,'x-nurauto-provider':'experiential','x-experiential-key':'xpl_fake-key-for-test','x-experiential-model':'gpt-6-luna'},body:JSON.stringify({idea:{title:'TEST SUBJECT'},research:{niche:'history',language:'en',videoCount:1,averageViews:12,videos:[{title:'history',viewCount:12}],competitors:[]},analysis:{successfulPatterns:[],contentGaps:[]},durationMinutes:5,language:'en'})});
+    let response = await request(); assert.equal(response.status,200,await response.clone().text());
+    let data = await response.json() as any; assert.equal(data.data.script.title,'TEST SUBJECT'); assert.match(data.data.script.structure[0].audio,/story begins/); assert.equal(calls,1);
+    status=401; response=await request(); data=await response.json() as any;
+    assert.equal(response.status,403); assert.match(data.message,/HTTP 401/); assert.doesNotMatch(data.message,/xpl_fake|confidential/); assert.equal(data.code,undefined); assert.equal(calls,2); assert.equal(fallback,0);
+  } finally { globalThis.fetch=oldFetch;GeminiClient.prototype.generate=oldGenerate;if(oldGuest===undefined)delete process.env.GUEST_MODE;else process.env.GUEST_MODE=oldGuest;await new Promise<void>(r=>server.close(()=>r())); }
+});
+
+test('model list requires a key, but not a model selection', async () => {
+  const {createApp}=await import('../src/app.js');
+  const {generateAccessToken}=await import('../src/modules/auth/jwt.js');
+  const oldGuest=process.env.GUEST_MODE;process.env.GUEST_MODE='true'; const oldFetch=globalThis.fetch;
+  let calls=0;
+  globalThis.fetch=async(url,init)=>{if(String(url)==='https://api.experientiallabs.ai/v1/models'){calls++;assert.equal(new Headers(init?.headers).get('authorization'),'Bearer fake-key');return Response.json({data:[{id:'gpt-6-luna'}]});}return oldFetch(url,init);};
+  const server=createApp().listen(0,'127.0.0.1');await new Promise<void>(r=>server.once('listening',r));
+  try {
+    const addr=server.address();assert.ok(addr&&typeof addr!=='string');const token=generateAccessToken({userId:1,email:'guest@nurauto.local',googleId:'guest-user'});
+    const res=await oldFetch(`http://127.0.0.1:${addr.port}/ai/experiential/models`,{headers:{authorization:`Bearer ${token}`,'x-nurauto-provider':'experiential','x-experiential-key':'fake-key'}});
+    assert.equal(res.status,200);assert.deepEqual(((await res.json()) as any).data.models,['gpt-6-luna']);assert.equal(calls,1);
+  } finally {globalThis.fetch=oldFetch;if(oldGuest===undefined)delete process.env.GUEST_MODE;else process.env.GUEST_MODE=oldGuest;await new Promise<void>(r=>server.close(()=>r()));}
+});
+
+test('gateway timeout warns about ambiguous charges without retrying', async () => {
+  const old=globalThis.fetch;let calls=0;
+  globalThis.fetch=async()=>{calls++;throw new DOMException('Timed out','TimeoutError');};
+  try {
+    const client=new ExperientialClient({key:'fake-key',model:'test'});
+    await assert.rejects(()=>client.generate('system','user'), (error:unknown)=>error instanceof GatewayError && /xarajat/.test(error.message));
+    assert.equal(calls,1);
+  } finally {globalThis.fetch=old;}
+});
