@@ -51,7 +51,7 @@ export class ThumbnailService {
         throw new Error('Failed to generate thumbnail');
       }
 
-      const validatedThumbnail = this.validateThumbnail(response.thumbnail);
+      const validatedThumbnail = this.validateThumbnail(response.thumbnail, request.idea.thumbnailText || request.idea.title);
 
       const executionTime = Date.now() - startTime;
 
@@ -75,52 +75,48 @@ export class ThumbnailService {
     }
   }
 
-  private validateThumbnail(thumbnail: any): Thumbnail {
-    if (!thumbnail.concept || typeof thumbnail.concept !== 'string') {
+  private validateThumbnail(thumbnail: any, title: string): Thumbnail {
+    if (typeof thumbnail.concept !== 'string' || !thumbnail.concept.trim()) {
       throw new Error('Invalid thumbnail: missing concept');
     }
-    if (!thumbnail.prompt || typeof thumbnail.prompt !== 'string') {
+    if (typeof thumbnail.prompt !== 'string' || !thumbnail.prompt.trim()) {
       throw new Error('Invalid thumbnail: missing prompt');
     }
-    if (!thumbnail.visualElements || typeof thumbnail.visualElements !== 'object') {
-      throw new Error('Invalid thumbnail: missing visualElements');
-    }
-    if (!thumbnail.colors || typeof thumbnail.colors !== 'object') {
-      throw new Error('Invalid thumbnail: missing colors');
-    }
-    if (!thumbnail.textOverlay || typeof thumbnail.textOverlay !== 'object') {
-      throw new Error('Invalid thumbnail: missing textOverlay');
-    }
+    const visual = thumbnail.visualElements && typeof thumbnail.visualElements === 'object' ? thumbnail.visualElements : {};
+    const colors = thumbnail.colors && typeof thumbnail.colors === 'object' ? thumbnail.colors : {};
+    const overlay = thumbnail.textOverlay && typeof thumbnail.textOverlay === 'object' ? thumbnail.textOverlay : {};
+    const text = (v: unknown, fallback = '') => typeof v === 'string' ? v.trim().slice(0, 2000) || fallback : fallback;
+    const color = (v: unknown, fallback: string) => typeof v === 'string' && /^#[a-f0-9]{6}$/i.test(v) ? v : fallback;
 
     return {
-      concept: thumbnail.concept,
-      prompt: thumbnail.prompt,
+      concept: text(thumbnail.concept),
+      prompt: text(thumbnail.prompt),
       visualElements: {
-        background: thumbnail.visualElements.background || 'Dark background',
-        foreground: thumbnail.visualElements.foreground || 'Main subject',
-        focus: thumbnail.visualElements.focus || 'Focal point',
-        hiddenDetails: Array.isArray(thumbnail.visualElements.hiddenDetails) 
-          ? thumbnail.visualElements.hiddenDetails 
+        background: text(visual.background, 'Background'),
+        foreground: text(visual.foreground, 'Main subject'),
+        focus: text(visual.focus, 'Focal point'),
+        hiddenDetails: Array.isArray(visual.hiddenDetails)
+          ? visual.hiddenDetails.filter((v: unknown): v is string => typeof v === 'string').slice(0, 10)
           : [],
       },
       colors: {
-        primary: thumbnail.colors.primary || '#1a1a2e',
-        secondary: thumbnail.colors.secondary || '#0d0d1a',
-        accent: thumbnail.colors.accent || '#ff0000',
-        highlight: thumbnail.colors.highlight || '#e74c3c',
+        primary: color(colors.primary, '#1a1a2e'),
+        secondary: color(colors.secondary, '#0d0d1a'),
+        accent: color(colors.accent, '#facc15'),
+        highlight: color(colors.highlight, '#ffffff'),
       },
       textOverlay: {
-        primary: thumbnail.textOverlay.primary || 'CLICK HERE',
-        secondary: thumbnail.textOverlay.secondary || '',
+        primary: text(overlay.primary, text(title).slice(0, 80)).slice(0, 120),
+        secondary: text(overlay.secondary).slice(0, 120),
       },
       composition: {
-        rule: thumbnail.composition?.rule || 'Rule of Thirds',
-        subjectPosition: thumbnail.composition?.subjectPosition || 'Center',
-        textPosition: thumbnail.composition?.textPosition || 'Top',
-        depthLayers: thumbnail.composition?.depthLayers || 3,
+        rule: text(thumbnail.composition?.rule, 'Rule of Thirds'),
+        subjectPosition: text(thumbnail.composition?.subjectPosition, 'Center'),
+        textPosition: text(thumbnail.composition?.textPosition, 'Top'),
+        depthLayers: typeof thumbnail.composition?.depthLayers === 'number' && Number.isFinite(thumbnail.composition.depthLayers) ? Math.max(1, Math.min(10, thumbnail.composition.depthLayers)) : 3,
       },
-      mood: thumbnail.mood || 'Terrifying',
-      style: thumbnail.style || 'Dark, cinematic, photorealistic',
+      mood: text(thumbnail.mood, 'Cinematic'),
+      style: text(thumbnail.style, 'Cinematic, photorealistic'),
     };
   }
 }
