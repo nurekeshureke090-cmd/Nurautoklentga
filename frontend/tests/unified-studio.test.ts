@@ -44,3 +44,13 @@ test('TTS resumes saved part and waits for durable save before requesting the ne
     await assert.rejects(() => audioApi.generateVoiceover(script, settings, undefined, { resumeParts: [part(1)], onPart: async () => { throw new Error('storage failed'); } }), /storage failed/);
   } finally { globalThis.fetch = original; }
 });
+
+test('research provider persists for MCP resumes and legacy works retain their original source', async () => {
+  const { studioResearchProvider } = await import('../src/lib/unified-studio');
+  const work = newStudioWork('provider-mcp', settings, 'style');
+  assert.equal(studioResearchProvider(work), null);
+  work.research = { source: 'channel' } as any;
+  assert.equal(studioResearchProvider(work), 'channel');
+  work.researchProvider = 'mcp'; await saveStudioWork(work);
+  assert.equal(studioResearchProvider((await loadStudioWork(work.id))!), 'mcp');
+});
