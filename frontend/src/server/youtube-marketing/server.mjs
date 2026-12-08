@@ -3,6 +3,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { google } from "googleapis";
+import { isRelevantVideo } from "./relevance.mjs";
 async function getChannelStats(auth) {
   const youtube = google.youtube({ version: "v3", auth });
   const res = await youtube.channels.list({
@@ -161,9 +162,10 @@ function getDateDaysAgo(days) {
 // NurAuto extension: search the selected niche rather than the authenticated channel.
 // Each search costs YouTube Data API quota; only actual public video metadata is used.
 export const NICHES = Object.freeze({
-  history: { name: 'Uncover History', language: 'en', queries: ['hidden history', 'history documentary'] },
-  vault_verse: { name: '2D Animation', language: 'en', queries: ['money power history documentary', 'historical money power documentary'] },
-  entire_history: { name: 'Full History Documentaries', language: 'en', queries: ['complete history full documentary', 'entire history documentary'] },
+  history: { name: 'Uncover History', language: 'en', queries: ['hidden history', 'history documentary'], requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'], excludedTerms: ['travel','tour','village'] },
+  vault_verse: { name: '2D Animation', language: 'en', queries: ['money power history documentary', 'historical money power documentary'], requiredTerms: ['history','historical','money','wealth','power','empire','bank','fortune','rich','betrayal'] },
+  // "full documentary" alone matched travel/village clickbait; anchor on history terms.
+  entire_history: { name: 'Full History Documentaries', language: 'en', queries: ['entire history of documentary', 'history documentary'], requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'], excludedTerms: ['travel','tour','car','cars','since 19','since 20','village','traditions','vlog'], duration: 'long' },
   horror: { name: 'Horror Stories', language: 'en', queries: ['horror stories', 'true horror stories'] },
   horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'] },
   war_stories: { name: 'War Stories', language: 'en', queries: ['war stories', 'battlefield stories'] },
@@ -172,11 +174,11 @@ async function researchNiche(auth, niche) {
   const config = NICHES[niche];
   if (!config) throw new Error('Invalid niche');
   const youtube = google.youtube({version: 'v3', auth});
-  const searches = await Promise.all(config.queries.map(q => youtube.search.list({part: ['snippet'], q, type: ['video'], maxResults: 25, order: 'relevance', relevanceLanguage: config.language})));
+  const searches = await Promise.all(config.queries.map(q => youtube.search.list({part: ['snippet'], q, type: ['video'], maxResults: 50, order: 'relevance', safeSearch: 'strict', relevanceLanguage: config.language, ...(config.duration ? {videoDuration: config.duration} : {})})));
   const entries = new Map();
   for (const search of searches) for (const item of search.data.items || []) {
     const id = item.id?.videoId;
-    if (id && item.snippet?.title && !entries.has(id)) entries.set(id, item.snippet);
+    if (id && item.snippet?.title && !entries.has(id) && isRelevantVideo(item.snippet, config)) entries.set(id, item.snippet);
   }
   const ids = [...entries.keys()].slice(0, 50);
   if (!ids.length) throw new Error('No videos found');
@@ -205,11 +207,12 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const now = new Date();
   const after = new Date(now.getTime() - days * 86400000).toISOString();
   const before = now.toISOString();
-  const discoveries = await Promise.all(config.queries.map(q => youtube.search.list({ part:['snippet'], q, type:['video'], videoDuration:duration, maxResults:50, order:'viewCount', relevanceLanguage:config.language, publishedAfter:after, publishedBefore:before })));
+  const discoveries = await Promise.all(config.queries.map(q => youtube.search.list({ part:['snippet'], q, type:['video'], videoDuration:duration, maxResults:50, order:'viewCount', safeSearch:'strict', relevanceLanguage:config.language, publishedAfter:after, publishedBefore:before })));
   const ids = [];
   for (const result of discoveries) for (const item of result.data.items || []) {
     const channel = item.snippet?.channelId;
-    if (typeof channel === 'string' && channel && !ids.includes(channel)) ids.push(channel);
+    // Only channels whose discovered video is on-topic seed the competitor list.
+    if (typeof channel === 'string' && channel && !ids.includes(channel) && isRelevantVideo(item.snippet, config)) ids.push(channel);
   }
   const channelIds = ids.slice(0,10);
   if (!channelIds.length) throw new Error('No channels found');
@@ -217,7 +220,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const [channelDetails, ...searches] = await Promise.all([
     youtube.channels.list({part:['snippet','statistics'],id:channelIds}),
     ...channelIds.map(async channelId => {
-      const result = await youtube.search.list({ part:['snippet'], channelId, q:config.queries[1], type:['video'], videoDuration:duration, maxResults:5, order:'viewCount', publishedAfter:after, publishedBefore:before });
+      const result = await youtube.search.list({ part:['snippet'], channelId, q:config.queries[1], type:['video'], videoDuration:duration, maxResults:5, order:'viewCount', safeSearch:'strict', publishedAfter:after, publishedBefore:before });
       if (onProgress) {
         const videos = (result.data.items || []).slice(0,5).flatMap(item => {
           const sn = item.snippet || {}, videoId = item.id?.videoId;
@@ -237,7 +240,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const videoMap = new Map();
   for (const v of details.data.items || []) {
     const sn = v.snippet || {}, st = v.statistics || {};
-    if (!v.id || !found.has(v.id) || !channelIds.includes(sn.channelId) || !sn.title || !st.viewCount || !Number.isFinite(Number(st.viewCount))) continue;
+    if (!v.id || !found.has(v.id) || !channelIds.includes(sn.channelId) || !sn.title || !isRelevantVideo(sn, config) || !st.viewCount || !Number.isFinite(Number(st.viewCount))) continue;
     const published = Date.parse(sn.publishedAt || '');
     if (!Number.isFinite(published) || published < Date.parse(after) || published > Date.parse(before)) continue;
     videoMap.set(v.id, {videoId:v.id,title:sn.title,description:(sn.description || '').slice(0,300),publishedAt:sn.publishedAt,channelId:sn.channelId,channelTitle:sn.channelTitle || '',viewCount:Number(st.viewCount),likeCount:Number(st.likeCount || 0),commentCount:Number(st.commentCount || 0),duration:v.contentDetails?.duration || '',thumbnail:sn.thumbnails?.medium?.url || ''});
@@ -264,7 +267,7 @@ async function validateTopicVideos(auth, query, days, duration) {
   const youtube = google.youtube({version:'v3',auth});
   const before = new Date().toISOString();
   const after = new Date(Date.parse(before) - days * 86400000).toISOString();
-  const search = await youtube.search.list({part:['snippet'],q:query,type:['video'],videoDuration:duration,maxResults:25,order:'viewCount',publishedAfter:after,publishedBefore:before});
+  const search = await youtube.search.list({part:['snippet'],q:query,type:['video'],videoDuration:duration,maxResults:25,order:'viewCount',safeSearch:'strict',publishedAfter:after,publishedBefore:before});
   const ids = [...new Set((search.data.items || []).map(x=>x.id?.videoId).filter(id=>typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id)))].slice(0,25);
   if (!ids.length) return {query, publishedAfter:after, publishedBefore:before, videos:[]};
   const details = await youtube.videos.list({part:['snippet','statistics','contentDetails'],id:ids});

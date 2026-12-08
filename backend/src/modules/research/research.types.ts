@@ -9,6 +9,12 @@ export interface NicheConfig {
   competitorChannels: string[];
   minViews: number;
   maxResults: number;
+  /** At least one must appear in title/description, so loose searches stay on-topic. */
+  requiredTerms?: string[];
+  /** Title words that mark a video as off-niche clickbait. */
+  excludedTerms?: string[];
+  /** YouTube videoDuration filter; long documentaries use 'long' (over 20 min). */
+  videoDuration?: 'any' | 'medium' | 'long';
 }
 
 export interface NicheConfigs {
