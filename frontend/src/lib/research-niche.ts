@@ -8,6 +8,7 @@ const NICHES: Record<string, string> = {
   war_stories: 'War Stories',
   history: 'Uncover History',
   vault_verse: '2D Animation',
+  entire_history: 'Full History Documentaries',
 };
 
 // Historical name is accepted for previously stored research, but not displayed or sent as a niche label.

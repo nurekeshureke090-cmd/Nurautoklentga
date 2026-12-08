@@ -11,7 +11,7 @@ import MarketVideoGrid from './MarketVideoGrid';
 import { groundedIdea, lifetimeViewsPerDay, matchingTopicVideos, topicEvidenceMetrics } from '@/lib/grounded-idea';
 import type { AIAnalysisResponse, ResearchResult, VideoIdea } from '@/types';
 
-const niches = [{ id:'history', name:'Tarix' },{ id:'vault_verse', name:'2D Animation' },{ id:'war_stories', name:'Urush hikoyalari' },{ id:'horror', name:'Qo‘rqinchli hikoyalar' },{ id:'horror_espanol', name:'Ispancha qo‘rqinchli hikoyalar' }];
+const niches = [{ id:'history', name:'Tarix' },{ id:'vault_verse', name:'2D Animation' },{ id:'war_stories', name:'Urush hikoyalari' },{ id:'horror', name:'Qo‘rqinchli hikoyalar' },{ id:'horror_espanol', name:'Ispancha qo‘rqinchli hikoyalar' },{ id:'entire_history', name:'To‘liq tarix (hujjatli film)' }];
 type Duration = 'any' | 'medium' | 'long';
 type PartialResult = { provider:YouTubeProvider; niche:string; days:number; duration:Duration; market:CompetitorAnalysis; analysis?:AIAnalysisResponse; idea?:VideoIdea; candidate?:VideoIdea; sources?:NonNullable<ResearchResult['videos']>; topicVideos?:NonNullable<ResearchResult['videos']> };
 const fmt=(value:number)=>new Intl.NumberFormat('en-US').format(value);

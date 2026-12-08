@@ -163,6 +163,7 @@ function getDateDaysAgo(days) {
 export const NICHES = Object.freeze({
   history: { name: 'Uncover History', language: 'en', queries: ['hidden history', 'history documentary'] },
   vault_verse: { name: '2D Animation', language: 'en', queries: ['money power history documentary', 'historical money power documentary'] },
+  entire_history: { name: 'Full History Documentaries', language: 'en', queries: ['complete history full documentary', 'entire history documentary'] },
   horror: { name: 'Horror Stories', language: 'en', queries: ['horror stories', 'true horror stories'] },
   horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'] },
   war_stories: { name: 'War Stories', language: 'en', queries: ['war stories', 'battlefield stories'] },
