@@ -9,6 +9,37 @@ export const YOUTUBE_SCOPES = [
   'https://www.googleapis.com/auth/yt-analytics.readonly',
 ].join(' ');
 
+/**
+ * Joriy so'rovdan ochiq domen (`https://<loyiha>.vercel.app`).
+ * Vercel'da Express `/backend` ko'prigi orqali ishlaydi, `host` esa haqiqiy domen.
+ */
+export function requestOrigin(req: { headers: Record<string, string | string[] | undefined> }): string | null {
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.split(',')[0]?.trim();
+  const host = first(req.headers['x-forwarded-host']) || first(req.headers.host);
+  if (!host || !/^[A-Za-z0-9.-]+(:\d+)?$/.test(host)) return null;
+  const proto = first(req.headers['x-forwarded-proto']) || (/^(localhost|127\.)/.test(host) ? 'http' : 'https');
+  return `${proto === 'http' ? 'http' : 'https'}://${host}`;
+}
+
+/** FRONTEND_URL bo'lmasa — so'rov domeni (aks holda localhost'ga qaytib ketardi) */
+export function frontendBase(req: { headers: Record<string, string | string[] | undefined> }): string {
+  const env = (process.env.FRONTEND_URL ?? '').trim().replace(/\/$/, '');
+  if (env) return env;
+  return requestOrigin(req) ?? 'http://localhost:5173';
+}
+
+/**
+ * YOUTUBE_REDIRECT_URI bo'lmasa — `https://<domen>/backend/youtube/callback`
+ * (Vercel ko'prigi). Lokal backend (prefikssiz) uchun env qo'ying.
+ */
+export function youtubeRedirectUri(req: { headers: Record<string, string | string[] | undefined> }): string {
+  const env = (process.env.YOUTUBE_REDIRECT_URI ?? '').trim();
+  if (env) return env;
+  const origin = requestOrigin(req);
+  if (origin && process.env.VERCEL) return `${origin}/backend/youtube/callback`;
+  return 'http://localhost:4502/youtube/callback';
+}
+
 export class YouTubeOAuth {
   private oauth2: OAuth2;
   private redirectUri: string;
@@ -31,9 +62,9 @@ export class YouTubeOAuth {
    * false — agar foydalanuvchi avval rozi bo'lgan bo'lsa, Google jim o'tadi.
    * Har doim 'consent' bersak, foydalanuvchi HAR safar qayta ulashdan zerigadi.
    */
-  getAuthorizationUrl(state: string, forceConsent = true): string {
+  getAuthorizationUrl(state: string, forceConsent = true, redirectUri = this.redirectUri): string {
     return this.oauth2.getAuthorizeUrl({
-      redirect_uri: this.redirectUri,
+      redirect_uri: redirectUri,
       scope: YOUTUBE_SCOPES,
       state: state,
       access_type: 'offline',
@@ -42,7 +73,7 @@ export class YouTubeOAuth {
     });
   }
 
-  async getTokens(code: string): Promise<{
+  async getTokens(code: string, redirectUri = this.redirectUri): Promise<{
     access_token: string;
     refresh_token: string;
     expires_in: number;
@@ -53,7 +84,7 @@ export class YouTubeOAuth {
       this.oauth2.getOAuthAccessToken(
         code,
         {
-          redirect_uri: this.redirectUri,
+          redirect_uri: redirectUri,
           grant_type: 'authorization_code',
         },
         (error, accessToken, refreshToken, params) => {

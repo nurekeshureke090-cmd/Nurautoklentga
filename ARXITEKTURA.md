@@ -49,9 +49,11 @@ Skript backend dependency'lari yo'q bo'lsa, ularni o'zi o'rnatadi
 | `GEMINI_API_KEY` | AI qadamlar (skript, tahlil, rasm) |
 | `YOUTUBE_API_KEY` | Data API (kanal statistikasi, izohlar) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | server OAuth (refresh token) |
-| `YOUTUBE_REDIRECT_URI` | `https://<domen>/backend/youtube/callback` |
+| `YOUTUBE_REDIRECT_URI` | `https://<domen>/backend/youtube/callback` (bo'sh bo'lsa Vercel'da domendan avtomatik) |
 | `FRONTEND_URL`, `CORS_ORIGINS` | qaytish manzili va ruxsat etilgan originlar |
 | `DB_DIR=/tmp` | SQLite joyi (serverless'da faqat `/tmp` yoziladi) |
+| `SECRET_KEY` | YouTube ulanishi (refresh token) cookie'sini shifrlash — **majburiy**, o'zgartirilsa kanal qayta ulanadi |
+| `OAUTH_STATE_SECRET` | YouTube OAuth `state` imzosi |
 
 `NEXT_PUBLIC_API_URL` **bo'sh bo'lishi kerak** — u bo'sh bo'lsa frontend `/backend`
 nisbiy proksisini ishlatadi.
@@ -65,7 +67,7 @@ nisbiy proksisini ishlatadi.
 | Google OAuth (implicit, brauzerda) | ✅ ishlaydi |
 | SQLite (`better-sqlite3`) | ⚠️ native modul o'rnatilmaydi → `getDatabaseSafe()` `null` qaytaradi, API bazasiz rejimda ishlaydi (`queries.ts` — no-op statement'lar, `/auth/guest` — stateless JWT) |
 | Fon navbati (`/jobs`, ffmpeg bilan video) | ⚠️ baza yo'q bo'lsa o'chadi; ffmpeg Vercel'da umuman yo'q — video brauzerda (Remotion) yig'iladi |
-| Refresh token saqlash | ⚠️ `/tmp` bir martalik → qayta login kerak bo'lishi mumkin |
+| YouTube ulanishini saqlash | ✅ baza bo'lmasa, refresh token AES-256-GCM bilan shifrlanib httpOnly cookie'da saqlanadi (`youtube.cookie-store.ts`) |
 
 Doimiy baza + fon navbati + video render kerak bo'lsa: **Railway / Render / Fly.io**
 (`backend` papkasini `npm run build && npm start`, `DB_DIR` ni doimiy diskka qo'ying) —

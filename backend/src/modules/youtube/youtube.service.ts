@@ -11,6 +11,11 @@ import {
 } from "./youtube.types.js";
 import { logger } from "../../utils/logger.js";
 import { youtubeOAuth } from "./youtube.oauth.js";
+import {
+  cookieStoreActive,
+  getCookieAccount,
+  setCookieAccount,
+} from "./youtube.cookie-store.js";
 
 export class YouTubeService {
   /** Token muddati tugagan/yaqin bo'lsa refresh qilib, yangi account qaytaradi */
@@ -61,6 +66,29 @@ export class YouTubeService {
       const tokenExpiry = tokens.expires_in
         ? new Date(Date.now() + tokens.expires_in * 1000).toISOString()
         : null;
+
+      // Baza yo'q (Vercel) — hisob shifrlangan cookie'da saqlanadi
+      if (cookieStoreActive()) {
+        const now = new Date().toISOString();
+        const previous = getCookieAccount(userId);
+        const account: YouTubeAccount = {
+          id: previous?.id ?? 1,
+          user_id: userId,
+          channel_id: channelInfo.id,
+          channel_name: channelInfo.name,
+          channel_handle: channelInfo.handle || null,
+          thumbnail: channelInfo.thumbnail || null,
+          subscriber_count: channelInfo.subscriberCount || 0,
+          access_token: tokens.access_token,
+          refresh_token: tokens.refresh_token,
+          token_expiry: tokenExpiry,
+          connected_at: previous?.connected_at ?? now,
+          updated_at: now,
+        };
+        setCookieAccount(account);
+        logger.info(`YouTube account saved (cookie) for user ${userId}: ${channelInfo.name}`);
+        return account;
+      }
 
       // Check if account already exists for this user
       const existingAccount = youtubeQueries.findByUserId.get(userId) as
@@ -128,6 +156,7 @@ export class YouTubeService {
 
   async getYouTubeAccount(userId: number): Promise<YouTubeAccount | null> {
     try {
+      if (cookieStoreActive()) return getCookieAccount(userId);
       const account = youtubeQueries.findByUserId.get(userId) as
         | YouTubeAccount
         | undefined;
@@ -143,6 +172,20 @@ export class YouTubeService {
     channelInfo: Partial<YouTubeChannelInfo>,
   ): Promise<YouTubeAccount | null> {
     try {
+      if (cookieStoreActive()) {
+        const current = getCookieAccount(userId);
+        if (!current) return null;
+        const next: YouTubeAccount = {
+          ...current,
+          channel_name: channelInfo.name ?? current.channel_name,
+          channel_handle: channelInfo.handle ?? current.channel_handle,
+          thumbnail: channelInfo.thumbnail ?? current.thumbnail,
+          subscriber_count: channelInfo.subscriberCount ?? current.subscriber_count,
+          updated_at: new Date().toISOString(),
+        };
+        setCookieAccount(next);
+        return next;
+      }
       youtubeQueries.update.run(
         channelInfo.name,
         channelInfo.handle || null,
@@ -171,6 +214,20 @@ export class YouTubeService {
         ? new Date(Date.now() + tokens.expires_in * 1000).toISOString()
         : null;
 
+      if (cookieStoreActive()) {
+        const current = getCookieAccount(userId);
+        if (current) {
+          setCookieAccount({
+            ...current,
+            access_token: tokens.access_token,
+            refresh_token: tokens.refresh_token,
+            token_expiry: tokenExpiry,
+            updated_at: new Date().toISOString(),
+          });
+        }
+        return;
+      }
+
       youtubeQueries.updateTokens.run(
         tokens.access_token,
         tokens.refresh_token,
@@ -187,6 +244,10 @@ export class YouTubeService {
 
   async disconnectYouTube(userId: number): Promise<void> {
     try {
+      if (cookieStoreActive()) {
+        if (getCookieAccount(userId)) setCookieAccount(null);
+        return;
+      }
       youtubeQueries.deleteByUserId.run(userId);
       logger.info(`YouTube account disconnected for user ${userId}`);
     } catch (error) {
@@ -207,6 +268,20 @@ export class YouTubeService {
       const tokenExpiry = newTokens.expires_in
         ? new Date(Date.now() + newTokens.expires_in * 1000).toISOString()
         : null;
+
+      if (cookieStoreActive()) {
+        const current = getCookieAccount(userId);
+        if (current) {
+          setCookieAccount({
+            ...current,
+            access_token: newTokens.access_token,
+            refresh_token: currentRefreshToken,
+            token_expiry: tokenExpiry,
+            updated_at: new Date().toISOString(),
+          });
+        }
+        return;
+      }
 
       youtubeQueries.updateTokens.run(
         newTokens.access_token,
