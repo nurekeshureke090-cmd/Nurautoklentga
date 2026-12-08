@@ -119,7 +119,7 @@ export async function loadStudioWork(id: string): Promise<StudioWork | null> {
 }
 
 export function newStudioWork(id: string, voice: VoiceSettings, style: string): StudioWork {
-  return { id, updatedAt: Date.now(), niche: 'history', durationMinutes: 5, secondsPerShot: 3.5, voice, style, audioParts: [], media: [], flowStarted: false };
+  return { id, updatedAt: Date.now(), niche: 'entire_history', durationMinutes: 5, secondsPerShot: 3.5, voice, style, audioParts: [], media: [], flowStarted: false };
 }
 
 /** Do not accidentally open a different work when a transfer ID cannot be found. */

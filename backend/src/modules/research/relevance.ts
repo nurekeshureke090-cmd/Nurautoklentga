@@ -4,6 +4,8 @@ import { type NicheConfig, type YouTubeVideo } from "./research.types.js";
 const GLOBAL_EXCLUDED = [
   "village life", "travel vlog", "vlog", "urdu", "hindi", "restomod", "prank",
   "#shorts", "18+", "asmr", "reaction", "unboxing", "tiktok", "gameplay", "trailer",
+  // Fashion/fetish clickbait that abuses the word "history" (e.g. "hosiery history").
+  "hosiery", "pantyhose", "stockings", "stocking", "nylon", "nylons", "tights", "lingerie", "bikini", "try on", "try-on", "how to wear", "outfit", "haul", "makeup", "fashion", "sexy", "hot girls",
 ];
 
 const lower = (s: string) => s.toLocaleLowerCase();

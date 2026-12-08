@@ -91,7 +91,7 @@ export class ResearchService {
   ]);
 
   getNiches(): Array<{ id: string; name: string; language: string }> {
-    return Object.values(NICHE_CONFIGS).map((config) => ({
+    return Object.values(NICHE_CONFIGS).filter((config) => !config.hidden).map((config) => ({
       id: config.id,
       name: config.name,
       language: config.language,
