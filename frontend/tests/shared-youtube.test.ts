@@ -73,10 +73,9 @@ test('Mongo quota reserves both per-user and global units atomically and fails c
   const get=async()=>collection as any;
   const user='12345678901234567890';
   const outcomes=await Promise.allSettled(Array.from({length:10},()=>reserveSharedYouTubeQuota(user,'research_competitor_channels',get)));
-  assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);
-  assert.equal(total,1250);assert.equal(operations,20);
-  await reserveSharedYouTubeQuota(user,'validate_topic_videos',get);
-  await reserveSharedYouTubeQuota(user,'validate_topic_videos',get);
+  // 300 units per competitor run, 1500 per user per day: five runs fit.
+  assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,5);
+  assert.equal(total,1500);assert.equal(operations,20);
   await assert.rejects(()=>reserveSharedYouTubeQuota(user,'validate_topic_videos',get),/QUOTA_EXCEEDED/);
   await assert.rejects(()=>reserveSharedYouTubeQuota(user,'validate_topic_videos',async()=>{throw new Error('private URI')}),/QUOTA_UNAVAILABLE/);
   await assert.rejects(()=>reserveSharedYouTubeQuota('guest-user','validate_topic_videos',get),/QUOTA_UNAVAILABLE/);
@@ -91,8 +90,19 @@ test('global quota cannot be bypassed by spreading searches across users',async(
     total+=amount;users[field]=(users[field]??0)+amount;return {acknowledged:true,matchedCount:1};
   }};
   const get=async()=>collection as any;
-  for(let i=0;i<6;i++)await reserveSharedYouTubeQuota(String(100000+i),'research_competitor_channels',get);
-  for(let i=0;i<2;i++)await reserveSharedYouTubeQuota(String(200000+i),'search_niche_videos',get);
+  for(let i=0;i<20;i++)await reserveSharedYouTubeQuota(String(100000+i),'research_competitor_channels',get);
+  for(let i=0;i<8;i++)await reserveSharedYouTubeQuota(String(200000+i),'search_niche_videos',get);
   assert.equal(total,8000);
   await assert.rejects(()=>reserveSharedYouTubeQuota('300000','validate_topic_videos',get),/QUOTA_EXCEEDED/);
+});
+
+test('shared cache keys are stable and expired or broken caches read as misses',async()=>{
+  const {sharedCacheKey,readSharedYouTubeCache,writeSharedYouTubeCache}=await import('../src/server/youtube/shared');
+  assert.equal(sharedCacheKey('t',{b:1,a:2}),sharedCacheKey('t',{a:2,b:1})); assert.notEqual(sharedCacheKey('t',{a:1}),sharedCacheKey('t',{a:2}));
+  const docs=new Map<string,any>();
+  const col={async findOne(f:any){return docs.get(f._id)??null;},async updateOne(f:any,u:any){docs.set(f._id,{_id:f._id,...u.$set});return {acknowledged:true};}};
+  const get=async()=>col as any;
+  await writeSharedYouTubeCache('k',{ok:1},get); assert.deepEqual(await readSharedYouTubeCache('k',get),{ok:1});
+  await writeSharedYouTubeCache('old',{ok:1},get,-1); assert.equal(await readSharedYouTubeCache('old',get),null);
+  assert.equal(await readSharedYouTubeCache('k',async()=>{throw new Error('down');}),null);
 });

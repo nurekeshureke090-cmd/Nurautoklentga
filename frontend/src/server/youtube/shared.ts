@@ -21,7 +21,7 @@ export function createSharedYouTubeAuth(key:string, requestFetch:typeof fetch = 
   return {
     async request(options: {url:string | URL;method?:string;params?:Record<string,unknown>;signal?:AbortSignal}) {
       const url=new URL(String(options.url));
-      if((options.method ?? 'GET').toUpperCase()!=='GET' || url.protocol!=='https:' || url.hostname!=='youtube.googleapis.com' || url.port || url.username || url.password || !/^\/youtube\/v3\/(search|videos|channels)$/.test(url.pathname)) throw new Error('Unsupported YouTube request');
+      if((options.method ?? 'GET').toUpperCase()!=='GET' || url.protocol!=='https:' || url.hostname!=='youtube.googleapis.com' || url.port || url.username || url.password || !/^\/youtube\/v3\/(search|videos|channels|playlistItems)$/.test(url.pathname)) throw new Error('Unsupported YouTube request');
       for (const [name,value] of Object.entries(options.params ?? {})) {
         if(value == null) continue;
         if (!/^[A-Za-z][A-Za-z0-9]*$/.test(name) || name.toLowerCase()==='key' || typeof value==='object' && !Array.isArray(value)) throw new Error('Invalid YouTube parameters');
@@ -39,7 +39,9 @@ export function createSharedYouTubeAuth(key:string, requestFetch:typeof fetch = 
 
 // One document per UTC day makes both limits a single atomic MongoDB update.
 // Failed reservations or failed YouTube requests are never refunded.
-const RESERVATION: Record<string, number> = {search_niche_videos: 250, research_competitor_channels: 1250, validate_topic_videos: 110};
+// Competitor research uses uploads playlists (1 unit) instead of per-channel search (100 units):
+// 2 searches + channels + 10 playlists + <=3 video pages is about 215 units.
+const RESERVATION: Record<string, number> = {search_niche_videos: 250, research_competitor_channels: 300, validate_topic_videos: 110};
 type QuotaDocument = { _id: string; total: number; users: Record<string, number>; expiresAt: Date };
 let quotaIndex: Promise<unknown> | undefined;
 async function quotaCollection(): Promise<Collection<QuotaDocument>> {
@@ -73,4 +75,35 @@ export async function reserveSharedYouTubeQuota(user: string, tool: string, getC
     if (error instanceof Error && error.message === 'QUOTA_EXCEEDED') throw error;
     throw new Error('QUOTA_UNAVAILABLE');
   }
+}
+
+// Public search results are identical for every user, so a shared cache saves quota.
+type CacheDocument = { _id: string; value: unknown; expiresAt: Date };
+let cacheIndex: Promise<unknown> | undefined;
+async function cacheCollection(): Promise<Collection<CacheDocument>> {
+  const collection = (await sharedDatabase()).collection<CacheDocument>('youtube_cache');
+  if (!cacheIndex) cacheIndex = collection.createIndex({expiresAt: 1}, {expireAfterSeconds: 0}).catch(e => { cacheIndex = undefined; throw e; });
+  await cacheIndex;
+  return collection;
+}
+
+export const SHARED_CACHE_TTL_MS = 6 * 3600_000;
+
+export function sharedCacheKey(tool: string, args: Record<string, unknown>): string {
+  const sorted = Object.keys(args).sort().map(k => [k, args[k]]);
+  return createHash('sha256').update(JSON.stringify([tool, sorted])).digest('hex');
+}
+
+/** Returns a cached result or null. Cache failures never block a request. */
+export async function readSharedYouTubeCache(key: string, getCollection = cacheCollection): Promise<unknown | null> {
+  try {
+    const doc = await (await getCollection()).findOne({_id: key});
+    return doc && doc.expiresAt.getTime() > Date.now() ? doc.value : null;
+  } catch { return null; }
+}
+
+export async function writeSharedYouTubeCache(key: string, value: unknown, getCollection = cacheCollection, ttlMs = SHARED_CACHE_TTL_MS): Promise<void> {
+  try {
+    await (await getCollection()).updateOne({_id: key}, {$set: {value, expiresAt: new Date(Date.now() + ttlMs)}}, {upsert: true});
+  } catch { /* best effort */ }
 }

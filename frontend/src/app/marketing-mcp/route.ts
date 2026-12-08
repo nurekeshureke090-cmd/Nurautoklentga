@@ -4,7 +4,8 @@ import { google } from 'googleapis';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createYouTubeMarketingServer, READ_TOOLS, NICHES } from '@/server/youtube-marketing/server.mjs';
 import { createComposioSession, createReadOnlyYouTubeAuth, hasActiveYoutube } from '@/server/composio/youtube';
-import { createSharedYouTubeAuth, requireSharedYouTubeUser, reserveSharedYouTubeQuota } from '@/server/youtube/shared';
+import { createInnertubeYouTubeAuth } from '@/server/youtube/innertube';
+import { createSharedYouTubeAuth, readSharedYouTubeCache, requireSharedYouTubeUser, reserveSharedYouTubeQuota, sharedCacheKey, writeSharedYouTubeCache } from '@/server/youtube/shared';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -40,18 +41,39 @@ export async function POST(request: Request) {
   const streaming = new URL(request.url).searchParams.get('stream');
   if (streaming !== null && (streaming !== '1' || tool !== 'research_competitor_channels')) return reply('Oqim parametri noto‘g‘ri.', 400);
   const provider = request.headers.get('x-nurauto-youtube-provider');
-  if (provider && !['composio','shared'].includes(provider)) return reply('YouTube ulanish turi noto‘g‘ri.', 400);
+  if (provider && !['composio','shared','free'].includes(provider)) return reply('YouTube ulanish turi noto‘g‘ri.', 400);
+  const args: Record<string, unknown> = tool === 'get_video_retention' ? {videoId: videoId!} : tool === 'validate_topic_videos' ? {query:query!, days:Number(daysParam), duration:duration!} : tool === 'research_competitor_channels' ? { niche: niche!, days: Number(daysParam), ...(duration ? { duration } : {}) } : tool === 'search_niche_videos' ? { niche: niche! } : {};
   let auth: unknown;
-  if (provider === 'shared') {
+  let cacheKey: string | null = null;
+  const cachedReply = (cached: unknown) => streaming === '1'
+    ? new Response(`${JSON.stringify({ type: 'result', data: cached })}\n`, { headers: { ...headers, 'Content-Type': 'application/x-ndjson; charset=utf-8', 'X-Nurauto-Cache': 'hit' } })
+    : Response.json({ tool, data: cached }, { headers: { ...headers, 'X-Nurauto-Cache': 'hit' } });
+  if (provider === 'free') {
+    // Free InnerTube source (youtubei.js): no API key and no Data API quota.
+    if (!['search_niche_videos','research_competitor_channels','validate_topic_videos'].includes(tool)) return reply('Bepul manba faqat ochiq qidiruv uchun.', 400);
+    cacheKey = sharedCacheKey(`free:${tool}`, args);
+    const cached = await readSharedYouTubeCache(cacheKey);
+    if (cached !== null) return cachedReply(cached);
+    auth = createInnertubeYouTubeAuth();
+  } else if (provider === 'shared') {
     if (!['search_niche_videos','research_competitor_channels','validate_topic_videos'].includes(tool)) return reply('Umumiy kalit faqat ochiq qidiruv uchun.', 400);
     let user: string;
     try { user = requireSharedYouTubeUser(request.headers.get('authorization')); }
     catch (error) { return error instanceof Error && error.message === 'SITE_AUTH_NOT_CONFIGURED' ? reply('Sayt sessiyasi serverda sozlanmagan.',503) : reply('Shaxsiy hisob bilan saytga kiring. Mehmon hisobi qo‘llanmaydi.',401); }
     const key=process.env.SHARED_YOUTUBE_API_KEY?.trim();
     if(!key) return reply('Umumiy YouTube API kaliti serverda sozlanmagan.',503);
+    // Same public query in the last 6 hours: answer from cache and spend no quota.
+    cacheKey = sharedCacheKey(tool, args);
+    const cached = await readSharedYouTubeCache(cacheKey);
+    if (cached !== null) return cachedReply(cached);
+    let quotaLeft = true;
     try { await reserveSharedYouTubeQuota(user, tool); }
-    catch (error) { return error instanceof Error && error.message === 'QUOTA_EXCEEDED' ? reply('Umumiy YouTube qidiruvi limiti tugadi. Keyinroq urinib ko‘ring.',429) : reply('Umumiy qidiruvning kvota himoyasi sozlanmagan yoki vaqtincha ishlamayapti.',503); }
-    auth=createSharedYouTubeAuth(key);
+    catch (error) {
+      if (!(error instanceof Error && error.message === 'QUOTA_EXCEEDED')) return reply('Umumiy qidiruvning kvota himoyasi sozlanmagan yoki vaqtincha ishlamayapti.',503);
+      quotaLeft = false;
+    }
+    // Daily limit reached: fall back to the free InnerTube source instead of failing.
+    auth = quotaLeft ? createSharedYouTubeAuth(key) : createInnertubeYouTubeAuth();
   } else if (provider === 'composio') {
     if (!['search_niche_videos', 'research_competitor_channels', 'validate_topic_videos', 'get_channel_overview', 'get_all_videos', 'get_video_retention'].includes(tool)) return reply('Bu vosita Composio sinovida mavjud emas.', 400);
     try {
@@ -74,7 +96,6 @@ export async function POST(request: Request) {
   const server = createYouTubeMarketingServer(auth);
   const client = new Client({ name: 'nurauto-studio', version: '1.0.0' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const args = tool === 'get_video_retention' ? {videoId: videoId!} : tool === 'validate_topic_videos' ? {query:query!, days:Number(daysParam), duration:duration!} : tool === 'research_competitor_channels' ? { niche: niche!, days: Number(daysParam), ...(duration ? { duration } : {}) } : tool === 'search_niche_videos' ? { niche: niche! } : {};
   if (streaming === '1') {
     const encoder = new TextEncoder();
     let open = true;
@@ -97,7 +118,9 @@ export async function POST(request: Request) {
             const item = content.find((part: unknown) => typeof part === 'object' && part !== null && 'type' in part && part.type === 'text' && 'text' in part);
             if (!item || typeof item.text !== 'string') throw new Error('MCP javobi bo‘sh.');
             if (result.isError) { emit({ type: 'error', message: item.text }); return; }
-            emit({ type: 'result', data: JSON.parse(item.text) });
+            const data = JSON.parse(item.text);
+            if (cacheKey) await writeSharedYouTubeCache(cacheKey, data);
+            emit({ type: 'result', data });
           } catch {
             emit({ type: 'error', message: 'MCP yoki YouTube bilan ulanish amalga oshmadi.' });
           } finally {
@@ -118,7 +141,9 @@ export async function POST(request: Request) {
     const text = content.find((item: unknown) => typeof item === 'object' && item !== null && 'type' in item && item.type === 'text' && 'text' in item)?.text;
     if (typeof text !== 'string') return reply('MCP javobi bo‘sh.', 502);
     if (result.isError) return reply(text, 502);
-    return Response.json({ tool, data: JSON.parse(text) }, { headers });
+    const data = JSON.parse(text);
+    if (cacheKey) await writeSharedYouTubeCache(cacheKey, data);
+    return Response.json({ tool, data }, { headers });
   } catch {
     return reply('MCP yoki YouTube bilan ulanish amalga oshmadi.', 502);
   } finally {

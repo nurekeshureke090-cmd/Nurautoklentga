@@ -38,7 +38,7 @@ export default function IdeasPage() {
   const [step, setStep] = useState<'select' | 'generating' | 'result'>('select');
   const [error, setError] = useState('');
   const [generatingPhase, setGeneratingPhase] = useState('');
-  const [provider,setProvider]=useState<YouTubeProvider>('shared');
+  const [provider,setProvider]=useState<YouTubeProvider>('free');
   const [preview,setPreview]=useState<MarketVideoPreview[]>([]);
   const { research: pipelineResearch, analysis: pipelineAnalysis, setResearch: setPipelineResearch, setAnalysis: setPipelineAnalysis, setIdeas: setPipelineIdeas, selectIdea: setPipelineIdea } = usePipeline();
 
@@ -144,7 +144,7 @@ export default function IdeasPage() {
         </div>
       )}
 
-      <label className="block max-w-xs text-xs text-gray-300">YouTube qidiruv manbasi<select className="field-input mt-1 block" value={provider} onChange={e=>setProvider(e.target.value as YouTubeProvider)}><option value="shared">Saytning umumiy YouTube API’si</option><option value="google">Google (mavjud ulanish)</option><option value="composio">Composio (sinov)</option></select></label>
+      <label className="block max-w-xs text-xs text-gray-300">YouTube qidiruv manbasi<select className="field-input mt-1 block" value={provider} onChange={e=>setProvider(e.target.value as YouTubeProvider)}><option value="free">Bepul, limitsiz (YouTube.js)</option><option value="shared">Saytning umumiy YouTube API’si</option><option value="google">Google (mavjud ulanish)</option><option value="composio">Composio (sinov)</option></select></label>
       <p className="text-[11px] text-[var(--text-tertiary)]">Server AI xizmatiga ulana olmasa, video nomlari va tahlilning qisqacha qismi Pollinations’ga brauzeringizdan yuboriladi. Google tokeni yuborilmaydi.</p>
       {error && <div className="rounded-xl border border-red-500/15 bg-red-500/[0.06] px-4 py-3 text-[13px] text-red-300">{error}</div>}
       <motion.div variants={stagger} initial="hidden" animate="visible" className="grid grid-cols-1 sm:grid-cols-2 gap-4">

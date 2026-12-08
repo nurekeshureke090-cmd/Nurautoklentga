@@ -37,10 +37,10 @@ test('MCP search streams real search results before final statistics', async () 
   const published = new Date(Date.now() - 86400000).toISOString();
   let finishDetails!: () => void; const gate = new Promise<void>(resolve => { finishDetails = resolve; });
   proto.request = async function ({url, params}: any) {
-    if (String(url).includes('/search') && !params.channelId) return {data:{items:[{id:{videoId:'abc'},snippet:{channelId:'channel',title:'Real history video'}}]}};
-    if (String(url).includes('/search')) return {data:{items:[{id:{videoId:'abc'},snippet:{title:'Real history video',channelTitle:'Real channel',channelId:'channel',publishedAt:published,thumbnails:{medium:{url:'https://i.ytimg.com/vi/abc/mqdefault.jpg'}}}}]}};
-    if (String(url).includes('/channels')) return {data:{items:[{id:'channel',snippet:{title:'Real channel'}}]}};
-    if (String(url).includes('/videos')) { await gate; return {data:{items:[{id:'abc',snippet:{title:'Real history video',channelId:'channel',channelTitle:'Real channel',publishedAt:published},statistics:{viewCount:'300'},contentDetails:{duration:'PT1M'}}]}}; }
+    if (String(url).includes('/search')) return {data:{items:[{id:{videoId:'abc'},snippet:{channelId:'UCchannelchannelchannel1',title:'Real history video'}}]}};
+    if (String(url).includes('/playlistItems')) { assert.equal(params.playlistId,'UUchannelchannelchannel1'); return {data:{items:[{snippet:{title:'Real history video',channelTitle:'Real channel',thumbnails:{medium:{url:'https://i.ytimg.com/vi/abc/mqdefault.jpg'}}},contentDetails:{videoId:'abc',videoPublishedAt:published}}]}}; }
+    if (String(url).includes('/channels')) return {data:{items:[{id:'UCchannelchannelchannel1',snippet:{title:'Real channel'}}]}};
+    if (String(url).includes('/videos')) { await gate; return {data:{items:[{id:'abc',snippet:{title:'Real history video',channelId:'UCchannelchannelchannel1',channelTitle:'Real channel',publishedAt:published},statistics:{viewCount:'300'},contentDetails:{duration:'PT1M'}}]}}; }
     throw new Error('unexpected');
   };
   try {

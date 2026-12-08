@@ -216,40 +216,41 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   }
   const channelIds = ids.slice(0,10);
   if (!channelIds.length) throw new Error('No channels found');
-  // 100 quota units per search: at most 12 search calls in total.
-  const [channelDetails, ...searches] = await Promise.all([
+  // Quota: 2 discovery searches (100 each) + 1 unit per channel uploads list + 1 per 50 video stats.
+  // Per-channel search.list (100 units x 10) used to exhaust the shared daily limit in one run.
+  const inWindow = iso => { const t = Date.parse(iso || ''); return Number.isFinite(t) && t >= Date.parse(after) && t <= Date.parse(before); };
+  const [channelDetails, ...uploads] = await Promise.all([
     youtube.channels.list({part:['snippet','statistics'],id:channelIds}),
     ...channelIds.map(async channelId => {
-      const result = await youtube.search.list({ part:['snippet'], channelId, q:config.queries[1], type:['video'], videoDuration:duration, maxResults:5, order:'viewCount', safeSearch:'strict', publishedAfter:after, publishedBefore:before });
-      if (onProgress) {
-        const videos = (result.data.items || []).slice(0,5).flatMap(item => {
-          const sn = item.snippet || {}, videoId = item.id?.videoId;
-          if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string') return [];
-          return [{videoId, title:sn.title.slice(0,300), channelId, channelTitle:String(sn.channelTitle || '').slice(0,200), publishedAt:String(sn.publishedAt || '').slice(0,40), thumbnail:String(sn.thumbnails?.medium?.url || '').slice(0,500)}];
-        });
-        await onProgress({channelId, videos, total:channelIds.length});
-      }
-      return result;
+      const result = await youtube.playlistItems.list({ part:['snippet','contentDetails'], playlistId:`UU${channelId.slice(2)}`, maxResults:50 }).catch(() => ({data:{items:[]}}));
+      const items = (result.data.items || []).flatMap(item => {
+        const sn = item.snippet || {}, videoId = item.contentDetails?.videoId || sn.resourceId?.videoId;
+        const publishedAt = item.contentDetails?.videoPublishedAt || sn.publishedAt;
+        if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string' || !inWindow(publishedAt) || !isRelevantVideo(sn, config)) return [];
+        return [{videoId, title:sn.title.slice(0,300), channelId, channelTitle:String(sn.channelTitle || sn.videoOwnerChannelTitle || '').slice(0,200), publishedAt:String(publishedAt).slice(0,40), thumbnail:String(sn.thumbnails?.medium?.url || '').slice(0,500)}];
+      }).slice(0,15);
+      if (onProgress) await onProgress({channelId, videos:items.slice(0,5), total:channelIds.length});
+      return items;
     }),
   ]);
-  const found = new Set();
-  for (const search of searches) for (const item of search.data.items || []) if (item.id?.videoId) found.add(item.id.videoId);
-  const videoIds = [...found].slice(0,50);
+  const found = new Set(uploads.flat().map(v => v.videoId));
+  const videoIds = [...found];
   if (!videoIds.length) throw new Error('No videos found');
-  const details = await youtube.videos.list({part:['snippet','statistics','contentDetails'], id:videoIds});
+  const detailPages = await Promise.all(Array.from({length:Math.ceil(videoIds.length/50)},(_,i)=>youtube.videos.list({part:['snippet','statistics','contentDetails'], id:videoIds.slice(i*50,i*50+50)})));
+  const seconds = d => { const m=/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(d || ''); return m ? Number(m[1]||0)*86400+Number(m[2]||0)*3600+Number(m[3]||0)*60+Number(m[4]||0) : 0; };
+  const durationOk = d => duration === 'any' || (duration === 'medium' ? seconds(d) >= 240 && seconds(d) <= 1200 : seconds(d) > 1200);
   const videoMap = new Map();
-  for (const v of details.data.items || []) {
+  for (const v of detailPages.flatMap(page => page.data.items || [])) {
     const sn = v.snippet || {}, st = v.statistics || {};
     if (!v.id || !found.has(v.id) || !channelIds.includes(sn.channelId) || !sn.title || !isRelevantVideo(sn, config) || !st.viewCount || !Number.isFinite(Number(st.viewCount))) continue;
-    const published = Date.parse(sn.publishedAt || '');
-    if (!Number.isFinite(published) || published < Date.parse(after) || published > Date.parse(before)) continue;
+    if (!inWindow(sn.publishedAt) || !durationOk(v.contentDetails?.duration)) continue;
     videoMap.set(v.id, {videoId:v.id,title:sn.title,description:(sn.description || '').slice(0,300),publishedAt:sn.publishedAt,channelId:sn.channelId,channelTitle:sn.channelTitle || '',viewCount:Number(st.viewCount),likeCount:Number(st.likeCount || 0),commentCount:Number(st.commentCount || 0),duration:v.contentDetails?.duration || '',thumbnail:sn.thumbnails?.medium?.url || ''});
   }
   const channels = [];
   for (let i=0; i<channelIds.length; i++) {
     const id=channelIds[i];
-    const list = (searches[i].data.items || []).map(x => videoMap.get(x.id?.videoId)).filter(v => v && v.channelId === id);
-    const unique = [...new Map(list.map(v => [v.videoId,v])).values()].sort((a,b) => b.viewCount-a.viewCount);
+    const list = uploads[i].map(x => videoMap.get(x.videoId)).filter(v => v && v.channelId === id);
+    const unique = [...new Map(list.map(v => [v.videoId,v])).values()].sort((a,b) => b.viewCount-a.viewCount).slice(0,5);
     if (!unique.length) continue;
     const channel = (channelDetails.data.items || []).find(x => x.id === id);
     channels.push({id, name:channel?.snippet?.title || unique[0].channelTitle, videoCount:unique.length, averageViews:Math.round(unique.reduce((sum,v)=>sum+v.viewCount,0)/unique.length), videos:unique});

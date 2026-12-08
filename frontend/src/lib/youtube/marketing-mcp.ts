@@ -4,9 +4,11 @@ import { loadToken } from '@/lib/youtube/oauth';
 import { getAccessToken } from '@/lib/security';
 import type { YouTubeVideo, ResearchResult } from '@/types';
 
-export type YouTubeProvider = 'google' | 'composio' | 'shared';
-export type PrivateYouTubeProvider = Exclude<YouTubeProvider, 'shared'>;
+export type YouTubeProvider = 'free' | 'google' | 'composio' | 'shared';
+export type PrivateYouTubeProvider = Exclude<YouTubeProvider, 'shared' | 'free'>;
 function providerHeaders(provider: YouTubeProvider): Record<string, string> {
+  // Free InnerTube source: no Google token or API key needed.
+  if (provider === 'free') return { 'X-Nurauto-YouTube-Provider': 'free' };
   if (provider === 'shared') {
     const token=getAccessToken();
     if (!token) throw new Error('Umumiy qidiruv uchun saytga kiring.');
