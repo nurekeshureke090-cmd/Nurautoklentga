@@ -1,0 +1,83 @@
+/**
+ * "Archival film" documentary look (The Entire History style): Ken Burns
+ * pan/zoom on stills, sepia grade, light flicker, film grain, dust and
+ * scratches, vignette. Everything is a pure function of the frame number
+ * (via @remotion/noise), so the preview and the MP4 export are identical.
+ * Only CSS that @remotion/web-renderer supports is used (transform, filter,
+ * radial-gradient, mix-blend-mode, Img with SVG).
+ */
+import { noise2D } from '@remotion/noise';
+
+export type FilmLook = 'archival-film';
+
+const KEN_BURNS = [
+  { from: [0, 0, 1.06], to: [-3, -1.5, 1.16] },
+  { from: [-2.5, 1, 1.16], to: [2.5, -1, 1.08] },
+  { from: [2, 1.5, 1.08], to: [-2, 0, 1.18] },
+  { from: [0, -2, 1.18], to: [0, 1.5, 1.07] },
+] as const;
+
+const ease = (t: number) => t * t * (3 - 2 * t);
+const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
+
+/** Slow pan + zoom; direction alternates by shot index so cuts feel varied. */
+export function kenBurns(frame: number, durationInFrames: number, index: number): string {
+  const move = KEN_BURNS[((index % KEN_BURNS.length) + KEN_BURNS.length) % KEN_BURNS.length] ?? KEN_BURNS[0];
+  const t = ease(clamp01(frame / Math.max(1, durationInFrames - 1)));
+  const lerp = (i: 0 | 1 | 2) => move.from[i] + (move.to[i] - move.from[i]) * t;
+  const x = lerp(0), y = lerp(1), s = lerp(2);
+  // Tiny camera drift, like a rostrum camera on an old documentary.
+  const dx = noise2D('drift-x', index, frame / 90) * 0.35;
+  const dy = noise2D('drift-y', index, frame / 90) * 0.35;
+  return `translate(${(x + dx).toFixed(3)}%, ${(y + dy).toFixed(3)}%) scale(${s.toFixed(4)})`;
+}
+
+/** Sepia grade with a subtle projector brightness flicker. */
+export function filmGrade(frame: number): string {
+  const flicker = 1 + noise2D('flicker', frame / 2.5, 0) * 0.045;
+  return `sepia(0.45) contrast(1.12) saturate(0.8) brightness(${flicker.toFixed(3)})`;
+}
+
+/** Grain texture offset jumps every frame so the grain "boils" like film. */
+export function grainOffset(frame: number): { x: number; y: number } {
+  return { x: Math.round(noise2D('gx', frame, 0) * 60), y: Math.round(noise2D('gy', 0, frame) * 60) };
+}
+
+/** 0–2 thin vertical scratches; positions and visibility vary per frame. */
+export function scratches(frame: number): Array<{ left: number; opacity: number }> {
+  const out: Array<{ left: number; opacity: number }> = [];
+  for (let i = 0; i < 2; i++) {
+    const on = noise2D(`scratch-on-${i}`, frame / 4, i * 10);
+    if (on > 0.35) out.push({ left: 50 + noise2D(`scratch-x-${i}`, frame / 30, i) * 45, opacity: Math.min(0.55, (on - 0.35) * 1.6) });
+  }
+  return out;
+}
+
+/** A few dust specks that pop for single frames. */
+export function dust(frame: number): Array<{ left: number; top: number; size: number }> {
+  const out: Array<{ left: number; top: number; size: number }> = [];
+  for (let i = 0; i < 4; i++) {
+    if (noise2D(`dust-on-${i}`, frame * 0.9, i * 7) > 0.55) {
+      out.push({ left: 50 + noise2D(`dust-x-${i}`, frame, i) * 48, top: 50 + noise2D(`dust-y-${i}`, i, frame) * 48, size: 2 + Math.abs(noise2D(`dust-s-${i}`, frame, frame)) * 4 });
+    }
+  }
+  return out;
+}
+
+/** Static fractal-noise tile, rasterised by the browser as an image. */
+export const GRAIN_SVG =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>',
+  );
+
+export const VIGNETTE = 'radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%)';
+
+export function applyFilmLook<T extends object>(frames: T[], look: FilmLook | undefined): Array<T & { look?: FilmLook }> {
+  return look ? frames.map((frame) => ({ ...frame, look })) : frames.map((frame) => ({ ...frame }));
+}
+
+/** Niches whose montage uses the archival film look by default. */
+export function filmLookForNiche(niche: string | undefined): FilmLook | undefined {
+  return niche === 'entire_history' ? 'archival-film' : undefined;
+}

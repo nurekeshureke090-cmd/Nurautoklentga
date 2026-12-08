@@ -28,6 +28,7 @@ import { usePipeline } from '@/context/PipelineContext';
 import { imageFileUrl, audioFileUrl } from '@/lib/api';
 import { buildSceneTimeline, measureAudioDuration, type SyncTimeline } from '@/lib/synchronized-timeline';
 import { getUI } from '@/lib/i18n';
+import { applyFilmLook } from '@/lib/archival-film';
 import { loadProjects, loadScenes, totalDuration, totalFrames, FRAME_SECONDS, buildFramePromptList, type Project, type Scene } from '@/lib/projects';
 import RemotionPreview, { type MontageFrameItem } from '@/components/montage/RemotionPreview';
 import { useMp4Export, saveBlobToFolder, formatBytes, formatEta } from '@/components/montage/useMp4Export';
@@ -58,6 +59,7 @@ export default function MontagePage() {
   const [time, setTime] = useState(0);
   const [building, setBuilding] = useState(false);
   const [built, setBuilt] = useState(false);
+  const [filmLook, setFilmLook] = useState(false);
   const [savingToFolder, setSavingToFolder] = useState(false);
   const mp4 = useMp4Export();
 
@@ -137,8 +139,8 @@ export default function MontagePage() {
         globalNum += 1;
       }
     }
-    return sync?.frames ?? items;
-  }, [scenes, matchingFlowFrames, sync]);
+    return applyFilmLook<MontageFrameItem>(sync?.frames ?? items, filmLook ? 'archival-film' : undefined);
+  }, [scenes, matchingFlowFrames, sync, filmLook]);
 
   /** Subscribe eslatma vaqtlari — video o'rtasida ikki marta */
   const reminderTimes = useMemo(() => {
@@ -313,6 +315,18 @@ export default function MontagePage() {
               onClick={() => setSubscribeReminder(!subscribeReminder)}
               className={`toggle ${subscribeReminder ? 'on' : ''}`}
               aria-label="Obuna eslatmasi"
+            />
+          </div>
+          <div className="card flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[12px] font-bold text-white">Hujjatli film effekti (VFX)</p>
+              <p className="text-[10.5px] text-[var(--text-tertiary)]">Ken Burns harakati, sepiya, eski film donadorligi, chiziqlar va vinyetka</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => { setFilmLook(!filmLook); setBuilt(false); }}
+              className={`toggle ${filmLook ? 'on' : ''}`}
+              aria-label="Hujjatli film effekti"
             />
           </div>
         </div>

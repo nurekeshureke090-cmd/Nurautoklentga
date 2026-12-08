@@ -16,6 +16,7 @@ import { useMp4Export } from '@/components/montage/useMp4Export';
 import { imageOrderSlots } from '@/lib/image-order';
 import { applyCinematicCards, type CinematicCardSelection } from '@/lib/cinematic-card';
 import { applyDocumentaryMotion } from '@/lib/documentary-motion';
+import { applyFilmLook, filmLookForNiche } from '@/lib/archival-film';
 import { buildFlowMasterTemplate, cleanSceneDescription, defaultFlowStyleForNiche, isDefaultFlowStyle, pingExtension, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
 import { mergeSuggestedCards, suggestCinematicCards } from '@/lib/auto-cinematic-cards';
 import { buildFlowResults } from '@/lib/flow-media-results';
@@ -295,7 +296,7 @@ export default function UnifiedStudioPage() {
       setProgress('Ovoz va rasmlar vaqti tekshirilmoqda…');
       await writes.current;
       const result = await buildSynchronizedTimeline(current.script, current.voiceover, current.image, measureAudioDuration, audioFileUrl, imageFileUrl);
-      const withMotion = { ...result, frames: applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []) };
+      const withMotion = { ...result, frames: applyFilmLook(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), filmLookForNiche(current.niche)) };
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
       const video = await mp4.start({ frames: withMotion.frames, audioTracks: withMotion.audio, fps: current.niche === 'vault_verse' ? 25 : 24, width: current.niche === 'vault_verse' ? 1920 : 1280, height: current.niche === 'vault_verse' ? 1080 : 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
