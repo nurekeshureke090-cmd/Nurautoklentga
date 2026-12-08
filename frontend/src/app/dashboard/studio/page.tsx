@@ -30,9 +30,8 @@ import type { AudioLanguageCode, AudioLanguages, VideoIdea, VoiceSettings, Voice
 
 const defaultVoice: VoiceSettings = { language: 'en', voice: 'en-US-AriaNeural', rate: 0, pitch: 0, volume: 0 };
 const niches = [
-  { id: 'history', label: 'Tarix' }, { id: 'vault_verse', label: '2D Animation' }, { id: 'horror', label: 'Qo‘rqinchli hikoyalar' },
+  { id: 'entire_history', label: 'To‘liq tarix (hujjatli film)' }, { id: 'vault_verse', label: '2D Animation' }, { id: 'horror', label: 'Qo‘rqinchli hikoyalar' },
   { id: 'horror_espanol', label: 'Ispancha qo‘rqinchli hikoyalar' }, { id: 'war_stories', label: 'Urush hikoyalari' },
-  { id: 'entire_history', label: 'To‘liq tarix (hujjatli film)' },
 ];
 const field = 'mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white';
 const section = 'rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6';
@@ -95,7 +94,7 @@ export default function UnifiedStudioPage() {
     if (busy || matching || operation.current) return;
     if (copyExisting && !pipeline.script) { setError('Avval mavjud ssenariyni oching.'); return; }
     setError(''); setResearchPreview([]); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset();
-    const base = newStudioWork(crypto.randomUUID(), defaultVoice, defaultFlowStyleForNiche('history'));
+    const base = newStudioWork(crypto.randomUUID(), defaultVoice, defaultFlowStyleForNiche('entire_history'));
     const next: StudioWork = copyExisting ? {
       ...base, research: pipeline.research ?? undefined, analysis: pipeline.analysis ?? undefined,
       ideas: pipeline.ideas ?? undefined, idea: pipeline.selectedIdea ?? undefined,

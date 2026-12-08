@@ -11,14 +11,14 @@ import MarketVideoGrid from './MarketVideoGrid';
 import { groundedIdea, lifetimeViewsPerDay, matchingTopicVideos, topicEvidenceMetrics } from '@/lib/grounded-idea';
 import type { AIAnalysisResponse, ResearchResult, VideoIdea } from '@/types';
 
-const niches = [{ id:'history', name:'Tarix' },{ id:'vault_verse', name:'2D Animation' },{ id:'war_stories', name:'Urush hikoyalari' },{ id:'horror', name:'Qo‘rqinchli hikoyalar' },{ id:'horror_espanol', name:'Ispancha qo‘rqinchli hikoyalar' },{ id:'entire_history', name:'To‘liq tarix (hujjatli film)' }];
+const niches = [{ id:'entire_history', name:'To‘liq tarix (hujjatli film)' },{ id:'vault_verse', name:'2D Animation' },{ id:'war_stories', name:'Urush hikoyalari' },{ id:'horror', name:'Qo‘rqinchli hikoyalar' },{ id:'horror_espanol', name:'Ispancha qo‘rqinchli hikoyalar' }];
 type Duration = 'any' | 'medium' | 'long';
 type PartialResult = { provider:YouTubeProvider; niche:string; days:number; duration:Duration; market:CompetitorAnalysis; analysis?:AIAnalysisResponse; idea?:VideoIdea; candidate?:VideoIdea; sources?:NonNullable<ResearchResult['videos']>; topicVideos?:NonNullable<ResearchResult['videos']> };
 const fmt=(value:number)=>new Intl.NumberFormat('en-US').format(value);
 
 export default function McpMarketAnalysis() {
   const router=useRouter();
-  const [niche,setNiche]=useState('history'); const [days,setDays]=useState(30); const [duration,setDuration]=useState<Duration>('medium');
+  const [niche,setNiche]=useState('entire_history'); const [days,setDays]=useState(30); const [duration,setDuration]=useState<Duration>('medium');
   const [data,setData]=useState<PartialResult|null>(null);
   const [provider,setProvider]=useState<YouTubeProvider>('free');
   const [composioStatus,setComposioStatus]=useState('Holati tekshirilmagan');

@@ -151,3 +151,11 @@ test('retention checks ownership before querying private Analytics and validates
     r=await x.client.callTool({name:'get_video_retention',arguments:{videoId:'abcdef12345',extra:'x'}});assert.equal(r.isError,true);
   } finally {await x.close();}
 });
+
+test('history niches reject hosiery/fashion clickbait and pseudo-history', async () => {
+  const { isRelevantVideo } = await import('../src/server/youtube-marketing/relevance.mjs');
+  const { NICHES } = await import('../src/server/youtube-marketing/server.mjs');
+  for (const title of ['The History of Brown Hosiery + How To Wear Them', 'Why Sheer Black Nylon Pantyhose Never Go Out of Style | Hosiery history', 'Unwrapping a Piece of Hosiery History – Vintage 1970\'s Fogal Stockings Try On', 'Why Do Grey Aliens Look Like Humans? | Ancient Aliens'])
+    assert.equal(isRelevantVideo({ title }, NICHES.entire_history), false, title);
+  assert.equal(isRelevantVideo({ title: 'The Entire History of the Byzantine Empire' }, NICHES.entire_history), true);
+});

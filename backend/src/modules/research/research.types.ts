@@ -15,6 +15,8 @@ export interface NicheConfig {
   excludedTerms?: string[];
   /** YouTube videoDuration filter; long documentaries use 'long' (over 20 min). */
   videoDuration?: 'any' | 'medium' | 'long';
+  /** Not offered in niche pickers; still accepted for old saved projects. */
+  hidden?: boolean;
 }
 
 export interface NicheConfigs {
