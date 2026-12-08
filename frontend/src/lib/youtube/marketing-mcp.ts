@@ -8,7 +8,11 @@ export type YouTubeProvider = 'free' | 'google' | 'composio' | 'shared';
 export type PrivateYouTubeProvider = Exclude<YouTubeProvider, 'shared' | 'free'>;
 function providerHeaders(provider: YouTubeProvider): Record<string, string> {
   // Free InnerTube source: no Google token or API key needed.
-  if (provider === 'free') return { 'X-Nurauto-YouTube-Provider': 'free' };
+  if (provider === 'free') {
+    // Site token (optional) lets the server fall back to the shared API key if YouTube.js fails.
+    const token = getAccessToken();
+    return { 'X-Nurauto-YouTube-Provider': 'free', ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+  }
   if (provider === 'shared') {
     const token=getAccessToken();
     if (!token) throw new Error('Umumiy qidiruv uchun saytga kiring.');

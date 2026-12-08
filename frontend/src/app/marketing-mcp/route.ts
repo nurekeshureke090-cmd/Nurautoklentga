@@ -54,7 +54,17 @@ export async function POST(request: Request) {
     cacheKey = sharedCacheKey(`free:${tool}`, args);
     const cached = await readSharedYouTubeCache(cacheKey);
     if (cached !== null) return cachedReply(cached);
-    auth = createInnertubeYouTubeAuth();
+    // If InnerTube is blocked or returns nothing, fall back to the site's Data API key
+    // (signed-in users only; quota is reserved only when the fallback is actually used).
+    let fallback: (() => Promise<{ request: ReturnType<typeof createSharedYouTubeAuth>['request'] }>) | undefined;
+    const key = process.env.SHARED_YOUTUBE_API_KEY?.trim();
+    let user: string | null = null;
+    try { user = requireSharedYouTubeUser(request.headers.get('authorization')); } catch { user = null; }
+    if (key && user) {
+      const owner = user;
+      fallback = async () => { await reserveSharedYouTubeQuota(owner, tool); return createSharedYouTubeAuth(key); };
+    }
+    auth = createInnertubeYouTubeAuth(undefined, fallback);
   } else if (provider === 'shared') {
     if (!['search_niche_videos','research_competitor_channels','validate_topic_videos'].includes(tool)) return reply('Umumiy kalit faqat ochiq qidiruv uchun.', 400);
     let user: string;

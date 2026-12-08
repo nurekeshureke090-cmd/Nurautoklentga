@@ -36,8 +36,40 @@ export function isoDuration(seconds: number): string {
   return `PT${h ? `${h}H` : ''}${m ? `${m}M` : ''}${s || (!h && !m) ? `${s}S` : ''}`;
 }
 
-/** Map any video-like InnerTube node (Video, GridVideo, CompactVideo...) to our cache shape. */
+type TextLike = { toString(): string; runs?: Array<{ text?: string; endpoint?: { payload?: { browseId?: string } } }>; endpoint?: { payload?: { browseId?: string } } };
+
+function browseId(t: unknown): string {
+  const x = t as TextLike | undefined;
+  const ids = [x?.endpoint?.payload?.browseId, ...(x?.runs ?? []).map((r) => r.endpoint?.payload?.browseId)];
+  return ids.find((id): id is string => typeof id === 'string' && /^UC[A-Za-z0-9_-]{22}$/.test(id)) ?? '';
+}
+
+/** LockupView (YouTube's newer card layout for search and channel tabs). */
+function fromLockup(node: Node, fallbackChannel: { id: string; name: string } | undefined, now: number): Cached | null {
+  const videoId = text(node.content_id);
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId) || (node.content_type && node.content_type !== 'VIDEO')) return null;
+  const meta = (node.metadata ?? {}) as { title?: unknown; metadata?: { metadata_rows?: Array<{ metadata_parts?: Array<{ text?: unknown }> }> } };
+  const title = text(meta.title);
+  if (!title) return null;
+  const parts = (meta.metadata?.metadata_rows ?? []).flatMap((row) => (row.metadata_parts ?? []).map((p) => p.text));
+  const strings = parts.map(text);
+  const viewsText = strings.find((t) => /view|ko.?rish|просмотр/i.test(t)) ?? '';
+  const agoText = strings.find((t) => /ago|oldin|назад/i.test(t)) ?? '';
+  const channelPart = parts.find((p) => browseId(p));
+  const channelId = (channelPart ? browseId(channelPart) : '') || fallbackChannel?.id || '';
+  const channelTitle = (channelPart ? text(channelPart) : '') || (fallbackChannel ? fallbackChannel.name : strings.find((t) => t && t !== viewsText && t !== agoText) ?? '');
+  const duration = node.duration as { seconds?: number } | undefined;
+  const image = (node.content_image as { image?: Array<{ url?: string }> } | null)?.image;
+  return {
+    videoId, title, description: '', channelId, channelTitle,
+    publishedAt: parseRelative(agoText, now), viewCount: parseViews(viewsText), likeCount: 0, commentCount: 0,
+    seconds: Number(duration?.seconds ?? 0), thumbnail: image?.[0]?.url ?? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,
+  };
+}
+
+/** Map any video-like InnerTube node (Video, GridVideo, CompactVideo, LockupView...) to our cache shape. */
 export function fromNode(node: Node, fallbackChannel?: { id: string; name: string }, now = Date.now()): Cached | null {
+  if (node.content_id !== undefined && node.metadata !== undefined) return fromLockup(node, fallbackChannel, now);
   const videoId = text(node.video_id ?? node.id);
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
   const title = text(node.title);
@@ -76,7 +108,13 @@ const snippet = (v: Cached) => ({
   thumbnails: { medium: { url: v.thumbnail } },
 });
 
-export function createInnertubeYouTubeAuth(getClient: () => Promise<Client> = defaultClient) {
+type RequestAuth = { request(options: { url: string | URL; method?: string; params?: Record<string, unknown> }): Promise<{ data: unknown }> };
+
+/**
+ * `fallback` (optional) is created lazily the first time InnerTube fails or returns nothing,
+ * e.g. a Data API key auth. After that every request goes to it, so IDs stay consistent.
+ */
+export function createInnertubeYouTubeAuth(getClient: () => Promise<Client> = defaultClient, fallback?: () => Promise<RequestAuth>) {
   const videos = new Map<string, Cached>();
   const channels = new Map<string, string>();
   const remember = (v: Cached | null) => { if (v) { videos.set(v.videoId, v); if (v.channelId && v.channelTitle) channels.set(v.channelId, v.channelTitle); } return v; };
@@ -138,24 +176,40 @@ export function createInnertubeYouTubeAuth(getClient: () => Promise<Client> = de
     return { items: ids.filter((id) => channels.has(id)).map((id) => ({ id, snippet: { title: channels.get(id) } })) };
   }
 
+  let backup: Promise<RequestAuth> | null = null;
+  const useBackup = () => (backup ??= fallback!());
+
   return {
     async request(options: { url: string | URL; method?: string; params?: Record<string, unknown> }) {
       const url = new URL(String(options.url));
       if ((options.method ?? 'GET').toUpperCase() !== 'GET') throw new Error('Unsupported YouTube request');
+      const path = url.pathname.replace(/^\/youtube\/v3\//, '');
+      if (!['search', 'videos', 'channels', 'playlistItems'].includes(path)) {
+        const e = new Error('YouTube request failed') as Error & { response?: { status: number } };
+        e.response = { status: 400 };
+        throw e;
+      }
+      if (backup) return (await backup).request(options);
       const p = new URLSearchParams(url.search);
       for (const [k, v] of Object.entries(options.params ?? {})) {
         if (v == null) continue;
         p.delete(k);
         if (Array.isArray(v)) for (const item of v) p.append(k, String(item)); else p.set(k, String(v));
       }
-      const path = url.pathname.replace(/^\/youtube\/v3\//, '');
       try {
-        const data = path === 'search' ? await search(p) : path === 'videos' ? await videoList(p) : path === 'channels' ? channelList(p) : path === 'playlistItems' ? await playlistItems(p) : null;
-        if (!data) throw new Error('Unsupported YouTube request');
+        const data = path === 'search' ? await search(p) : path === 'videos' ? await videoList(p) : path === 'channels' ? channelList(p) : await playlistItems(p);
+        const empty = Array.isArray((data as { items?: unknown[] }).items) && (data as { items: unknown[] }).items.length === 0;
+        if (empty && fallback && path !== 'channels') throw new Error('EMPTY');
         return { data };
       } catch (error) {
+        console.error('[innertube]', path, error instanceof Error ? error.message : error);
+        if (fallback) {
+          try { return await (await useBackup()).request(options); }
+          catch (fallbackError) { console.error('[innertube] fallback failed', fallbackError instanceof Error ? fallbackError.message : fallbackError); throw fallbackError; }
+        }
+        if (error instanceof Error && error.message === 'EMPTY') return { data: { items: [] } };
         const e = new Error('YouTube request failed') as Error & { response?: { status: number } };
-        e.response = { status: error instanceof Error && error.message === 'Unsupported YouTube request' ? 400 : 502 };
+        e.response = { status: 502 };
         throw e;
       }
     },
