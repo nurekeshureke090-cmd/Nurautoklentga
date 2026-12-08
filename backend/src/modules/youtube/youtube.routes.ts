@@ -1,11 +1,8 @@
 import { Router } from 'express';
 import { YouTubeController } from './youtube.controller.js';
 import { authenticate } from '../auth/auth.middleware.js';
-import { youtubeCookieContext } from './youtube.cookie-store.js';
 
 const router = Router();
-// Baza yo'q bo'lsa (Vercel) — ulangan kanal shifrlangan cookie'da saqlanadi
-router.use(youtubeCookieContext);
 const youtubeController = new YouTubeController();
 
 /**
