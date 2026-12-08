@@ -58,6 +58,32 @@ test('YouTube connection persists without a database (encrypted cookie)', async 
     assert.equal(body.data.channelName, 'Mening kanalim');
     assert.equal(body.data.channelId, 'UC123');
 
+    // Boshqa modullar (Tadqiqot) ham shu ulanishni ko'radi
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: any, init?: any) => {
+      const u = String(input instanceof Request ? input.url : input);
+      if (u.includes('googleapis.com')) return new Response(JSON.stringify({ items: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+      return realFetch(input, init);
+    }) as typeof fetch;
+    try {
+      const niches = await (await fetch(`${url}/research/niches`, { headers: auth })).json() as { data: Array<{ id: string }> };
+      const research = await fetch(`${url}/research/analyze`, {
+        method: 'POST',
+        headers: { ...auth, cookie, 'content-type': 'application/json' },
+        body: JSON.stringify({ niche: niches.data[0]!.id }),
+      });
+      const researchBody = await research.json() as { code?: string };
+      assert.notEqual(researchBody.code, 'YOUTUBE_NOT_CONNECTED');
+      const noCookie = await fetch(`${url}/research/analyze`, {
+        method: 'POST',
+        headers: { ...auth, 'content-type': 'application/json' },
+        body: JSON.stringify({ niche: niches.data[0]!.id }),
+      });
+      assert.equal(((await noCookie.json()) as { code?: string }).code, 'YOUTUBE_NOT_CONNECTED');
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+
     // Boshqa foydalanuvchi bu cookie'dan foydalana olmaydi
     const other = { Authorization: `Bearer ${generateAccessToken({ userId: 2, email: 'x@example.test', googleId: 'guest-user' })}` };
     const foreign = await fetch(`${url}/youtube/channel`, { headers: { ...other, cookie } });

@@ -18,6 +18,12 @@ import {
 } from "./youtube.cookie-store.js";
 
 export class YouTubeService {
+  /** Ulangan hisob, tokeni yangilangan holda; ulanmagan bo'lsa null */
+  async getFreshAccount(userId: number): Promise<YouTubeAccount | null> {
+    if (!(await this.getYouTubeAccount(userId))) return null;
+    return this.ensureFreshAccount(userId);
+  }
+
   /** Token muddati tugagan/yaqin bo'lsa refresh qilib, yangi account qaytaradi */
   private async ensureFreshAccount(userId: number): Promise<YouTubeAccount> {
     const account = await this.getYouTubeAccount(userId);

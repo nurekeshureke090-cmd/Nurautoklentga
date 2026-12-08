@@ -12,7 +12,9 @@ import {
 import { NICHE_CONFIGS } from "./niches.config.js";
 import { logger } from "../../utils/logger.js";
 import { type YouTubeAccount } from "../youtube/youtube.types.js";
-import { youtubeQueries } from "../../database/queries.js";
+import { YouTubeService } from "../youtube/youtube.service.js";
+
+const youtubeService = new YouTubeService();
 import { AppError } from "../../middlewares/errorHandler.js";
 
 type ResearchAccount = Pick<YouTubeAccount, "access_token">;
@@ -672,64 +674,18 @@ export class ResearchService {
     });
   }
 
+  /**
+   * Ulangan YouTube hisobi (kerak bo'lsa token yangilanadi).
+   * YouTubeService orqali: SQLite bo'lsa bazadan, Vercel'da shifrlangan cookie'dan.
+   */
   private async getYouTubeAccount(userId: number): Promise<YouTubeAccount | null> {
     try {
-      const account = youtubeQueries.findByUserId.get(userId) as
-        | YouTubeAccount
-        | undefined;
-
-      if (!account) {
-        logger.warn("No YouTube account found for user", { userId });
-        return null;
-      }
-
-      const expiryDate = account.token_expiry
-        ? new Date(account.token_expiry)
-        : null;
-      const now = new Date();
-      const fiveMinutesFromNow = new Date(now.getTime() + 5 * 60 * 1000);
-
-      if (expiryDate && expiryDate < fiveMinutesFromNow) {
-        logger.info(
-          "YouTube token is expired or about to expire, refreshing...",
-        );
-
-        const { YouTubeOAuth } = await import("../youtube/youtube.oauth.js");
-        const youtubeOAuth = new YouTubeOAuth();
-
-        try {
-          const newTokens = await youtubeOAuth.refreshAccessToken(
-            account.refresh_token,
-          );
-
-          const tokenExpiry = newTokens.expires_in
-            ? new Date(Date.now() + newTokens.expires_in * 1000).toISOString()
-            : null;
-
-          youtubeQueries.updateTokens.run(
-            newTokens.access_token,
-            account.refresh_token,
-            tokenExpiry,
-            userId,
-          );
-
-          const updatedAccount = youtubeQueries.findByUserId.get(userId) as
-            | YouTubeAccount
-            | undefined;
-
-          if (updatedAccount) {
-            logger.info("YouTube token refreshed successfully");
-            return updatedAccount;
-          }
-        } catch (refreshError) {
-          logger.error("Failed to refresh YouTube token:", refreshError);
-          return null;
-        }
-      }
-
-      return account;
+      return await youtubeService.getFreshAccount(userId);
     } catch (error) {
-      logger.error("Error getting YouTube account:", error);
+      logger.warn("YouTube account unavailable for user", {
+        userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
       return null;
     }
   }

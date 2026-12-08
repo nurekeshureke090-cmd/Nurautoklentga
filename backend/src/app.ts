@@ -1,6 +1,7 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
+import { youtubeCookieContext } from "./modules/youtube/youtube.cookie-store.js";
 import passport from "passport";
 import authRoutes from "./modules/auth/auth.routes.js";
 import youtubeRoutes from "./modules/youtube/youtube.routes.js";
@@ -247,6 +248,9 @@ export function createApp(): Express {
     });
   });
 
+  // Baza yo'q bo'lsa (Vercel) — ulangan YouTube kanali shifrlangan cookie'da;
+  // /youtube ham, /research kabi boshqa modullar ham uni ko'rishi uchun global.
+  app.use(youtubeCookieContext);
   app.use("/auth", authRoutes);
   app.use("/youtube/upload", youtubeUploadLimiter);
   app.use("/youtube", youtubeRoutes);
