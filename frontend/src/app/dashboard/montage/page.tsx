@@ -139,7 +139,7 @@ export default function MontagePage() {
         globalNum += 1;
       }
     }
-    return applyFilmLook(sync?.frames ?? items, filmLook ? 'archival-film' : undefined);
+    return applyFilmLook<MontageFrameItem>(sync?.frames ?? items, filmLook ? 'archival-film' : undefined);
   }, [scenes, matchingFlowFrames, sync, filmLook]);
 
   /** Subscribe eslatma vaqtlari — video o'rtasida ikki marta */
