@@ -65,6 +65,7 @@ export const demoNiches: Niche[] = [
   { id: 'war_stories', name: 'War Stories', language: 'en' },
   { id: 'history', name: 'Uncover History', language: 'en' },
   { id: 'vault_verse', name: '2D Animation', language: 'en' },
+  { id: 'entire_history', name: 'Full History Documentaries', language: 'en' },
 ];
 
 export function demoResearch(niche: string): ResearchResult {

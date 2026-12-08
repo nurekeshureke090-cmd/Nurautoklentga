@@ -63,6 +63,15 @@ export const NICHE_CONFIGS: NicheConfigs = {
     minViews: 50000,
     maxResults: 50,
   },
+  entire_history: {
+    id: 'entire_history', name: 'Full History Documentaries', language: 'en',
+    searchKeywords: ['complete history documentary', 'full history documentary', 'world war 1 full documentary', 'world war 2 full documentary', 'ancient empire full documentary', 'entire history'],
+    competitorChannels: [
+      'UCkjZpN55Sy9Z25y_aNhjjFA', // The Entire History (namuna videodan)
+    ],
+    minViews: 50000,
+    maxResults: 50,
+  },
   history: {
     id: 'history',
     name: 'Uncover History',

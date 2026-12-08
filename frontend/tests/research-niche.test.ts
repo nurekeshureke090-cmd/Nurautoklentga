@@ -6,7 +6,7 @@ import type { ResearchResult } from '../src/types';
 const existing = (niche: string) => ({ niche }) as ResearchResult;
 
 test('research results from the API and older sessions match dashboard niche IDs', () => {
-  for (const [id, name] of Object.entries({ horror: 'Horror Stories', horror_espanol: 'Horror Español', war_stories: 'War Stories', history: 'Uncover History' })) {
+  for (const [id, name] of Object.entries({ horror: 'Horror Stories', horror_espanol: 'Horror Español', war_stories: 'War Stories', history: 'Uncover History', entire_history: 'Full History Documentaries' })) {
     assert.equal(researchMatchesNiche(existing(name), id), true);
     assert.equal(researchMatchesNiche(existing(id), id), true);
     assert.equal(researchNicheId(name), id);

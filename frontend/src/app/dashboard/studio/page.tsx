@@ -31,6 +31,7 @@ const defaultVoice: VoiceSettings = { language: 'en', voice: 'en-US-AriaNeural',
 const niches = [
   { id: 'history', label: 'Tarix' }, { id: 'vault_verse', label: '2D Animation' }, { id: 'horror', label: 'Qo‘rqinchli hikoyalar' },
   { id: 'horror_espanol', label: 'Ispancha qo‘rqinchli hikoyalar' }, { id: 'war_stories', label: 'Urush hikoyalari' },
+  { id: 'entire_history', label: 'To‘liq tarix (hujjatli film)' },
 ];
 const field = 'mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-sm text-white';
 const section = 'rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6';

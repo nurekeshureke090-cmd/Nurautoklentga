@@ -25,13 +25,14 @@ export function defaultFlowStyleForNiche(niche: string): string {
   switch (niche) {
     case 'vault_verse': return 'Documentary 2D illustration, muted sepia and slate-blue palette, soft ink outlines, painterly texture, realistic proportions, calm expressions, historically plausible settings, 16:9, no text, no letters, no watermark, nothing graphic.';
     case 'history': return 'Photorealistic historical documentary reenactment, historically plausible clothing, architecture and artifacts, cinematic natural lighting, realistic people and locations, atmospheric detail, 16:9 landscape, no text, no watermark, no gore. Clearly distinguish reenactment from archival evidence.';
+    case 'entire_history': return 'Epic history documentary visuals: realistic painted battle and court scenes, sepia archival-photo look, vintage campaign maps with arrows and borders, era-accurate uniforms, flags, architecture and leaders, dramatic cinematic lighting, 16:9 landscape, no text, no letters, no watermark, no graphic gore.';
     case 'war_stories': return 'Photorealistic historical war documentary reenactment, era-appropriate uniforms and locations, cinematic natural lighting, realistic people and environments, 16:9 landscape, no text, no watermark, no graphic gore.';
     case 'horror': case 'horror_espanol': return 'Cinematic photorealistic suspense and horror, realistic people and environments, atmospheric shadows and practical lighting, 16:9 landscape, no text, no watermark, no graphic gore.';
     default: return DEFAULT_FLOW_STYLE;
   }
 }
 export function isDefaultFlowStyle(style: string): boolean {
-  return [DEFAULT_FLOW_STYLE, ...['vault_verse','history','war_stories','horror','horror_espanol'].map(defaultFlowStyleForNiche)].includes(style);
+  return [DEFAULT_FLOW_STYLE, ...['vault_verse','history','war_stories','horror','horror_espanol','entire_history'].map(defaultFlowStyleForNiche)].includes(style);
 }
 
 export const DEFAULT_FLOW_BATCH_RULE =

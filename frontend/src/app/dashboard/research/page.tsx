@@ -23,6 +23,7 @@ const nicheMeta: Record<string, { icon: string; color: string; gradient: string;
   horror_espanol: { icon: '💀', color: 'text-red-300', gradient: 'from-red-500/20 to-rose-600/20', border: 'border-red-500/10' },
   war_stories: { icon: '⚔️', color: 'text-amber-300', gradient: 'from-amber-500/20 to-orange-600/20', border: 'border-amber-500/10' },
   vault_verse: { icon: '📜', color: 'text-amber-300', gradient: 'from-amber-500/20 to-yellow-600/20', border: 'border-amber-500/10' },
+  entire_history: { icon: '🌍', color: 'text-sky-300', gradient: 'from-sky-500/20 to-blue-600/20', border: 'border-sky-500/10' },
   history: { icon: '🏛️', color: 'text-emerald-300', gradient: 'from-emerald-500/20 to-green-600/20', border: 'border-emerald-500/10' },
 };
 
