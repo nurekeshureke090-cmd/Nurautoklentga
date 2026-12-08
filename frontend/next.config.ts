@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  serverExternalPackages: ["googleapis"],
+  serverExternalPackages: ["googleapis", "youtubei.js"],
   /**
    * Backend bundle (`_backend/bundle.cjs`) runtime'da `require()` bilan yuklanadi,
    * shuning uchun uni serverless funksiya chiqishiga qo'lda qo'shamiz.

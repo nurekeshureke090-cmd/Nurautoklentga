@@ -33,3 +33,28 @@ test('adapter answers Data API shaped search, videos, channels and uploads witho
   await assert.rejects(auth.request({ url: base + 'commentThreads' }), (e: any) => e.response?.status === 400);
   await assert.rejects(auth.request({ url: base + 'search', method: 'POST' }), /Unsupported/);
 });
+
+test('LockupView cards (new YouTube layout) are parsed with channel, views, date and duration', async () => {
+  const { fromNode } = await import('../src/server/youtube/innertube');
+  const t = (s: string, browseId?: string) => ({ toString: () => s, ...(browseId ? { runs: [{ text: s, endpoint: { payload: { browseId } } }] } : {}) });
+  const now = Date.parse('2026-12-08T00:00:00Z');
+  const v = fromNode({ content_id: 'abcdefghijk', content_type: 'VIDEO', duration: { seconds: 900 }, content_image: { image: [{ url: 'https://i.ytimg.com/t.jpg' }] },
+    metadata: { title: t('The Entire History of Rome'), metadata: { metadata_rows: [{ metadata_parts: [{ text: t('Kings and Generals', 'UCMmaBzfCCwZ2KqaBJjkj0fw') }] }, { metadata_parts: [{ text: t('1.5M views') }, { text: t('2 weeks ago') }] }] } } } as any, undefined, now)!;
+  assert.equal(v.videoId, 'abcdefghijk'); assert.equal(v.channelId, 'UCMmaBzfCCwZ2KqaBJjkj0fw'); assert.equal(v.channelTitle, 'Kings and Generals');
+  assert.equal(v.viewCount, 1500000); assert.equal(v.seconds, 900); assert.equal(v.publishedAt, new Date(now - 14 * 86400000).toISOString());
+  assert.equal(fromNode({ content_id: 'PLxxxxxxxxx', content_type: 'PLAYLIST', metadata: { title: t('x') } } as any), null);
+});
+
+test('when InnerTube fails or returns nothing, the adapter switches to the fallback for good', async () => {
+  let fallbackCreated = 0; const seen: string[] = [];
+  const fallback = async () => { fallbackCreated++; return { async request(o: any) { seen.push(new URL(String(o.url)).pathname); return { data: { items: [{ id: 'fromapi' }] } }; } }; };
+  const client = { async search() { return { videos: [] }; }, async getChannel() { throw new Error('blocked'); }, async getBasicInfo() { throw new Error('blocked'); } };
+  const auth = createInnertubeYouTubeAuth(async () => client as any, fallback);
+  const base = 'https://youtube.googleapis.com/youtube/v3/';
+  assert.deepEqual((await auth.request({ url: base + 'search', params: { q: 'x' } }) as any).data.items, [{ id: 'fromapi' }]);
+  await auth.request({ url: base + 'videos', params: { id: ['aaaaaaaaaaa'] } });
+  assert.equal(fallbackCreated, 1); assert.deepEqual(seen, ['/youtube/v3/search', '/youtube/v3/videos']);
+  const noFallback = createInnertubeYouTubeAuth(async () => client as any);
+  assert.deepEqual((await noFallback.request({ url: base + 'search', params: { q: 'x' } }) as any).data.items, []);
+  await assert.rejects(noFallback.request({ url: base + 'playlistItems', params: { playlistId: 'UUbbbbbbbbbbbbbbbbbbbbbb' } }), (e: any) => e.response?.status === 502);
+});
