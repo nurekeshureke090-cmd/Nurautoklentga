@@ -65,14 +65,14 @@ test('niche research uses selected niche via MCP and returns actual public video
   } finally { await x.close(); }
 });
 
-test('competitor sampling is bounded, dated and averages public lifetime views', async () => {
-  const calls=[]; const published=new Date(Date.now()-86400000).toISOString();
+test('competitor sampling is bounded, dated, uses cheap uploads lists and averages public lifetime views', async () => {
+  const calls=[]; const published=new Date(Date.now()-86400000).toISOString(); const old=new Date(Date.now()-400*86400000).toISOString();
   const auth={request:async ({url,params})=>{
     calls.push({url:String(url),params});
-    if(String(url).includes('/search') && !params.channelId) return {data:{items:Array.from({length:12},(_,i)=>({id:{videoId:`d${i}`},snippet:{channelId:`c${i}`,title:`History documentary ${i}`}}))}};
-    if(String(url).includes('/search')) return {data:{items:[0,1].map(i=>({id:{videoId:`${params.channelId}-v${i}`}}))}};
+    if(String(url).includes('/search')) return {data:{items:Array.from({length:12},(_,i)=>({id:{videoId:`d${i}`},snippet:{channelId:`UC${String(i).padStart(22,'x')}`,title:`History documentary ${i}`}}))}};
+    if(String(url).includes('/playlistItems')) { const ch=`UC${params.playlistId.slice(2)}`; return {data:{items:[0,1,2].map(i=>({snippet:{title:i===2?'Car review':`History of ${ch}-${i}`,channelTitle:'Channel'},contentDetails:{videoId:`${ch}-v${i}`,videoPublishedAt:i===1?published:published}})).concat([{snippet:{title:'History old'},contentDetails:{videoId:`${ch}-old`,videoPublishedAt:old}}])}}; }
     if(String(url).includes('/channels')) return {data:{items:(Array.isArray(params.id)?params.id:params.id.split(',')).map(id=>({id,snippet:{title:`Channel ${id}`}}))}};
-    if(String(url).includes('/videos')) return {data:{items:(Array.isArray(params.id)?params.id:params.id.split(',')).map((id,i)=>({id,snippet:{title:`History of ${id}`,channelId:id.split('-')[0],channelTitle:'Channel',publishedAt:published},statistics:{viewCount:String(i%2===0?100:300),likeCount:'5',commentCount:'2'},contentDetails:{duration:'PT1M'}}))}};
+    if(String(url).includes('/videos')) return {data:{items:(Array.isArray(params.id)?params.id:params.id.split(',')).map(id=>({id,snippet:{title:`History of ${id}`,channelId:id.split('-')[0],channelTitle:'Channel',publishedAt:published},statistics:{viewCount:String(id.endsWith('v0')?100:300),likeCount:'5',commentCount:'2'},contentDetails:{duration:'PT8M'}}))}};
     throw new Error('unexpected URL');
   }};
   const x=await connected(auth);
@@ -81,15 +81,13 @@ test('competitor sampling is bounded, dated and averages public lifetime views',
     assert.equal(result.isError,undefined, result.content[0].text);
     const data=JSON.parse(result.content[0].text);
     assert.equal(data.channels.length,10); assert.equal(data.research.videoCount,20); assert.equal(data.averageChannelViews,200); assert.equal(data.research.averageViews,200);
-    assert.equal(data.research.competitors[0].mostViewedVideos.length,2); assert.deepEqual(data.research.competitors[0].latestVideos,[]);
-    assert.equal(data.research.sampling.channelCount,10); assert.equal(data.research.sampling.days,30);
-    const searches=calls.filter(c=>c.url.includes('/search')); assert.equal(searches.length,12);
-    for(const c of searches) { assert.equal(c.params.publishedAfter,data.publishedAfter); assert.equal(c.params.publishedBefore,data.publishedBefore); assert.equal(c.params.order,'viewCount'); }
-    assert.equal(searches.filter(c=>c.params.channelId).every(c=>c.params.maxResults===5 && c.params.q==='history documentary'),true);
-    assert.equal(searches.every(c=>c.params.videoDuration==='any'),true);
-    const filtered=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:30,duration:'medium'}});
-    assert.equal(filtered.isError,undefined); assert.equal(JSON.parse(filtered.content[0].text).duration,'medium');
-    assert.equal(calls.filter(c=>c.url.includes('/search')).slice(12).every(c=>c.params.videoDuration==='medium'),true);
+    assert.equal(data.research.competitors[0].mostViewedVideos.length,2);
+    const searches=calls.filter(c=>c.url.includes('/search')); assert.equal(searches.length,2);
+    for(const c of searches) { assert.equal(c.params.publishedAfter,data.publishedAfter); assert.equal(c.params.order,'viewCount'); assert.equal(c.params.safeSearch,'strict'); }
+    const lists=calls.filter(c=>c.url.includes('/playlistItems')); assert.equal(lists.length,10); assert.ok(lists.every(c=>/^UU/.test(c.params.playlistId)));
+    const pages=calls.filter(c=>c.url.includes('/videos')); assert.equal(pages.length,1);
+    const filtered=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:30,duration:'long'}});
+    assert.equal(filtered.isError,true); // all fixtures are 8 minutes, so long filter leaves nothing
     const invalidDuration=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:30,duration:'short'}}); assert.equal(invalidDuration.isError,true);
     const invalid=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:400}}); assert.equal(invalid.isError,true);
     const unknown=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'__proto__',days:30}}); assert.equal(unknown.isError,true);

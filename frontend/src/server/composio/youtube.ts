@@ -67,7 +67,7 @@ export function createReadOnlyYouTubeAuth(session: Pick<ComposioSession, 'proxyE
   return {
     async request(options: { url: string | URL; method?: string; params?: Record<string, unknown>; signal?: AbortSignal }) {
       const url = new URL(String(options.url));
-      if ((options.method ?? 'GET').toUpperCase() !== 'GET' || url.protocol !== 'https:' || url.port || url.username || url.password || !((url.hostname === 'youtube.googleapis.com' && /^\/youtube\/v3\/(search|videos|channels)$/.test(url.pathname)) || (url.hostname === 'youtubeanalytics.googleapis.com' && url.pathname === '/v2/reports'))) throw new Error('Unsupported YouTube request');
+      if ((options.method ?? 'GET').toUpperCase() !== 'GET' || url.protocol !== 'https:' || url.port || url.username || url.password || !((url.hostname === 'youtube.googleapis.com' && /^\/youtube\/v3\/(search|videos|channels|playlistItems)$/.test(url.pathname)) || (url.hostname === 'youtubeanalytics.googleapis.com' && url.pathname === '/v2/reports'))) throw new Error('Unsupported YouTube request');
       const parameters: Array<{ in: 'query'; name: string; value: string }> = [];
       for (const [name, value] of url.searchParams) parameters.push({in:'query',name,value});
       for (const [name, value] of Object.entries(options.params ?? {})) {
