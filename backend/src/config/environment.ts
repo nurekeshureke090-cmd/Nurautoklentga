@@ -2,12 +2,30 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+/**
+ * Vercel'da FRONTEND_URL qo'yilmagan bo'lsa ham asosiy domenni topamiz
+ * (Vercel VERCEL_PROJECT_PRODUCTION_URL ni o'zi beradi).
+ */
+const frontendUrl = (
+  process.env.FRONTEND_URL ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '') ||
+  'http://localhost:5173'
+).trim().replace(/\/$/, '');
+
+/**
+ * Google login qaytish manzili. Vercel'da backend `/backend/*` ostida turadi,
+ * shuning uchun GOOGLE_CALLBACK_URL qo'yilmasa localhost emas, sayt domeni olinadi.
+ */
+const googleCallbackUrl =
+  process.env.GOOGLE_CALLBACK_URL ||
+  (process.env.VERCEL ? `${frontendUrl}/backend/auth/google/callback` : 'http://localhost:4502/auth/google/callback');
+
 export const config = {
   port: parseInt(process.env.PORT || '4502', 10),
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID || '',
     clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
-    callbackUrl: process.env.GOOGLE_CALLBACK_URL || 'http://localhost:4502/auth/google/callback',
+    callbackUrl: googleCallbackUrl,
   },
   jwt: {
     secret: process.env.JWT_SECRET || 'default_jwt_secret',
@@ -15,7 +33,7 @@ export const config = {
     accessTokenExpiry: '15m',
     refreshTokenExpiry: '30d',
   },
-  frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5173',
+  frontendUrl,
   isDevelopment: process.env.NODE_ENV !== 'production',
 };
 
