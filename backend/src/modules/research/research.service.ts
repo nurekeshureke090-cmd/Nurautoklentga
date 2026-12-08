@@ -11,6 +11,7 @@ import {
 } from "./research.types.js";
 import { NICHE_CONFIGS } from "./niches.config.js";
 import { selectNicheVideos } from "./relevance.js";
+import { buildInsights, fetchYouTubeSuggestions, type ChannelAverage } from "./insights.js";
 import { logger } from "../../utils/logger.js";
 import { type YouTubeAccount } from "../youtube/youtube.types.js";
 import { YouTubeService } from "../youtube/youtube.service.js";
@@ -127,6 +128,13 @@ export class ResearchService {
     const competitors = await this.analyzeCompetitors(config, account);
     logger.info(`Analyzed ${competitors.length} competitor channels`);
 
+    // Free vidIQ-style metrics: outliers vs channel average, VPH, engagement, autocomplete ideas.
+    const [channelAverage, suggestionLists] = await Promise.all([
+      this.getChannelAverages(enrichedVideos.map((v) => v.channelId), account.access_token),
+      Promise.all(config.searchKeywords.slice(0, 2).map((q) => fetchYouTubeSuggestions(q, config.language))),
+    ]);
+    const insights = buildInsights(enrichedVideos, channelAverage, suggestionLists.flat());
+
     const keywords = this.extractKeywords(enrichedVideos);
     const titlePatterns = this.extractTitlePatterns(enrichedVideos);
 
@@ -146,6 +154,7 @@ export class ResearchService {
       competitors,
       videos: enrichedVideos,
       generatedAt: new Date().toISOString(),
+      insights,
     };
 
     logger.info(`Research completed for niche: ${nicheId}`);
@@ -302,6 +311,30 @@ export class ResearchService {
     
     // Hozircha barcha videolarni qaytaramiz
     return enriched;
+  }
+
+  /** Lifetime average views per video for each channel (1 quota unit per 50 channels). */
+  private async getChannelAverages(channelIds: string[], accessToken: string): Promise<ChannelAverage> {
+    const result: ChannelAverage = new Map();
+    const ids = [...new Set(channelIds.filter(Boolean))];
+    for (let i = 0; i < ids.length; i += 50) {
+      try {
+        const params = new URLSearchParams({ part: "statistics", id: ids.slice(i, i + 50).join(",") });
+        const response = await fetch(`https://www.googleapis.com/youtube/v3/channels?${params}`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!response.ok) continue;
+        const data = (await response.json()) as { items?: Array<{ id?: string; statistics?: { viewCount?: string; videoCount?: string } }> };
+        for (const item of data.items ?? []) {
+          const views = Number(item.statistics?.viewCount ?? 0);
+          const count = Number(item.statistics?.videoCount ?? 0);
+          if (item.id && views > 0 && count > 0) result.set(item.id, views / count);
+        }
+      } catch (error) {
+        logger.error("Error fetching channel averages:", error);
+      }
+    }
+    return result;
   }
 
   private async getVideoStats(

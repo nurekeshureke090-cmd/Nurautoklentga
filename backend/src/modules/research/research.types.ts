@@ -79,6 +79,40 @@ export interface ResearchResult {
   generatedAt: string;
   vaultDirection?: { thesis: string; sources: string[] };
   sampling?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number };
+  /** Free vidIQ-style metrics computed from public YouTube data. */
+  insights?: NicheInsights;
+}
+
+export interface OutlierVideo {
+  videoId: string;
+  title: string;
+  channelTitle: string;
+  viewCount: number;
+  /** Views divided by the channel's lifetime average views per video. */
+  outlierScore: number;
+  /** Average views per hour since upload. */
+  viewsPerHour: number;
+  /** (likes + comments) / views, 0..1. */
+  engagementRate: number;
+  publishedAt: string;
+  thumbnail: string;
+}
+
+export interface KeywordIdea {
+  keyword: string;
+  /** Rank in YouTube search autocomplete (1 = most searched suggestion). */
+  rank: number;
+  /** How many sampled top videos already target it in the title (competition proxy). */
+  competingVideos: number;
+  /** 0..100: higher means searched and less covered. */
+  opportunity: number;
+}
+
+export interface NicheInsights {
+  outliers: OutlierVideo[];
+  keywordIdeas: KeywordIdea[];
+  medianViewsPerHour: number;
+  medianEngagementRate: number;
 }
 
 // Request schemas
