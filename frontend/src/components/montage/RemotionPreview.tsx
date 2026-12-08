@@ -15,6 +15,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
 import { cinematicCardMotion, type CinematicCard } from '@/lib/cinematic-card';
 import { perspectiveBackground, perspectiveSweep, type DocumentaryMotion } from '@/lib/documentary-motion';
+import { GRAIN_SVG, VIGNETTE, dust, filmGrade, grainOffset, kenBurns, scratches, type FilmLook } from '@/lib/archival-film';
 
 export interface MontageFrameItem {
   /** Global kadr raqami (#01, #02 ...) */
@@ -36,6 +37,8 @@ export interface MontageFrameItem {
   motion?: DocumentaryMotion;
   /** An explicitly chosen image card, composited over this shot. */
   card?: CinematicCard;
+  /** Optional whole-shot film treatment (Ken Burns, sepia, grain, scratches, vignette). */
+  look?: FilmLook;
 }
 
 export interface MontageCompositionProps {
@@ -79,6 +82,10 @@ function FrameShot({
   const zoom = interpolate(frame, [0, durationInFrames], [1.04, 1.1], { extrapolateRight: 'clamp' });
   const videoSource = item.src?.startsWith('data:video/') || item.src?.includes('/storage/videos/');
   const sweep = item.motion === 'perspective-sweep' && item.src && !videoSource;
+  const film = item.look === 'archival-film';
+  const burns = film && !sweep && !videoSource && !!item.src;
+  const grade = film ? filmGrade(frame) : undefined;
+  const grain = film ? grainOffset(frame) : null;
   const shotFrames = frameRange(item.startSec, item.durationSec, fps).durationInFrames;
   const fade = Math.min(8, Math.max(0.25, durationInFrames / 3));
   const opacity = interpolate(frame, [0, fade, durationInFrames - fade, durationInFrames], [0, 1, 1, 0], {
@@ -94,16 +101,16 @@ function FrameShot({
       style={{
         opacity,
         backgroundColor: '#0c0c11',
-        ...(sweep ? { overflow: 'hidden' } : { transform: `scale(${zoom})` }),
+        ...(sweep || burns ? { overflow: 'hidden' } : { transform: `scale(${zoom})` }),
       }}
     >
       {videoSource && item.src ? (
-        <Video src={item.src} muted style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        <Video src={item.src} muted style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade }} />
       ) : item.src ? (
         sweep ? <>
-          <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', filter: 'blur(3px)', transform: perspectiveBackground(frame, shotFrames) }} />
-          <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', transform: perspectiveSweep(frame, shotFrames), transformOrigin: 'center center', maskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)', WebkitMaskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)' }} />
-        </> : <Img src={item.src} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', filter: grade ? `blur(3px) ${grade}` : 'blur(3px)', transform: perspectiveBackground(frame, shotFrames) }} />
+          <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', transform: perspectiveSweep(frame, shotFrames), transformOrigin: 'center center', filter: grade, maskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)', WebkitMaskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)' }} />
+        </> : <Img src={item.src} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade, ...(burns ? { transform: kenBurns(frame, shotFrames, index), transformOrigin: 'center center' } : {}) }} />
       ) : (
         <AbsoluteFill
           style={{
@@ -125,6 +132,13 @@ function FrameShot({
           </div>
         </AbsoluteFill>
       )}
+
+      {film && grain && <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
+        <AbsoluteFill style={{ background: VIGNETTE }} />
+        <Img src={GRAIN_SVG} style={{ position: 'absolute', left: '-10%', top: '-10%', width: '120%', height: '120%', objectFit: 'cover', opacity: 0.22, mixBlendMode: 'overlay', transform: `translate(${grain.x}px, ${grain.y}px)` }} />
+        {scratches(frame).map((s, i) => <div key={`s${i}`} style={{ position: 'absolute', top: 0, bottom: 0, left: `${s.left}%`, width: 1.5, background: `rgba(240,230,210,${s.opacity.toFixed(3)})` }} />)}
+        {dust(frame).map((d, i) => <div key={`d${i}`} style={{ position: 'absolute', left: `${d.left}%`, top: `${d.top}%`, width: d.size, height: d.size, borderRadius: d.size, background: 'rgba(20,16,10,0.7)' }} />)}
+      </AbsoluteFill>}
 
       {item.card && <div style={{
         position: 'absolute', top: '23%', width: '42%', aspectRatio: '16 / 9',
