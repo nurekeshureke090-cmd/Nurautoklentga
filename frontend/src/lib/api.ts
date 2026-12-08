@@ -489,7 +489,7 @@ export const youtubeApi = {
    */
   async disconnect(): Promise<void> {
     try {
-      await apiFetch('/youtube/disconnect');
+      await apiFetch('/youtube/disconnect', { method: 'POST' });
     } catch {
       /* backend yo'q — lokal uzish yetarli */
     } finally {

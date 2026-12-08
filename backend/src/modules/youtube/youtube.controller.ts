@@ -6,12 +6,11 @@ import {
 } from "express";
 import { YouTubeService } from "./youtube.service.js";
 import { hasTextAiKey } from '../ai/ai-keys.js';
-import { YouTubeOAuth } from "./youtube.oauth.js";
+import { YouTubeOAuth, frontendBase, youtubeRedirectUri } from "./youtube.oauth.js";
 import { ZodError } from "zod";
 import fs from "fs/promises";
 import path from "path";
 import { logger } from "../../utils/logger.js";
-import { config } from "../../config/index.js";
 import { VideoUploadSchema, AnalyticsSchema, CHANNEL_ANALYSIS_TOPICS, TranscriptAnalysisSchema, RetentionExplanationSchema, BrowserChannelAnalysisSchema, type ChannelAnalysisInput } from "./youtube.types.js";
 import { pollinationsText } from "../ai/gemini.client.js";
 import { GeminiClient } from "../ai/gemini.client.js";
@@ -83,7 +82,7 @@ export class YouTubeController {
       const forceConsent = !existingAccount?.refresh_token;
 
       const state = youtubeOAuth.generateState(user.id);
-      const authUrl = youtubeOAuth.getAuthorizationUrl(state, forceConsent);
+      const authUrl = youtubeOAuth.getAuthorizationUrl(state, forceConsent, youtubeRedirectUri(req));
 
       res.status(200).json({
         success: true,
@@ -113,7 +112,7 @@ export class YouTubeController {
       if (!code || typeof code !== "string") {
         logger.error("YouTube callback: missing authorization code");
         res.redirect(
-          `${config.frontendUrl}/dashboard?youtube=error&reason=no_code`,
+          `${frontendBase(req)}/dashboard/youtube?youtube=error&reason=no_code`,
         );
         return;
       }
@@ -121,7 +120,7 @@ export class YouTubeController {
       if (!state || typeof state !== "string") {
         logger.error("YouTube callback: missing state parameter");
         res.redirect(
-          `${config.frontendUrl}/dashboard?youtube=error&reason=no_state`,
+          `${frontendBase(req)}/dashboard/youtube?youtube=error&reason=no_state`,
         );
         return;
       }
@@ -130,14 +129,14 @@ export class YouTubeController {
       if (!stateData) {
         logger.error("YouTube callback: invalid or expired state");
         res.redirect(
-          `${config.frontendUrl}/dashboard?youtube=error&reason=invalid_state`,
+          `${frontendBase(req)}/dashboard/youtube?youtube=error&reason=invalid_state`,
         );
         return;
       }
 
       const { userId } = stateData;
 
-      const tokens = await youtubeOAuth.getTokens(code);
+      const tokens = await youtubeOAuth.getTokens(code, youtubeRedirectUri(req));
       const channelInfo = await this.getChannelInfo(tokens.access_token);
 
       // Silent (prompt=consent siz) oqimda Google yangi refresh_token bermaydi —
@@ -155,11 +154,11 @@ export class YouTubeController {
         `YouTube connected successfully for user ${userId}: ${channelInfo.name}`,
       );
 
-      res.redirect(`${config.frontendUrl}/dashboard?youtube=connected`);
+      res.redirect(`${frontendBase(req)}/dashboard/youtube?youtube=connected`);
     } catch (error) {
       logger.error("YouTube callback error:", error);
       res.redirect(
-        `${config.frontendUrl}/dashboard?youtube=error&reason=callback_failed`,
+        `${frontendBase(req)}/dashboard/youtube?youtube=error&reason=callback_failed`,
       );
     }
   };
