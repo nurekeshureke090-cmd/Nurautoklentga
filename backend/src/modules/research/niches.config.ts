@@ -4,6 +4,7 @@ export const NICHE_CONFIGS: NicheConfigs = {
   vault_verse: {
     id: 'vault_verse', name: '2D Animation', language: 'en',
     searchKeywords: ['money history documentary', 'historical power and wealth', 'financial history', 'betrayal history documentary'],
+    requiredTerms: ['history', 'historical', 'money', 'wealth', 'power', 'empire', 'bank', 'fortune', 'rich', 'betrayal'],
     competitorChannels: [], minViews: 50000, maxResults: 50,
   },
   horror: {
@@ -65,7 +66,10 @@ export const NICHE_CONFIGS: NicheConfigs = {
   },
   entire_history: {
     id: 'entire_history', name: 'Full History Documentaries', language: 'en',
-    searchKeywords: ['complete history documentary', 'full history documentary', 'world war 1 full documentary', 'world war 2 full documentary', 'ancient empire full documentary', 'entire history'],
+    searchKeywords: ['entire history of documentary', 'complete history of the empire documentary', 'history of world war documentary', 'ancient civilization history documentary'],
+    requiredTerms: ['history', 'historical', 'documentary', 'empire', 'war', 'ancient', 'civilization', 'dynasty', 'kingdom', 'revolution', 'medieval', 'century', 'battle', 'rome', 'roman', 'ww1', 'ww2', 'wwii'],
+    excludedTerms: ['travel', 'tour', 'car', 'cars', 'since 19', 'since 20', 'village', 'traditions', 'vlog'],
+    videoDuration: 'long',
     competitorChannels: [
       'UCkjZpN55Sy9Z25y_aNhjjFA', // The Entire History (namuna videodan)
     ],
@@ -84,6 +88,8 @@ export const NICHE_CONFIGS: NicheConfigs = {
       'ancient history',
       'history documentary'
     ],
+    requiredTerms: ['history', 'historical', 'documentary', 'empire', 'war', 'ancient', 'civilization', 'dynasty', 'kingdom', 'revolution', 'medieval', 'century', 'battle', 'rome', 'roman', 'ww1', 'ww2', 'wwii'],
+    excludedTerms: ['travel', 'tour', 'village'],
     competitorChannels: [
       'UC0CUuZ9kI4Fp_6uQKjHZ3Lg', // Timeline
       'UC6Xx3eDkJWqj8zK8yf_6vFw', // History Uncovered

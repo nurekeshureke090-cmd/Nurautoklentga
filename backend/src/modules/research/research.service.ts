@@ -10,6 +10,8 @@ import {
   type ResearchResult,
 } from "./research.types.js";
 import { NICHE_CONFIGS } from "./niches.config.js";
+import { selectNicheVideos } from "./relevance.js";
+import { buildInsights, fetchYouTubeSuggestions, type ChannelAverage } from "./insights.js";
 import { logger } from "../../utils/logger.js";
 import { type YouTubeAccount } from "../youtube/youtube.types.js";
 import { YouTubeService } from "../youtube/youtube.service.js";
@@ -21,6 +23,7 @@ type ResearchAccount = Pick<YouTubeAccount, "access_token">;
 
 export class ResearchService {
   private readonly MAX_VIDEOS = 50;
+  private readonly CANDIDATES = 150;
   // private readonly MIN_VIEWS = 1000; // 🔥 100,000 dan 1000 ga tushirildi
   private readonly STOP_WORDS = new Set([
     "a",
@@ -117,11 +120,20 @@ export class ResearchService {
     const videos = await this.searchVideos(config, account);
     logger.info(`Collected ${videos.length} videos for niche: ${nicheId}`);
 
-    const enrichedVideos = await this.enrichVideoStats(videos, account);
-    logger.info(`Enriched ${enrichedVideos.length} videos with statistics`);
+    const statsVideos = await this.enrichVideoStats(videos, account);
+    // Drop off-language clickbait and keep the most viewed on-topic videos.
+    const enrichedVideos = selectNicheVideos(statsVideos, config, this.MAX_VIDEOS);
+    logger.info(`Kept ${enrichedVideos.length}/${statsVideos.length} relevant videos`);
 
     const competitors = await this.analyzeCompetitors(config, account);
     logger.info(`Analyzed ${competitors.length} competitor channels`);
+
+    // Free vidIQ-style metrics: outliers vs channel average, VPH, engagement, autocomplete ideas.
+    const [channelAverage, suggestionLists] = await Promise.all([
+      this.getChannelAverages(enrichedVideos.map((v) => v.channelId), account.access_token),
+      Promise.all(config.searchKeywords.slice(0, 2).map((q) => fetchYouTubeSuggestions(q, config.language))),
+    ]);
+    const insights = buildInsights(enrichedVideos, channelAverage, suggestionLists.flat());
 
     const keywords = this.extractKeywords(enrichedVideos);
     const titlePatterns = this.extractTitlePatterns(enrichedVideos);
@@ -142,6 +154,7 @@ export class ResearchService {
       competitors,
       videos: enrichedVideos,
       generatedAt: new Date().toISOString(),
+      insights,
     };
 
     logger.info(`Research completed for niche: ${nicheId}`);
@@ -152,71 +165,45 @@ export class ResearchService {
     config: NicheConfig,
     account: ResearchAccount,
   ): Promise<YouTubeVideo[]> {
+    // One page (50) per keyword gives a wide pool; the relevance filter trims it later.
+    // Each search costs 100 quota units, so at most 4 searches.
     const allVideos: YouTubeVideo[] = [];
-    let nextPageToken: string | undefined;
-
-    for (const keyword of config.searchKeywords) {
-      let pageToken = nextPageToken;
-      let attempts = 0;
-
-      while (attempts < 3 && allVideos.length < this.MAX_VIDEOS) {
-        const response = await this.searchYouTube(
-          keyword,
-          config.language,
-          pageToken,
-          account.access_token,
+    for (const keyword of config.searchKeywords.slice(0, 4)) {
+      const response = await this.searchYouTube(keyword, config, undefined, account.access_token);
+      if (response?.items) {
+        allVideos.push(
+          ...response.items
+            .map((item) => this.mapSearchItemToVideo(item))
+            .filter((video): video is YouTubeVideo => video !== null),
         );
-
-        if (!response || !response.items) {
-          break;
-        }
-
-        const videos = response.items
-          .map((item) => this.mapSearchItemToVideo(item))
-          .filter((video): video is YouTubeVideo => video !== null);
-
-        allVideos.push(...videos);
-
-        pageToken = response.nextPageToken;
-        attempts++;
-
-        if (!pageToken || allVideos.length >= this.MAX_VIDEOS) {
-          break;
-        }
-
-        await this.sleep(100);
       }
-
-      if (allVideos.length >= this.MAX_VIDEOS) {
-        break;
-      }
+      if (allVideos.length >= this.CANDIDATES) break;
+      await this.sleep(100);
     }
-
-    const uniqueVideos = this.removeDuplicates(allVideos);
-
-    return uniqueVideos
-      .sort(
-        (a, b) =>
-          new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
-      )
-      .slice(0, this.MAX_VIDEOS);
+    return this.removeDuplicates(allVideos).slice(0, this.CANDIDATES);
   }
 
   private async searchYouTube(
     query: string,
-    language: string,
+    config: NicheConfig,
     pageToken: string | undefined,
     accessToken: string,
   ): Promise<YouTubeSearchResponse | null> {
     try {
+      // order=date used to return the newest uploads (minutes old, ~0 views).
+      // Relevance plus strict safe search gives established, on-topic videos.
       const params = new URLSearchParams({
         part: "snippet",
         q: query,
         type: "video",
-        maxResults: "25",
-        order: "date",
-        relevanceLanguage: language,
+        maxResults: "50",
+        order: "relevance",
+        safeSearch: "strict",
+        relevanceLanguage: config.language,
       });
+      if (config.videoDuration && config.videoDuration !== "any") {
+        params.append("videoDuration", config.videoDuration);
+      }
 
       if (pageToken) {
         params.append("pageToken", pageToken);
@@ -276,8 +263,8 @@ export class ResearchService {
   ): Promise<YouTubeVideo[]> {
     const enriched: YouTubeVideo[] = [];
 
-    for (let i = 0; i < videos.length; i += 10) {
-      const batch = videos.slice(i, i + 10);
+    for (let i = 0; i < videos.length; i += 50) {
+      const batch = videos.slice(i, i + 50);
       const videoIds = batch.map((v) => v.videoId).join(",");
 
       try {
@@ -324,6 +311,30 @@ export class ResearchService {
     
     // Hozircha barcha videolarni qaytaramiz
     return enriched;
+  }
+
+  /** Lifetime average views per video for each channel (1 quota unit per 50 channels). */
+  private async getChannelAverages(channelIds: string[], accessToken: string): Promise<ChannelAverage> {
+    const result: ChannelAverage = new Map();
+    const ids = [...new Set(channelIds.filter(Boolean))];
+    for (let i = 0; i < ids.length; i += 50) {
+      try {
+        const params = new URLSearchParams({ part: "statistics", id: ids.slice(i, i + 50).join(",") });
+        const response = await fetch(`https://www.googleapis.com/youtube/v3/channels?${params}`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!response.ok) continue;
+        const data = (await response.json()) as { items?: Array<{ id?: string; statistics?: { viewCount?: string; videoCount?: string } }> };
+        for (const item of data.items ?? []) {
+          const views = Number(item.statistics?.viewCount ?? 0);
+          const count = Number(item.statistics?.videoCount ?? 0);
+          if (item.id && views > 0 && count > 0) result.set(item.id, views / count);
+        }
+      } catch (error) {
+        logger.error("Error fetching channel averages:", error);
+      }
+    }
+    return result;
   }
 
   private async getVideoStats(

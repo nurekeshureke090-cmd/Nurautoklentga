@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { aiApi, researchApi } from '@/lib/api';
 import { getChannelResearch } from '@/lib/youtube/channel-research';
 import ResearchLoader from '@/components/animations/ResearchLoader';
+import NicheInsights from '@/components/research/NicheInsights';
 import type { AIAnalysis, Niche, ResearchResult } from '@/types';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
@@ -145,6 +146,8 @@ export default function ResearchPage() {
             <p className="text-[11px] text-[var(--text-tertiary)]">Natija faqat shu kanal videolariga asoslangan; raqobatchilar va umumiy bozor bu yerda tekshirilmagan.</p>
           </div>
         )}
+
+        {result.insights && <NicheInsights insights={result.insights} />}
 
         {result.keywords.length > 0 && (
           <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="card">

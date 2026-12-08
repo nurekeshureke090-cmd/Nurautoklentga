@@ -37,10 +37,10 @@ test('MCP search streams real search results before final statistics', async () 
   const published = new Date(Date.now() - 86400000).toISOString();
   let finishDetails!: () => void; const gate = new Promise<void>(resolve => { finishDetails = resolve; });
   proto.request = async function ({url, params}: any) {
-    if (String(url).includes('/search') && !params.channelId) return {data:{items:[{id:{videoId:'abc'},snippet:{channelId:'channel'}}]}};
-    if (String(url).includes('/search')) return {data:{items:[{id:{videoId:'abc'},snippet:{title:'Real video',channelTitle:'Real channel',channelId:'channel',publishedAt:published,thumbnails:{medium:{url:'https://i.ytimg.com/vi/abc/mqdefault.jpg'}}}}]}};
+    if (String(url).includes('/search') && !params.channelId) return {data:{items:[{id:{videoId:'abc'},snippet:{channelId:'channel',title:'Real history video'}}]}};
+    if (String(url).includes('/search')) return {data:{items:[{id:{videoId:'abc'},snippet:{title:'Real history video',channelTitle:'Real channel',channelId:'channel',publishedAt:published,thumbnails:{medium:{url:'https://i.ytimg.com/vi/abc/mqdefault.jpg'}}}}]}};
     if (String(url).includes('/channels')) return {data:{items:[{id:'channel',snippet:{title:'Real channel'}}]}};
-    if (String(url).includes('/videos')) { await gate; return {data:{items:[{id:'abc',snippet:{title:'Real video',channelId:'channel',channelTitle:'Real channel',publishedAt:published},statistics:{viewCount:'300'},contentDetails:{duration:'PT1M'}}]}}; }
+    if (String(url).includes('/videos')) { await gate; return {data:{items:[{id:'abc',snippet:{title:'Real history video',channelId:'channel',channelTitle:'Real channel',publishedAt:published},statistics:{viewCount:'300'},contentDetails:{duration:'PT1M'}}]}}; }
     throw new Error('unexpected');
   };
   try {
@@ -48,7 +48,7 @@ test('MCP search streams real search results before final statistics', async () 
     assert.equal(response.status,200); assert.match(response.headers.get('content-type') ?? '',/ndjson/);
     const reader=response.body!.getReader(); const decoder=new TextDecoder();
     const first=await reader.read(); const progress=JSON.parse(decoder.decode(first.value).trim());
-    assert.equal(progress.type,'progress'); assert.equal(progress.completed,1); assert.equal(progress.total,1); assert.equal(progress.data.videos[0].title,'Real video');
+    assert.equal(progress.type,'progress'); assert.equal(progress.completed,1); assert.equal(progress.total,1); assert.equal(progress.data.videos[0].title,'Real history video');
     finishDetails(); let rest=''; while (true) {const part=await reader.read(); if(part.done) break;rest+=decoder.decode(part.value,{stream:true});}
     const final=JSON.parse(rest.trim()); assert.equal(final.type,'result'); assert.equal(final.data.research.videos[0].viewCount,300);
   } finally { finishDetails(); proto.request=original; }

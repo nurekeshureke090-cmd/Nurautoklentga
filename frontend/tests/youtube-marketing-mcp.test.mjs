@@ -46,8 +46,8 @@ test('Google failures do not leak raw errors or tokens to the caller', async () 
 test('niche research uses selected niche via MCP and returns actual public video evidence', async () => {
   const queries = [];
   const auth = {request: async ({url, params}) => {
-    if (String(url).includes('/search')) { queries.push(params.q); return {data:{items:[{id:{videoId:'v1'},snippet:{title:'Ancient discovery',channelId:'channel',channelTitle:'Channel'}}]}}; }
-    if (String(url).includes('/videos')) return {data:{items:[{id:'v1',snippet:{title:'Ancient discovery',channelId:'channel',channelTitle:'Channel',publishedAt:'2025-01-01'},statistics:{viewCount:'125',likeCount:'5',commentCount:'2'},contentDetails:{duration:'PT5M'}}]}};
+    if (String(url).includes('/search')) { queries.push(params.q); return {data:{items:[{id:{videoId:'v1'},snippet:{title:'Ancient history discovery',channelId:'channel',channelTitle:'Channel'}}]}}; }
+    if (String(url).includes('/videos')) return {data:{items:[{id:'v1',snippet:{title:'Ancient history discovery',channelId:'channel',channelTitle:'Channel',publishedAt:'2025-01-01'},statistics:{viewCount:'125',likeCount:'5',commentCount:'2'},contentDetails:{duration:'PT5M'}}]}};
     throw new Error('unexpected API');
   }};
   const x = await connected(auth);
@@ -69,10 +69,10 @@ test('competitor sampling is bounded, dated and averages public lifetime views',
   const calls=[]; const published=new Date(Date.now()-86400000).toISOString();
   const auth={request:async ({url,params})=>{
     calls.push({url:String(url),params});
-    if(String(url).includes('/search') && !params.channelId) return {data:{items:Array.from({length:12},(_,i)=>({id:{videoId:`d${i}`},snippet:{channelId:`c${i}`}}))}};
+    if(String(url).includes('/search') && !params.channelId) return {data:{items:Array.from({length:12},(_,i)=>({id:{videoId:`d${i}`},snippet:{channelId:`c${i}`,title:`History documentary ${i}`}}))}};
     if(String(url).includes('/search')) return {data:{items:[0,1].map(i=>({id:{videoId:`${params.channelId}-v${i}`}}))}};
     if(String(url).includes('/channels')) return {data:{items:(Array.isArray(params.id)?params.id:params.id.split(',')).map(id=>({id,snippet:{title:`Channel ${id}`}}))}};
-    if(String(url).includes('/videos')) return {data:{items:(Array.isArray(params.id)?params.id:params.id.split(',')).map((id,i)=>({id,snippet:{title:`Title ${id}`,channelId:id.split('-')[0],channelTitle:'Channel',publishedAt:published},statistics:{viewCount:String(i%2===0?100:300),likeCount:'5',commentCount:'2'},contentDetails:{duration:'PT1M'}}))}};
+    if(String(url).includes('/videos')) return {data:{items:(Array.isArray(params.id)?params.id:params.id.split(',')).map((id,i)=>({id,snippet:{title:`History of ${id}`,channelId:id.split('-')[0],channelTitle:'Channel',publishedAt:published},statistics:{viewCount:String(i%2===0?100:300),likeCount:'5',commentCount:'2'},contentDetails:{duration:'PT1M'}}))}};
     throw new Error('unexpected URL');
   }};
   const x=await connected(auth);
@@ -93,6 +93,26 @@ test('competitor sampling is bounded, dated and averages public lifetime views',
     const invalidDuration=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:30,duration:'short'}}); assert.equal(invalidDuration.isError,true);
     const invalid=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'history',days:400}}); assert.equal(invalid.isError,true);
     const unknown=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'__proto__',days:30}}); assert.equal(unknown.isError,true);
+  } finally {await x.close();}
+});
+
+test('niche research drops off-language clickbait and off-topic videos', async () => {
+  const items=[
+    ['ok','The Entire History of Rome | Documentary'],
+    ['urdu','Egypt Village Life _ Full Documentary & History in Urdu/Hindi'],
+    ['script','مصر کے گاؤں کی سیر history'],
+    ['car','HONDA CIVIC SINCE 1972'],
+  ];
+  const auth={request:async ({url,params})=>{
+    if(String(url).includes('/search')) { assert.equal(params.safeSearch,'strict'); assert.equal(params.videoDuration,'long'); return {data:{items:items.map(([id,title])=>({id:{videoId:id},snippet:{title,channelId:'c',channelTitle:'C'}}))}}; }
+    if(String(url).includes('/videos')) { const ids=Array.isArray(params.id)?params.id:String(params.id).split(','); assert.deepEqual(ids,['ok']); return {data:{items:[{id:'ok',snippet:{title:items[0][1],channelId:'c',channelTitle:'C',publishedAt:'2025-01-01'},statistics:{viewCount:'900000'},contentDetails:{duration:'PT1H'}}]}}; }
+    throw new Error('unexpected');
+  }};
+  const x=await connected(auth);
+  try {
+    const result=await x.client.callTool({name:'search_niche_videos',arguments:{niche:'entire_history'}});
+    assert.equal(result.isError,undefined,result.content[0].text); const data=JSON.parse(result.content[0].text);
+    assert.deepEqual(data.videos.map(v=>v.videoId),['ok']);
   } finally {await x.close();}
 });
 
