@@ -42,3 +42,8 @@ Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limid
 - Bitta rasmli ish (miniatyura): galereyadagi nusxa o‘qilmasa, suhbat panelidagi nusxasi sinab ko‘riladi.
 - «Flow’dan mavjud rasmlarni olish» endi suhbat panelini va galereyani to‘liq ko‘radi, bir xil rasmni ikki marta ko‘rsatmaydi.
 - Sayt 1.6.0 dan eski Chrome kengaytmasi bilan Flow ishini boshlamaydi va yangilashni so‘raydi.
+
+## 1.6.2: Flow’ning namunaviy rasmi saqlanib qolmaydi
+
+- Flow sahifasidagi banner/namunaviy rasmlar (masalan, kigiz klaviatura) yangi natija deb olinardi. Endi faqat yuklangan, eni ≥ 320 px, nisbati ~16:9 bo‘lgan, statik bo‘lmagan rasmlar olinadi; o‘qilgan rasm baytlari ham qayta tekshiriladi.
+- Sayt 1.6.2 dan eski Chrome kengaytmasi bilan Flow ishini boshlamaydi.

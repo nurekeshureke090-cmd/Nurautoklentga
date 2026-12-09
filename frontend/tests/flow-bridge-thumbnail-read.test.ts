@@ -13,13 +13,15 @@ const SOURCE = fs.readFileSync(path.join(__dirname, '../../extension/background.
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, ...Buffer.from('png')]);
 const GALLERY = 'https://flow.google.com/fx/api/trpc/media.getMediaUrlRedirect?name=abc';
 const CHAT = 'https://lh3.googleusercontent.com/chatcopy=w400';
+const PROMO = 'https://lh3.googleusercontent.com/flow-sample-felt-keyboard';
+const PROMO_PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, ...Buffer.from('promo')]);
 
-async function runThumbnailJob(scenario: 'redirect-ok' | 'chat-only' | 'redirect-elsewhere') {
+async function runThumbnailJob(scenario: 'redirect-ok' | 'chat-only' | 'redirect-elsewhere' | 'promo-first') {
   let snapshots = 0;
   const store: Record<string, unknown> = {};
   const listeners: Record<string, any> = {};
   const tab = { id: 7, status: 'complete', url: 'https://flow.google.com/project/x' };
-  const response = (finalUrl: string) => ({ ok: true, url: finalUrl, headers: { get: () => String(PNG.length) }, body: { getReader() { let done = false; return { read: async () => done ? { done: true } : (done = true, { value: PNG, done: false }), cancel: async () => {} }; } } });
+  const response = (finalUrl: string, bytes = PNG) => ({ ok: true, url: finalUrl, headers: { get: () => String(bytes.length) }, body: { getReader() { let done = false; return { read: async () => done ? { done: true } : (done = true, { value: bytes, done: false }), cancel: async () => {} }; } } });
   const chrome = {
     runtime: { onConnect: { addListener: (f: any) => (listeners.connect = f) }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: 'test' }) },
     storage: { local: { get: async (k: string) => ({ [k]: store[k] }), set: async (o: object) => Object.assign(store, o) } },
@@ -30,7 +32,8 @@ async function runThumbnailJob(scenario: 'redirect-ok' | 'chat-only' | 'redirect
         if (msg.type === 'FLOW_DEEP_SNAPSHOT' || msg.type === 'FLOW_SNAPSHOT_URLS') {
           snapshots++;
           const old = 'https://lh3.googleusercontent.com/old';
-          return { ok: true, urls: snapshots <= 1 ? [old] : [old, GALLERY, CHAT], generating: false, question: { asking: false } };
+          const fresh = scenario === 'promo-first' ? [PROMO, CHAT] : [GALLERY, CHAT];
+          return { ok: true, urls: snapshots <= 1 ? [old] : [old, ...fresh], generating: false, question: { asking: false } };
         }
         return { ok: false, error: 'CORS' }; // content script fetch blocked
       },
@@ -43,13 +46,17 @@ async function runThumbnailJob(scenario: 'redirect-ok' | 'chat-only' | 'redirect
       if (scenario === 'redirect-elsewhere') return response('https://evil.example.com/x.png');
       throw new TypeError('blocked');
     }
-    if (url === CHAT && scenario === 'chat-only') return response(CHAT);
+    if (url === CHAT && (scenario === 'chat-only' || scenario === 'promo-first')) return response(CHAT);
+    if (url === PROMO) return response(PROMO, PROMO_PNG);
     throw new TypeError('blocked');
   };
   let clock = Date.now();
   const ctx: Record<string, unknown> = {
     chrome, fetch: fetchMock, console: { log() {}, warn() {} }, crypto: globalThis.crypto, TextEncoder, URL, AbortSignal, btoa,
     setTimeout: (f: () => void) => setTimeout(f, 1),
+    atob, Blob,
+    // Namunaviy rasm kvadrat, natija 16:9
+    createImageBitmap: async (blob: Blob) => (await blob.text()).includes('promo') ? { width: 1000, height: 1000 } : { width: 1376, height: 768 },
     Date: class extends Date { static now() { return (clock += 2000); } },
   };
   vm.createContext(ctx);
@@ -76,4 +83,11 @@ test('a redirect to a non-Google host is refused and the user is told how to rec
   const out = await runThumbnailJob('redirect-elsewhere');
   assert.equal(out.filter(m => m.type === 'ITEM').length, 0);
   assert.match(out.find(m => m.type === 'ERROR')?.error ?? '', /mavjud rasmlarni olish/);
+});
+
+test('a Flow sample/UI picture that is not 16:9 is ignored and the generated result is saved', async () => {
+  const out = await runThumbnailJob('promo-first');
+  const items = out.filter(m => m.type === 'ITEM') as Array<{ id: string; base64?: string }>;
+  assert.equal(items.length, 1);
+  assert.ok(!Buffer.from(items[0]!.base64 ?? '', 'base64').toString().includes('promo'), 'namunaviy rasm olindi');
 });
