@@ -96,7 +96,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   const recover = () => wrap('thumbnail-recover', async progress => {
     if (!await pingExtension(2000)) throw new Error('Flow Bridge topilmadi. Chrome kengaytmasini yoqing.');
     const chromeVersion = document.querySelector('meta[name="nurauto-flow-extension"]')?.getAttribute('content') ?? null;
-    if (!supportsFlowImageRecovery(chromeVersion)) throw new Error('Mavjud rasmlarni olish uchun Chrome Flow Bridge v1.6.2 ni o‘rnating va ikkala sahifani yangilang.');
+    if (!supportsFlowImageRecovery(chromeVersion)) throw new Error('Mavjud rasmlarni olish uchun Chrome Flow Bridge v1.6.3 ni o‘rnating va ikkala sahifani yangilang.');
     setCandidates([]);
     progress('Flow’dagi mavjud rasmlar o‘qilmoqda. Yangi so‘rov yuborilmaydi…');
     const { promise, cancel: stop } = recoverFlowImages(media => setCandidates(prev => [...prev, media]));

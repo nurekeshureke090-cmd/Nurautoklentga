@@ -1,5 +1,5 @@
 /**
- * NurAuto Flow Bridge — orkestrator (v1.6.2).
+ * NurAuto Flow Bridge — orkestrator (v1.6.3).
  *
  * Barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
  * yuboradi, 20 talik limitdan so'ng avtomatik "Next (8 tadan davom et)" yuborib,
@@ -126,6 +126,30 @@ function buildMasterBatchPrompt(items, customMasterPrompt, cfg) {
     'STYLE for EVERY image (keep it identical across all images): flat 2D vector cartoon illustration, simple expressive characters with big heads and thick black outlines, educational history explainer style, slightly humorous, clean simple backgrounds, muted earthy palette (olive, brown, slate blue, sand) with bright red and yellow accents, 16:9 landscape, no text, no watermark, no gore.',
     '',
     `Before each image write only its number (e.g. "#06"). Generate them ${batch} at a time and keep going on your own. If you reach a limit and cannot do ${batch}, continue with ${fallback} at a time instead — just tell me and carry on.`,
+    '',
+    lines.join('\n\n'),
+  ].join('\n');
+}
+
+// Flow chatda "Что-то пошло не так" qaytarganda qolgan rasmlarni qayta
+// so'raymiz: ko'r-ko'rona "next/continue" emas, aniq raqamlar va promptlar
+// bilan, kichikroq partiyada (Flow og'ir so'rovda ko'proq yiqiladi).
+function buildRetryPrompt(items, startIdx, cfg) {
+  const rest = items.slice(startIdx);
+  if (!rest.length) return '';
+  if (items.length === 1) return String(items[0].prompt || '').trim();
+  const fallback = Math.max(1, Number(cfg?.fallbackBatchSize ?? 8));
+  const chunk = rest.slice(0, fallback);
+  const lines = chunk.map((item, i) => {
+    const raw = String(item.prompt || '').trim();
+    if (/^#\d+\b/.test(raw)) return raw;
+    const num = String(startIdx + i + 1).padStart(2, '0');
+    return `#${num} ${cleanSceneText(raw) || raw}`;
+  });
+  const first = String(startIdx + 1).padStart(2, '0');
+  const last = String(items.length).padStart(2, '0');
+  return [
+    `The previous request failed. Please continue from image #${first} (images #${first}–#${last} are still missing). Generate them ONE BY ONE in the same style as before, ${chunk.length} now, then keep going in order. Before each image write only its number.`,
     '',
     lines.join('\n\n'),
   ].join('\n');
@@ -305,6 +329,12 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   let lastProgressAt = Date.now();
   let capturedAtLastContinue = 0;
   let lastDeepSweepAt = 0;
+  // Flow chat xatolari: yuborishdan oldingi soni — eski xatolar hisobga kirmaydi.
+  let failuresSeen = Number(snapRes.failures) || 0;
+  let failureStreak = 0;
+  let capturedAtLastFailure = 0;
+  const maxFlowRetries = 3;
+  const retryBaseMs = Math.max(Number(stored.settings?.flowRetryBaseMs) || 0, 30000);
   const persist = () => saveJobState(jobId, {
     itemIds: items.map((i) => i.id),
     baseline: [...baselineKeys],
@@ -461,9 +491,51 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     const recheck = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
     if (!recheck?.ok || recheck.generating) continue;
 
-    // Flow to'xtagan: oxirgi partiya suhbat panelida yig'ilgan yoki galereyada
-    // ko'rinmay qolgan bo'lishi mumkin. Davom ettirishdan oldin to'liq qaraymiz.
-    if (Date.now() - lastDeepSweepAt > 15000) {
+    // Flow chatda xato chiqdimi ("Что-то пошло не так. Повторите попытку.")?
+    const failNow = Number(recheck.failures) || 0;
+    if (failNow > failuresSeen) {
+      failuresSeen = failNow;
+      if (capturedCount > capturedAtLastFailure) failureStreak = 0;
+      failureStreak++;
+      capturedAtLastFailure = capturedCount;
+      const progressText = `${capturedCount}/${total}`;
+      if (failureStreak > maxFlowRetries) {
+        emit({ type: 'ERROR', error: `Flow ketma-ket ${maxFlowRetries + 1} marta «Что-то пошло не так» xatosini berdi (${progressText} rasm olindi). Kengaytma to‘xtadi, Flow’ga boshqa yubormaydi. Bir necha daqiqa kutib, Studio’da qayta boshlang; Flow’da chiqib qolgan rasmlarni «Flow’dan qolgan rasmlarni olish» tugmasi oladi.` });
+        jobs.delete(jobId);
+        return;
+      }
+      const waitMs = retryBaseMs * failureStreak;
+      emit({
+        type: 'PROGRESS', done: capturedCount, total, batchSize: flowConfig.batchSize,
+        message: `Flow xato berdi («Что-то пошло не так»). ${Math.round(waitMs / 1000)} soniya kutib, qolgan rasmlar qayta so‘raladi (urinish ${failureStreak}/${maxFlowRetries}, ${progressText}).`,
+      });
+      // Kutish paytida Flow o'zi tiklanib ketsa — qayta yubormaymiz.
+      const until = Date.now() + waitMs;
+      const before = capturedCount;
+      let recovered = false;
+      while (Date.now() < until && !state.cancelled) {
+        await sleep(2200);
+        const snap = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
+        if (!snap?.ok) continue;
+        if (await ingest(snap.urls)) { jobs.delete(jobId); return; }
+        if (snap.generating || capturedCount > before) { recovered = true; break; }
+      }
+      if (state.cancelled || capturedCount >= total) break;
+      lastProgressAt = Date.now();
+      if (recovered) continue;
+      const retryText = buildRetryPrompt(items, capturedCount, flowConfig);
+      await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: retryText }).catch(() => null);
+      batchesSent++;
+      capturedAtLastContinue = capturedCount;
+      lastSentAt = Date.now();
+      lastProgressAt = Date.now();
+      continue;
+    }
+
+    // Flow to'xtagan, lekin yangi rasm ko'rinmadi: oxirgi partiya "Показать все"
+    // ortida yoki virtual galereyada qolgan bo'lishi mumkin. Sahifani tez-tez
+    // aylantirib foydalanuvchiga xalaqit bermaslik uchun — eng ko'pi 90 s da bir.
+    if (capturedCount - capturedAtLastContinue < 6 && Date.now() - lastDeepSweepAt > 90000 && Date.now() - lastProgressAt > 20000) {
       const { stopped } = await deepSweep();
       if (stopped) { jobs.delete(jobId); return; }
       if (capturedCount >= total) break;
