@@ -20,19 +20,42 @@ export const DEFAULT_FLOW_HEADER =
 export const DEFAULT_FLOW_STYLE =
   'flat 2D vector cartoon illustration, simple expressive characters with big heads and thick black outlines, educational history explainer style, slightly humorous, clean simple backgrounds, muted earthy palette (olive, brown, slate blue, sand) with bright red and yellow accents, 16:9 landscape, no text, no watermark, no gore.';
 
+/** Old entire_history default: it pushed maps and war tables into every image. */
+const LEGACY_ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals: realistic painted battle and court scenes, sepia archival-photo look, vintage campaign maps with arrows and borders, era-accurate uniforms, flags, architecture and leaders, dramatic cinematic lighting, 16:9 landscape, no text, no letters, no watermark, no graphic gore.';
+
+const ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals: realistic painted scenes of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, sepia archival-photo look, dramatic cinematic lighting, 16:9 landscape, no text, no letters, no watermark, no graphic gore. Show a map only when the line itself mentions a map.';
+
+/** Saved works keep their style; only the old untouched default is upgraded. */
+export function upgradeLegacyFlowStyle(style: string): string {
+  return style.trim() === LEGACY_ENTIRE_HISTORY_STYLE ? ENTIRE_HISTORY_STYLE : style;
+}
+
+/**
+ * Master prompt header tied to the video's topic, so Flow keeps every image on
+ * the title's subject and illustrates each numbered line literally, in order.
+ */
+export function flowHeaderForTitle(title: string | undefined, base = 'Create the following images one by one for a narrated YouTube video. Keep their numbered order and do not combine them.'): string {
+  const topic = (title ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  return [
+    base,
+    topic ? `The video is about: "${topic}". Every image belongs to this story — use its real people, places and era.` : '',
+    'Each numbered line describes the moment narrated while that image is on screen: draw exactly what that line says (who, where, what happens), not a generic scene. Do not repeat the same composition for different lines.',
+  ].filter(Boolean).join(' ');
+}
+
 /** New projects choose visuals by niche; saved/custom styles are never overwritten. */
 export function defaultFlowStyleForNiche(niche: string): string {
   switch (niche) {
     case 'vault_verse': return 'Documentary 2D illustration, muted sepia and slate-blue palette, soft ink outlines, painterly texture, realistic proportions, calm expressions, historically plausible settings, 16:9, no text, no letters, no watermark, nothing graphic.';
     case 'history': return 'Photorealistic historical documentary reenactment, historically plausible clothing, architecture and artifacts, cinematic natural lighting, realistic people and locations, atmospheric detail, 16:9 landscape, no text, no watermark, no gore. Clearly distinguish reenactment from archival evidence.';
-    case 'entire_history': return 'Epic history documentary visuals: realistic painted battle and court scenes, sepia archival-photo look, vintage campaign maps with arrows and borders, era-accurate uniforms, flags, architecture and leaders, dramatic cinematic lighting, 16:9 landscape, no text, no letters, no watermark, no graphic gore.';
+    case 'entire_history': return ENTIRE_HISTORY_STYLE;
     case 'war_stories': return 'Photorealistic historical war documentary reenactment, era-appropriate uniforms and locations, cinematic natural lighting, realistic people and environments, 16:9 landscape, no text, no watermark, no graphic gore.';
     case 'horror': case 'horror_espanol': return 'Cinematic photorealistic suspense and horror, realistic people and environments, atmospheric shadows and practical lighting, 16:9 landscape, no text, no watermark, no graphic gore.';
     default: return DEFAULT_FLOW_STYLE;
   }
 }
 export function isDefaultFlowStyle(style: string): boolean {
-  return [DEFAULT_FLOW_STYLE, ...['vault_verse','history','war_stories','horror','horror_espanol','entire_history'].map(defaultFlowStyleForNiche)].includes(style);
+  return [DEFAULT_FLOW_STYLE, LEGACY_ENTIRE_HISTORY_STYLE, ...['vault_verse','history','war_stories','horror','horror_espanol','entire_history'].map(defaultFlowStyleForNiche)].includes(style);
 }
 
 export const DEFAULT_FLOW_BATCH_RULE =

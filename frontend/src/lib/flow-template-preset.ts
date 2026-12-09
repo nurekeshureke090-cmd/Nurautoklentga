@@ -5,6 +5,7 @@ import {
   DEFAULT_FLOW_BATCH_RULE,
   cleanSceneDescription,
 } from './flow-extension';
+import { fallbackBeatPrompt, splitNarrationIntoBeats } from './shot-beats';
 
 export const HISTORY_EXPLAINER_SCENES_TEXT = `#01 A steaming cup of coffee on an old wooden desk next to an antique pocket watch, warm lamp light
 
@@ -200,13 +201,7 @@ export function buildScenesTextFromScript(script: Script | null, shotsPerPart = 
     return HISTORY_EXPLAINER_SCENES_TEXT;
   }
 
-  const angles = [
-    'wide establishing view',
-    'close-up on the main subject and expression',
-    'medium shot showing character action in the scene',
-    'dramatic side view with background details',
-  ];
-
+  // Har kadr ovozning o'z bo'lagini ko'rsatadi — rasm va ovoz bir xil tartibda
   const items: string[] = [];
   let counter = 1;
 
@@ -216,12 +211,14 @@ export function buildScenesTextFromScript(script: Script | null, shotsPerPart = 
         ? shotsPerPart
         : Math.min(Math.max(Math.ceil((part.durationSeconds ?? 30) / 10), 2), 6);
 
-    const base = cleanSceneDescription(part.visual || part.content.slice(0, 120));
+    const narration = (part.audio || '').trim() || (part.content || '').trim();
+    const beats = splitNarrationIntoBeats(narration, count);
+    const lines = beats.length
+      ? beats.map((beat) => fallbackBeatPrompt({ title: script.title, beat, visual: part.visual }))
+      : [cleanSceneDescription(part.visual || script.title)];
 
-    for (let s = 0; s < count; s++) {
-      const num = String(counter).padStart(2, '0');
-      const desc = s === 0 ? base : `${base}, ${angles[s % angles.length]}`;
-      items.push(`#${num} ${desc}`);
+    for (const line of lines) {
+      items.push(`#${String(counter).padStart(2, '0')} ${line}`);
       counter++;
     }
   }

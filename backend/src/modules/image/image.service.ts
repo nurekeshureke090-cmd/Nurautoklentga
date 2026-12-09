@@ -3,6 +3,7 @@ import path from 'path';
 import { GeminiClient, pollinationsText } from '../ai/gemini.client.js';
 import { type ImageGenerationRequest, type ImageGenerationResponse, type ImagePart } from './image.types.js';
 import { logger } from '../../utils/logger.js';
+import { fallbackBeatPrompt, splitNarrationIntoBeats } from './shot-beats.js';
 
 const IMAGES_DIR = path.join(process.cwd(), 'storage', 'images');
 
@@ -111,47 +112,69 @@ export class ImageService {
   }
 
   /**
-   * Har bir kadr uchun kinematografik prompt yozdirish (bepul Pollinations).
+   * Har bir kadr uchun prompt yozdirish (bepul Pollinations).
    *
-   * Butun skript uchun BITTA so'rov yuboriladi: Pollinations'da so'rovlar
-   * orasida kutish bor, shuning uchun qismlab so'rash sekin bo'lardi, va
-   * bitta so'rov kadrlar o'rtasida izchillikni ham yaxshilaydi.
+   * Har kadr ovozning aniq bir bo'lagiga (beat) bog'langan: prompt aynan shu
+   * bo'lakda aytilgan voqea, odam, joy va davrni ko'rsatishi kerak. Video
+   * sarlavhasi ham beriladi — shunda rasmlar mavzudan chetga chiqmaydi
+   * (masalan, har kadrda umumiy xarita yoki stol atrofidagi generallar).
    *
-   * Qaytgan natija tekshiriladi; biror qism tushib qolsa yoki javob
-   * buzuq bo'lsa — o'sha qism shablon bilan to'ldiriladi.
+   * Butun skript uchun BITTA so'rov yuboriladi. Biror qism tushib qolsa yoki
+   * javob buzuq bo'lsa — o'sha qism bo'lak matnidan shablon bilan to'ladi.
    */
   private async writePromptsWithAI(
-    parts: Array<{ part: number; visual: string; shotCount: number }>,
+    title: string,
+    hook: string,
+    parts: Array<{ part: number; visual: string; beats: string[] }>,
   ): Promise<Map<number, string[]>> {
     const result = new Map<number, string[]>();
 
     if (process.env.AI_SHOT_PROMPTS === 'false') return result;
 
     const system = [
-      'You are a cinematographer writing prompts for an AI image generator.',
-      'For each scene you receive a visual description and how many shots are needed.',
-      'Write one prompt per shot. Each shot must show the SAME scene from a different',
-      'angle, distance or focus — never a different place or moment.',
+      'You write prompts for an AI image generator that illustrates a narrated YouTube video.',
+      'You get the video title and, for each scene, the narration split into numbered beats.',
+      'Write exactly ONE prompt per beat, in the same order. Each image is on screen while',
+      'its beat is spoken, so it must show literally what THAT beat says: the same people,',
+      'place, object, action and moment. Consecutive beats are different moments — do not',
+      'repeat the same composition.',
       '',
-      'Each prompt: one line, English, 25-45 words. Name the camera framing, the',
-      'lighting, the mood and the key detail in frame. Be concrete and visual.',
-      'No camera brands, no lens model numbers, no text or letters in the image,',
-      'no watermarks, no numbering, no commentary.',
+      'Rules:',
+      '- Name concrete subjects from the title and narration (real names, nation, city,',
+      '  ship, uniform, year/era). Never write "a general", "a map", "soldiers" generically',
+      '  when the narration names who or what it is.',
+      '- Do NOT show maps, war tables or officers studying plans unless the beat itself',
+      '  talks about a map, a plan or a meeting.',
+      '- If a beat is abstract (a number, a feeling, a conclusion), show the concrete scene',
+      '  from the story that best represents it.',
+      '- Each prompt: one line, English, 25-50 words. Include framing and lighting.',
+      '- No text or letters in the image, no watermarks, no numbering, no commentary.',
       '',
-      'Reply with ONLY a JSON object: keys are the scene numbers as strings,',
-      'values are arrays of prompt strings. Nothing before or after the JSON.',
+      'Reply with ONLY a JSON object: keys are scene numbers as strings, values are arrays',
+      'of prompt strings, one per beat. Nothing before or after the JSON.',
     ].join('\n');
 
     const user = JSON.stringify(
-      { scenes: parts.map((p) => ({ scene: p.part, visual: p.visual, shots: p.shotCount })) },
+      {
+        title,
+        hook: hook.slice(0, 300),
+        scenes: parts.map((p) => ({
+          scene: p.part,
+          setting: p.visual.slice(0, 240),
+          beats: p.beats,
+        })),
+      },
       null,
       1,
     );
 
     try {
       const res = await pollinationsText(system, user, {
-        temperature: 0.85,
-        maxOutputTokens: 8000,
+        temperature: 0.6,
+        maxOutputTokens: 16000,
+        // Frontend 30s kutadi — undan oldin shablonga o'tamiz
+        timeoutMs: 25_000,
+        retryRateLimit: false,
       });
 
       // Javob ```json ... ``` ichida kelishi mumkin
@@ -170,9 +193,9 @@ export class ImageService {
           .filter((x): x is string => typeof x === 'string' && x.trim().length > 15)
           .map((x) => x.trim().replace(/^\s*\d+[.)]\s*/, ''));
 
-        // Kerakli sondan kam bo'lsa ishlatmaymiz — qolgani shablondan to'ladi
-        if (clean.length >= p.shotCount) {
-          result.set(p.part, clean.slice(0, p.shotCount));
+        // Soni bo'laklar soniga teng bo'lmasa — tartib buziladi, ishlatmaymiz
+        if (clean.length === p.beats.length) {
+          result.set(p.part, clean);
         }
       }
 
@@ -193,38 +216,48 @@ export class ImageService {
   /**
    * Faqat promptlarni generatsiya qilish — rasm yaratmasdan.
    * Frontend Flow orqali mijozning o'z hisobida rasm yaratadi.
+   *
+   * Har bir prompt bilan `beatText` qaytadi — shu rasm ekranda turganda
+   * o'qiladigan ovoz bo'lagi. Montaj kadr vaqtini shu bo'lak uzunligidan oladi.
    */
   async generatePrompts(request: ImageGenerationRequest): Promise<{
-    prompts: Array<{ partNumber: number; shotIndex: number; prompt: string; visual: string }>;
+    prompts: Array<{ partNumber: number; shotIndex: number; prompt: string; visual: string; beatText: string }>;
     plan: Array<{ partNumber: number; shotCount: number }>;
   }> {
     const structure = request.script?.structure ?? [];
-    const prompts: Array<{ partNumber: number; shotIndex: number; prompt: string; visual: string }> = [];
+    const title = request.script?.title ?? '';
+    const prompts: Array<{ partNumber: number; shotIndex: number; prompt: string; visual: string; beatText: string }> = [];
     const plan: Array<{ partNumber: number; shotCount: number }> = [];
 
-    const planned = structure.map((part) => ({
-      part: part.part,
-      visual: part.visual,
-      shotCount: this.planShotCount(part.durationSeconds ?? 30, request.shotsPerPart, request.secondsPerShot),
-    }));
+    const planned = structure.map((part) => {
+      const narration = (part.audio || '').trim() || (part.content || '').trim();
+      const wanted = this.planShotCount(part.durationSeconds ?? 30, request.shotsPerPart, request.secondsPerShot);
+      const beats = splitNarrationIntoBeats(narration, wanted);
+      return {
+        part: part.part,
+        visual: part.visual || '',
+        // Matn bo'lmasa (eski skript) — sahna tavsifining o'zi bitta bo'lak
+        beats: beats.length ? beats : [part.visual || title],
+        fromNarration: beats.length > 0,
+      };
+    });
 
-    const aiPrompts = await this.writePromptsWithAI(planned);
+    const aiPrompts = await this.writePromptsWithAI(title, request.script?.hook ?? '', planned);
 
-    for (const part of structure) {
-      const entry = planned.find((p) => p.part === part.part);
-      const shotCount = entry?.shotCount ?? 1;
-      plan.push({ partNumber: part.part, shotCount });
+    for (const entry of planned) {
+      plan.push({ partNumber: entry.part, shotCount: entry.beats.length });
+      const written = aiPrompts.get(entry.part);
 
-      const written = aiPrompts.get(part.part);
-
-      for (let i = 0; i < shotCount; i++) {
+      entry.beats.forEach((beat, i) => {
         prompts.push({
-          partNumber: part.part,
+          partNumber: entry.part,
           shotIndex: i,
-          prompt: written?.[i] ?? this.buildShotPrompt(part.visual, i, shotCount),
-          visual: part.visual,
+          prompt: written?.[i] ?? fallbackBeatPrompt({ title, beat, visual: entry.visual }),
+          visual: entry.visual,
+          // Montaj bo'laklarni ovoz matni bilan solishtiradi — matnsiz qismda bo'sh
+          beatText: entry.fromNarration ? beat : '',
         });
-      }
+      });
     }
 
     return { prompts, plan };
@@ -254,11 +287,14 @@ export class ImageService {
         const duration = part.durationSeconds ?? 30;
         const shotCount = this.planShotCount(duration, request.shotsPerPart);
 
+        // Har kadr ovozning o'z bo'lagini ko'rsatadi (matn bo'lmasa — eski rakurs usuli)
+        const narration = (part.audio || '').trim() || (part.content || '').trim();
+        const beats = splitNarrationIntoBeats(narration, shotCount);
         plan.push({
           partNumber: part.part,
-          prompts: Array.from({ length: shotCount }, (_, i) =>
-            this.buildShotPrompt(part.visual, i, shotCount)
-          ),
+          prompts: beats.length
+            ? beats.map((beat) => fallbackBeatPrompt({ title: request.script?.title, beat, visual: part.visual }))
+            : Array.from({ length: shotCount }, (_, i) => this.buildShotPrompt(part.visual, i, shotCount)),
         });
       }
 

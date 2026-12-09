@@ -17,7 +17,7 @@ import { imageOrderSlots } from '@/lib/image-order';
 import { applyCinematicCards, type CinematicCardSelection } from '@/lib/cinematic-card';
 import { applyDocumentaryMotion } from '@/lib/documentary-motion';
 import { applyFilmLook, filmLookForNiche } from '@/lib/archival-film';
-import { buildFlowMasterTemplate, cleanSceneDescription, defaultFlowStyleForNiche, isDefaultFlowStyle, pingExtension, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
+import { buildFlowMasterTemplate, cleanSceneDescription, defaultFlowStyleForNiche, flowHeaderForTitle, isDefaultFlowStyle, pingExtension, upgradeLegacyFlowStyle, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
 import { mergeSuggestedCards, suggestCinematicCards } from '@/lib/auto-cinematic-cards';
 import { buildFlowResults } from '@/lib/flow-media-results';
 import { vaultSourceUrls, vaultFlowItems } from '@/lib/vault-documentary';
@@ -203,7 +203,7 @@ export default function UnifiedStudioPage() {
           if (planned > 200) throw new Error(`Taxminan ${planned} kadr chiqadi. Birlashtirish 200 tagacha rasmni qo‘llaydi. Kadr oralig‘ini oshiring va davom eting.`);
           const { prompts } = await imageApi.getPrompts(measured, current.research, current.analysis.analysis, undefined, current.secondsPerShot);
           if (!prompts.length || prompts.length > 200) throw new Error('Kadr rejasi bo‘sh yoki 200 tadan ko‘p. Rasm yaratilmagan.');
-          items = prompts.map((p, i) => ({ id: `${p.partNumber}-${p.shotIndex}`, prompt: `#${String(i + 1).padStart(2, '0')} ${cleanSceneDescription(p.prompt) || p.prompt}`, mode: 'image' }));
+          items = prompts.map((p, i) => ({ id: `${p.partNumber}-${p.shotIndex}`, prompt: `#${String(i + 1).padStart(2, '0')} ${cleanSceneDescription(p.prompt) || p.prompt}`, mode: 'image', ...(p.beatText ? { beatText: p.beatText } : {}) }));
         }
         if (new Set(items.map((x) => x.id)).size !== items.length) throw new Error('Kadr rejasida takrorlangan raqam bor.');
         await update({ prompts: items });
@@ -233,7 +233,7 @@ export default function UnifiedStudioPage() {
       // Durable marker precedes START, so reload or disconnect never repeats a paid submission.
       await update({ flowStarted: true });
       const items = initial.prompts;
-      const masterPrompt = buildFlowMasterTemplate(items, { header: 'Create the following images one by one for a narrated YouTube video. Keep their numbered order and do not combine them.', style: initial.style });
+      const masterPrompt = buildFlowMasterTemplate(items, { header: flowHeaderForTitle(initial.script.title), style: upgradeLegacyFlowStyle(initial.style) });
       const { promise } = runFlow(items, {
         masterPrompt,
         onProgress: (p) => setProgress(p.message || `Rasmlar ${p.current}/${p.total}`),
@@ -275,6 +275,17 @@ export default function UnifiedStudioPage() {
       setProgress('Rasmlar saqlandi. Hammasi tayyor bo‘lsa, ularni tiklang va AI bilan moslang.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Rasmlarni saqlab bo‘lmadi.'); }
     finally { operation.current = false; setBusy(''); }
+  };
+
+  /** Old plans were not tied to narration beats; rebuild from the same script and voice. */
+  const replanShots = async () => {
+    const current = workRef.current;
+    if (!current?.prompts || busy || matching || operation.current || storageError) return;
+    const lost = current.image?.totalImages ?? current.media.length;
+    if (!window.confirm(lost ? `Kadr rejasi ovoz matni bo‘yicha qayta tuziladi. Olingan ${lost} ta rasm bu ishdan olib tashlanadi (avval kerakli rasmlarni yuklab oling). Davom etilsinmi?` : 'Kadr rejasi ovoz matni bo‘yicha qayta tuziladi. Davom etilsinmi?')) return;
+    setTimeline(null); setPreviewPosition(null);
+    await update({ prompts: undefined, media: [], image: undefined, flowStarted: false, motionFrames: undefined, cinematicCards: undefined, style: upgradeLegacyFlowStyle(current.style) });
+    setProgress('Kadr rejasi tozalandi. “Kadr rejasini tayyorlash” tugmasini bosing.');
   };
 
   const recoverImages = async () => {
@@ -400,7 +411,9 @@ export default function UnifiedStudioPage() {
       <StudioThumbnail key={work.id} work={work} update={update} runTask={runThumbnailTask} disabled={!!busy || matching || !!storageError} active={busy.startsWith('thumbnail-')} progress={progress}/>
       {work.voiceover && !work.prompts && !work.image && <section className={`${section} space-y-3`}><p className="text-xs font-bold text-yellow-400">04 · KADR REJASI</p>{work.niche !== 'vault_verse' && <label className="block text-sm text-gray-300">Bir kadr uchun maqsadli soniya<input className={`${field} max-w-40`} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label>}<p className="text-xs text-gray-400">Haqiqiy ovoz uzunligidan hisoblanadi; qismlar chegarasi va 200 rasm limiti sabab vaqt taxminiy.</p><button className="btn btn-primary" disabled={!!busy || !!storageError || imported} onClick={() => void prepare()}>Kadr rejasini tayyorlash</button></section>}
       {work.niche === 'vault_verse' && work.prompts && <p className="text-xs text-amber-200">Har bir prompt ssenariy bo‘lagiga bog‘langan. Kadr vaqti ovoz bo‘limi uzunligi va so‘zlar sonidan taxmin qilinadi; so‘zma-so‘z aniq sinxronlash va karaoke subtitrlar hali mavjud emas.</p>}
-      {work.prompts && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">04 · GOOGLE FLOW</p><h2 className="text-lg font-bold text-white">{work.prompts.length} ta rasm rejada</h2><label className="block text-xs text-gray-300">Rasm uslubi<textarea className={`${field} min-h-24`} value={work.style} disabled={!!busy || work.flowStarted} onChange={e => void update({ style: e.target.value })}/></label><details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Kadr promptlarini ko‘rish</summary><div className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs">{work.prompts.map(p => p.prompt).join('\n\n')}</div></details>
+      {work.prompts && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">04 · GOOGLE FLOW</p><h2 className="text-lg font-bold text-white">{work.prompts.length} ta rasm rejada</h2><label className="block text-xs text-gray-300">Rasm uslubi<textarea className={`${field} min-h-24`} value={work.style} disabled={!!busy || work.flowStarted} onChange={e => void update({ style: e.target.value })}/></label><details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Kadr promptlarini ko‘rish</summary><div className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs">{work.prompts.map(p => p.beatText ? `${p.prompt}\n   🎙 ${p.beatText}` : p.prompt).join('\n\n')}</div></details>
+        {work.prompts.some(p => !p.beatText) && work.niche !== 'vault_verse' && <p className="text-xs text-amber-200">Bu kadr rejasi ovoz matniga bog‘lanmagan (eski usul) — rasmlar ovozga mos kelmasligi mumkin. Qayta tuzing.</p>}
+        <button className="btn btn-secondary" disabled={!!busy || matching || !!storageError} onClick={() => void replanShots()}>Kadr rejasini ovozga moslab qayta tuzish</button>
         {!work.flowStarted ? <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void startFlow()}>Flow’da rasmlarni yaratish</button> : <p className="text-sm text-amber-200">Flow ishga tushirilgan: {work.image?.totalImages ?? work.media.length}/{work.prompts.length} rasm olindi. Takroriy yuborish avtomatik qilinmaydi; to‘xtab qolsa Flow oynasidagi rasmlarni saqlang.</p>}
         {work.flowStarted && !work.image && work.media.length < work.prompts.length && <label className="block text-xs text-gray-300">Flow oynasidan saqlangan yetishmayotgan rasmlarni qo‘shish ({work.prompts.length - work.media.length} ta kerak)<input className={field} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple disabled={!!busy || !!storageError} onChange={e => { void importMissing(Array.from(e.target.files ?? [])); e.target.value = ''; }}/><span className="mt-1 block">Rasmlarni faqat yetishmayotganlari bo‘lsa qo‘shing; joylashuvi keyin AI bilan tekshiriladi.</span></label>}
         {work.flowStarted && !work.image && work.media.length === work.prompts.length && <button className="btn btn-secondary" disabled={!!busy || !!storageError} onClick={() => void recoverImages()}>Saqlangan rasmlarni tiklash</button>}

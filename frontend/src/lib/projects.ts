@@ -1,3 +1,5 @@
+import { fallbackBeatPrompt, splitNarrationIntoBeats } from './shot-beats';
+
 // Loyihalar tizimi — ShumTube uslubi (grid + filtr + qidiruv)
 // Pipeline ma'lumotlari sessionStorage'da qoladi; bu yerda loyiha metadatasi
 // va pipeline snapshot localStorage'da saqlanadi.
@@ -182,12 +184,6 @@ export function saveScenes(projectId: string, scenes: Scene[]) {
 }
 
 /** Ssenariyni ma'no bo'yicha sahnalarga bo'lish: Hook → Akt 1 → Akt 2 → Akt 3 */
-/** Kadr rakurslari — har bir 6 sekundlik kadr uchun navbat bilan */
-const SHOT_ANGLES = [
-  'wide establishing shot, scene-setting view',
-  'medium shot, main subject in action',
-  'close-up, emotion and detail focus',
-];
 
 /** Sahna matnidan vizual tavsif yasash (takrorlanmaydigan qism) */
 function sceneVisualBase(text: string): string {
@@ -202,27 +198,26 @@ function sceneVisualBase(text: string): string {
  * Ssenariyni sahnalarga bo'lish + HAR 6 SEKUNDGA BITTA KADR rejasi.
  * frames[] — Flow'ga ketadigan `#NN` promptlar (rasm soni shu yerdan olinadi).
  */
-export function buildScenes(scriptText: string, styles: string[]): Scene[] {
+export function buildScenes(scriptText: string, styles: string[], title?: string): Scene[] {
   const styleTag = styles.filter(Boolean).join(', ');
   const chunks = splitIntoScenes(scriptText);
   const base = chunks.map((c) => sceneVisualBase(c.text));
 
   return chunks.map((s, i) => {
     const durationSec = estimateSeconds(s.text);
-    const frameCount = framesForSeconds(durationSec);
-    const frames = Array.from({ length: frameCount }, (_, f) => ({
+    const wanted = framesForSeconds(durationSec);
+    // Har kadr shu sahna ovozining o'z bo'lagini ko'rsatadi (tartib bilan)
+    const beats = splitNarrationIntoBeats(s.text.replace(/\[[^\]]*\]/g, ' '), wanted);
+    const frames = (beats.length ? beats : [base[i] || `scene ${i + 1}`]).map((beat) => ({
       num: 0, // keyin global raqamlashda to'ldiriladi
       prompt: [
-        base[i] || `scene ${i + 1}`,
-        SHOT_ANGLES[f % SHOT_ANGLES.length],
-        // kadrlar orasida mazmun o'zgarsin: keyingi gap bo'lagini ham qo'shamiz
-        f > 0 && chunks[i + f] ? sceneVisualBase(chunks[i + f]!.text).slice(0, 90) : '',
-        'central asian look, warm golden light',
+        fallbackBeatPrompt({ title, beat }),
         styleTag ? `Style: ${styleTag}` : '',
       ]
         .filter(Boolean)
-        .join(', '),
+        .join('. '),
     }));
+    const frameCount = frames.length;
 
     return {
       id: `sc-${i + 1}-${Math.random().toString(36).slice(2, 6)}`,
