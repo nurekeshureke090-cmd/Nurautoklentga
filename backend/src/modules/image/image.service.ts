@@ -236,8 +236,9 @@ export class ImageService {
       return {
         part: part.part,
         visual: part.visual || '',
-        // Matn bo'lmasa (eski skript) — sahna tavsifining o'zi bitta bo'lak
-        beats: beats.length ? beats : [part.visual || title],
+        // Matn bo'lmasa (eski skript) — qism davomiyligiga yetadigan kadrlar
+        // soni saqlanadi (aks holda 35 s qism bitta rasm bilan qolardi).
+        beats: beats.length ? beats : Array.from({ length: wanted }, () => part.visual || title),
         fromNarration: beats.length > 0,
       };
     });
@@ -252,7 +253,9 @@ export class ImageService {
         prompts.push({
           partNumber: entry.part,
           shotIndex: i,
-          prompt: written?.[i] ?? fallbackBeatPrompt({ title, beat, visual: entry.visual }),
+          prompt: written?.[i] ?? (entry.fromNarration
+            ? fallbackBeatPrompt({ title, beat, visual: entry.visual })
+            : this.buildShotPrompt(entry.visual || beat, i, entry.beats.length)),
           visual: entry.visual,
           // Montaj bo'laklarni ovoz matni bilan solishtiradi — matnsiz qismda bo'sh
           beatText: entry.fromNarration ? beat : '',
