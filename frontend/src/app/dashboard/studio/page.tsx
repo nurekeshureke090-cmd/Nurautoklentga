@@ -18,7 +18,7 @@ import { imageOrderSlots } from '@/lib/image-order';
 import { applyCinematicCards, type CinematicCardSelection } from '@/lib/cinematic-card';
 import { applyDocumentaryMotion } from '@/lib/documentary-motion';
 import { applyFilmLook, filmLookForNiche } from '@/lib/archival-film';
-import { buildFlowMasterTemplate, cleanSceneDescription, defaultFlowStyleForNiche, flowHeaderForTitle, isDefaultFlowStyle, pingExtension, upgradeLegacyFlowStyle, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
+import { buildFlowMasterTemplate, cleanSceneDescription, defaultFlowStyleForNiche, flowHeaderForTitle, isDefaultFlowStyle, outdatedBridgeMessage, outdatedChromeBridge, pingExtension, upgradeLegacyFlowStyle, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
 import { mergeSuggestedCards, suggestCinematicCards } from '@/lib/auto-cinematic-cards';
 import { buildFlowResults } from '@/lib/flow-media-results';
 import { vaultSourceUrls, vaultFlowItems } from '@/lib/vault-documentary';
@@ -231,6 +231,8 @@ export default function UnifiedStudioPage() {
     try {
       setProgress('Flow ulanishi tekshirilmoqda…');
       if (!await pingExtension(2000)) throw new Error('Flow Bridge topilmadi. Kengaytmani yoqing va Flow oynasiga kiring.');
+      const outdated = outdatedChromeBridge();
+      if (outdated) throw new Error(outdatedBridgeMessage(outdated));
       // Durable marker precedes START, so reload or disconnect never repeats a paid submission.
       await update({ flowStarted: true });
       const items = initial.prompts;

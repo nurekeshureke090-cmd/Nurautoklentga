@@ -34,3 +34,11 @@ Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limid
 - Flow to‘xtaganda kengaytma suhbat panelidagi «Показать все» ni ochadi va galereyani aylantirib, ko‘rinmay qolgan rasmlarni ham oladi. Faqat ko‘rish tugmalari bosiladi; yangi so‘rov yuborilmaydi.
 - Bir rasm ikki joyda (galereya va suhbat) ko‘rinsa, ikki marta sanalmaydi.
 - Ish baribir uzilsa, Studio’dagi «Flow’dan qolgan N ta rasmni olish» tugmasi ochiq Flow oynasidan qolganlarini yangi so‘rovsiz oladi.
+
+## 1.6.0: «Flow rasmni o‘qib bo‘lmadi» tuzatildi
+
+- Flow rasm manzili ko‘pincha boshqa manzilga (imzolangan `storage.googleapis.com`) yo‘naltiradi. Oldingi versiyalar yo‘naltirishni rad etardi va rasm Flow’da tayyor bo‘lsa ham saytga kelmasdi. Endi yo‘naltirish faqat ruxsat etilgan Google xostlariga bajariladi.
+- Rasm o‘qishning uchinchi usuli: CORS bilan qayta yuklab canvas orqali o‘qish.
+- Bitta rasmli ish (miniatyura): galereyadagi nusxa o‘qilmasa, suhbat panelidagi nusxasi sinab ko‘riladi.
+- «Flow’dan mavjud rasmlarni olish» endi suhbat panelini va galereyani to‘liq ko‘radi, bir xil rasmni ikki marta ko‘rsatmaydi.
+- Sayt 1.6.0 dan eski Chrome kengaytmasi bilan Flow ishini boshlamaydi va yangilashni so‘raydi.

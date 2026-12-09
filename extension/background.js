@@ -1,5 +1,5 @@
 /**
- * NurAuto Flow Bridge — orkestrator (v1.5.0).
+ * NurAuto Flow Bridge — orkestrator (v1.6.0).
  *
  * Barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
  * yuboradi, 20 talik limitdan so'ng avtomatik "Next (8 tadan davom et)" yuborib,
@@ -138,7 +138,10 @@ function allowedMediaUrl(src) {
     const url = new URL(src);
     const host = url.hostname.toLowerCase();
     return typeof src === 'string' && src.length <= 8192 && url.protocol === 'https:' && !url.username && !url.password && (!url.port || url.port === '443') &&
-      (host === 'googleusercontent.com' || host.endsWith('.googleusercontent.com') || host === 'flow.google.com' || host.endsWith('.flow.google.com') || host === 'labs.google' || host.endsWith('.labs.google'));
+      (host === 'googleusercontent.com' || host.endsWith('.googleusercontent.com') || host === 'flow.google.com' || host.endsWith('.flow.google.com') || host === 'labs.google' || host.endsWith('.labs.google') ||
+        // Flow media manzillari (…/media.getMediaUrlRedirect?name=…) imzolangan
+        // storage.googleapis.com havolasiga yo'naltiradi.
+        host === 'storage.googleapis.com' || host.endsWith('.storage.googleapis.com'));
   } catch { return false; }
 }
 function imageMime(bytes) {
@@ -151,7 +154,12 @@ function imageMime(bytes) {
 async function fetchObservedImage(src) {
   if (!allowedMediaUrl(src)) return null;
   try {
-    const res = await fetch(src, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(15000) });
+    // Flow rasm manzili ko'pincha yo'naltirish (302/307) qaytaradi. Avval
+    // redirect: 'error' edi — shuning uchun rasm hech qachon o'qilmasdi.
+    // Endi yo'naltirishga ruxsat bor, lekin yakuniy manzil ham ruxsat
+    // etilgan Google xostida bo'lishi shart.
+    const res = await fetch(src, { credentials: 'include', redirect: 'follow', signal: AbortSignal.timeout(20000) });
+    if (res.url && !allowedMediaUrl(res.url)) return null;
     if (!res.ok || !res.body || Number(res.headers.get('content-length') || 0) > 15 * 1024 * 1024) return null;
     const reader = res.body.getReader();
     const chunks = []; let total = 0;
@@ -276,6 +284,7 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   const capturedHashes = new Set();
   let capturedCount = 0;
   const fetchFailures = new Map();
+  const unreadableKeys = new Set();
   let lastProgressAt = Date.now();
   let capturedAtLastContinue = 0;
   let lastDeepSweepAt = 0;
@@ -296,7 +305,7 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     for (const src of urls || []) {
       if (capturedCount >= total || state.cancelled) break;
       const key = canonicalMediaKey(src);
-      if (baselineKeys.has(key) || capturedKeys.has(key)) continue;
+      if (baselineKeys.has(key) || capturedKeys.has(key) || unreadableKeys.has(key)) continue;
       const targetItem = items[capturedCount];
       if (!targetItem) break;
 
@@ -304,6 +313,13 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
       if (!imgRes) {
         const failures = (fetchFailures.get(key) || 0) + 1;
         fetchFailures.set(key, failures);
+        // Bitta rasmli ish (masalan, miniatyura): Flow bir rasmni galereyada
+        // ham, suhbat panelida ham boshqa manzil bilan ko'rsatadi. Biri
+        // o'qilmasa, tartib buzilmaydi — keyingi nusxasini sinaymiz.
+        if (total === 1) {
+          if (failures >= 2) unreadableKeys.add(key);
+          continue;
+        }
         if (failures >= 3) {
           if (changed) await persist();
           emit({ type: 'ERROR', error: 'Flow rasmni olib bo‘lmadi. Flow oynasida tayyor rasmni yuklab olib, shu loyihadagi Rasm yuklash tugmasi bilan qo‘shing. Yangi so‘rov yuborilmadi.' });
@@ -386,6 +402,11 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
       if (stopped) { jobs.delete(jobId); return; }
       if (capturedCount >= total) break;
       if (Date.now() - lastProgressAt > idleTimeoutMs) {
+        if (unreadableKeys.size && !capturedCount) {
+          emit({ type: 'ERROR', error: 'Flow rasmni yaratdi, lekin kengaytma uni o‘qiy olmadi. Studio’dagi «Flow’dan mavjud rasmlarni olish» tugmasini bosing yoki rasmni Flow’dan yuklab olib «Rasm yuklash» bilan qo‘shing.' });
+          jobs.delete(jobId);
+          return;
+        }
         emit({ type: 'ERROR', error: `Flow natijasi kutilgan vaqtda kelmadi (${capturedCount}/${total}). Flow oynasini yopmang: Studio’dagi «Flow’dan qolgan rasmlarni olish» tugmasi qolganlarini yangi so‘rovsiz oladi.` });
         jobs.delete(jobId);
         return;
@@ -537,15 +558,19 @@ async function recoverVisibleImages(jobId, emit) {
     });
     if (tabs.length !== 1) { emit({ type: 'RECOVERY_ERROR', error: tabs.length ? 'Faqat kerakli bitta Flow tabini ochiq qoldiring.' : 'Flow tabini oching va mavjud rasmingizni ko‘rsating.' }); return; }
     const tab = tabs[0];
-    const snap = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
-    if (!snap?.ok || !Array.isArray(snap.urls)) { emit({ type: 'RECOVERY_ERROR', error: 'Flow oynasiga ulanib bo‘lmadi. Flow Bridge v1.4.5 ni yoqing.' }); return; }
+    // Suhbat panelidagi va galereyadagi (virtual ro'yxat) rasmlarni ham ko'ramiz.
+    const snap = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_DEEP_SNAPSHOT' }).catch(() => null)
+      || await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
+    if (!snap?.ok || !Array.isArray(snap.urls)) { emit({ type: 'RECOVERY_ERROR', error: 'Flow oynasiga ulanib bo‘lmadi. Flow Bridge kengaytmasini yangilab, Flow sahifasini qayta oching.' }); return; }
     const sources = [...new Set(snap.urls.filter(src => {
       if (typeof src !== 'string' || src.length > 8192) return false;
       if (allowedMediaUrl(src)) return true;
       try { return src.startsWith('blob:') && allowedMediaUrl(new URL(src).origin + '/'); } catch { return false; }
-    }))].slice(-6).reverse();
+    }))].slice(-12).reverse();
     let count = 0, chars = 0;
+    const seenHashes = new Set();
     for (const src of sources) {
+      if (count >= 6) break;
       if (state.cancelled) break;
       let result = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_FETCH_IMAGE', src }).catch(() => null);
       if (!result?.ok || !result.base64) result = await fetchObservedImage(src);
@@ -553,6 +578,9 @@ async function recoverVisibleImages(jobId, emit) {
       if (!result?.ok || !result.base64 || !/^image\/(png|jpeg|webp|gif)$/i.test(result.mimeType || '') || result.base64.length > 15 * 1024 * 1024 * 4 / 3 + 8) continue;
       chars += result.base64.length;
       if (chars > 24 * 1024 * 1024) break;
+      const hash = await sha256Text(result.base64);
+      if (seenHashes.has(hash)) continue; // galereya va suhbatdagi bir xil rasm
+      seenHashes.add(hash);
       count++;
       emit({ type: 'RECOVERY_ITEM', id: String(count), base64: result.base64, mimeType: result.mimeType });
     }
