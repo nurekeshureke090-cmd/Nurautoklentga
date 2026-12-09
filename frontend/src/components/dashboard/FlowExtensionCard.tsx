@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, ChevronDown, Download, RefreshCw, Sparkles } from 'lucide-react';
-import { isExtensionInstalled } from '@/lib/flow-extension';
+import { CHROME_BRIDGE_ZIP, isExtensionInstalled } from '@/lib/flow-extension';
 
 interface Props {
   status: 'checking' | 'ready' | 'missing';
@@ -85,7 +85,7 @@ export default function FlowExtensionCard({ status, version, onRecheck, accent }
               <Download size={13} /> Tampermonkey skriptini o‘rnatish / yangilash (v1.5.2)
             </a>
             <a
-              href="/extension/nurauto-flow-extension.zip"
+              href={CHROME_BRIDGE_ZIP}
               download
               className="btn btn-secondary btn-sm justify-center"
             >
