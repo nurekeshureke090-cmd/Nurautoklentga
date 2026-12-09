@@ -13,7 +13,7 @@ import type { AIAnalysisResponse, ResearchResult, VideoIdea } from '@/types';
 
 const niches = [{ id:'entire_history', name:'To‘liq tarix (hujjatli film)' },{ id:'vault_verse', name:'2D Animation' },{ id:'war_stories', name:'Urush hikoyalari' },{ id:'horror', name:'Qo‘rqinchli hikoyalar' },{ id:'horror_espanol', name:'Ispancha qo‘rqinchli hikoyalar' }];
 type Duration = 'any' | 'medium' | 'long';
-type PartialResult = { provider:YouTubeProvider; niche:string; days:number; duration:Duration; market:CompetitorAnalysis; analysis?:AIAnalysisResponse; idea?:VideoIdea; candidate?:VideoIdea; sources?:NonNullable<ResearchResult['videos']>; topicVideos?:NonNullable<ResearchResult['videos']> };
+type PartialResult = { provider:YouTubeProvider; niche:string; days:number; duration:Duration; market:CompetitorAnalysis; analysis?:AIAnalysisResponse; idea?:VideoIdea; candidate?:VideoIdea; sources?:NonNullable<ResearchResult['videos']>; topicVideos?:NonNullable<ResearchResult['videos']>; warnings?:string[] };
 const fmt=(value:number)=>new Intl.NumberFormat('en-US').format(value);
 
 export default function McpMarketAnalysis() {
@@ -30,7 +30,7 @@ export default function McpMarketAnalysis() {
   const run=async(replaceIdea=false)=>{
     if (active.current) return;
     const saved=data?.provider===provider && data.niche===niche && data.days===days && data.duration===duration && !data.idea ? data : null;
-    const previous=replaceIdea && saved ? {...saved,candidate:undefined,sources:undefined,topicVideos:undefined} : saved;
+    const previous=replaceIdea && saved ? {...saved,candidate:undefined,sources:undefined,topicVideos:undefined,warnings:undefined} : saved;
     if (!window.confirm((provider === 'composio' ? 'Composio qidiruv so‘rovlari va YouTube natijalarini qayta ishlaydi; hisobingizdagi kvota yoki xarajat bo‘lishi mumkin. ' : provider === 'shared' ? 'Saytning umumiy YouTube API kvotasi ishlatiladi. ' : '') + (previous ? 'Saqlangan MCP natijasi ishlatiladi. Mavzuni yana qidirish Google kvotasini sarflashi mumkin; zarur bo‘lsa ma’lumotlar tanlangan AI xizmatiga yuboriladi; kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?' : 'Tanlangan nisha uchun MCP YouTube’dagi 10 tagacha kanal va ularning shu davrda chiqqan ommabop videolarini qidiradi (13 tagacha YouTube qidiruv so‘rovi, taxminan 1300+ kvota birligi). Ochiq ma’lumotlar AI tahlil va g‘oya uchun yuboriladi; AI kvotasi yoki xarajat bo‘lishi mumkin. Davom etilsinmi?'))) return;
     active.current=true; setBusy(true); setError('');
     if (!previous) { setData(null); setPreviewVideos([]); }
@@ -59,17 +59,30 @@ export default function McpMarketAnalysis() {
         setStage('Bitta video g‘oyasi tayyorlanmoqda…');
         const result=await videoIdeasApi.generate(current.market.research,current.analysis!.analysis);
         const supported = groundedIdea(result,current.market.research);
-        if (!supported) throw new Error('AI g‘oyani topilgan aniq video bilan bog‘lay olmadi. O‘ylab topilgan trend sifatida ko‘rsatilmadi; natijalarni tekshiring yoki qayta urinib ko‘ring.');
-        current={...current,candidate:supported.idea,sources:supported.sources}; setData(current);
+        if (supported) { current={...current,candidate:supported.idea,sources:supported.sources}; }
+        else {
+          // Never stop here: fall back to the model's first idea and show the top sample videos as context.
+          const fallback = (result.topIdeas?.length ? result.topIdeas : (result.ideas ?? [])).find(idea => idea && typeof idea.title === 'string' && idea.title.trim());
+          if (!fallback) throw new Error('AI hech qanday g‘oya qaytarmadi. Qayta urinib ko‘ring.');
+          const top = [...(current.market.research.videos ?? [])].sort((a,b)=>(b.viewCount||0)-(a.viewCount||0)).slice(0,3);
+          current={...current,candidate:fallback,sources:top,warnings:[...(current.warnings ?? []),'AI g‘oyasi topilgan aniq video bilan to‘g‘ridan-to‘g‘ri bog‘lanmadi. Quyidagi manbalar — namunadagi eng ko‘p ko‘rilgan videolar.']};
+        }
+        setData(current);
       }
       if (!current.idea) {
         setStage('G‘oya mavzusi YouTube’da alohida qidirilib tekshirilmoqda…');
-        const found = await validateTopicVideos(current.candidate!.title, days, duration, undefined, provider);
-        const matches = matchingTopicVideos(current.candidate!.title.slice(0,120), found);
-        current={...current,topicVideos:matches}; setData(current);
-        const evidence = topicEvidenceMetrics(matches, current.market.research.videos ?? []);
-        if (!evidence.sufficient) throw new Error('G‘oya qidiruvida dalil yetarli emas: kamida ikki kanal va eng ko‘p ko‘rish namunadagi medianadan kam bo‘lmasligi kerak. Bu trend isboti emas. Natijalarni quyida tekshiring yoki boshqa davrni tanlang.');
-        current={...current,idea:current.candidate}; setData(current);
+        const warnings = [...(current.warnings ?? [])];
+        let matches: NonNullable<ResearchResult['videos']> = [];
+        try {
+          const found = await validateTopicVideos(current.candidate!.title, days, duration, undefined, provider);
+          matches = matchingTopicVideos(current.candidate!.title.slice(0,120), found);
+          const evidence = topicEvidenceMetrics(matches, current.market.research.videos ?? []);
+          // Soft check only: the idea is always shown, with a warning when evidence is thin.
+          if (!evidence.sufficient) warnings.push('Ogohlantirish: g‘oya mavzusi bo‘yicha dalil kam (kamida ikki kanal va namuna medianasidan yuqori ko‘rish topilmadi). G‘oya baribir tayyorlandi — mavzuni o‘zingiz tekshiring.');
+        } catch (e) {
+          warnings.push(`G‘oya mavzusini alohida tekshirib bo‘lmadi (${e instanceof Error ? e.message : 'xato'}). G‘oya baribir tayyorlandi.`);
+        }
+        current={...current,topicVideos:matches,warnings,idea:current.candidate}; setData(current);
       }
       setStage('Tahlil tayyor.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Tahlil tugamadi.'); setStage(''); }
@@ -118,7 +131,8 @@ export default function McpMarketAnalysis() {
       <MarketVideoGrid videos={data.market.research.videos ?? []} searching={false}/>
       <p className="text-xs text-gray-400">Bu yerda barcha topilgan namunaviy videolar ochiq ko‘rsatiladi (ko‘pi bilan 50 ta), butun YouTube katalogi emas.</p>
       {data.analysis && <p className="text-sm text-gray-200"><strong>AI xulosasi (tekshirish kerak): </strong>{data.analysis.analysis.marketSummary}</p>}
-      {data.candidate && data.topicVideos && <div className="space-y-2 rounded-lg border border-white/10 bg-black/20 p-3"><p className="text-xs font-bold text-yellow-300">G‘OYA MAVZUSI BO‘YICHA ALOHIDA YOUTUBE QIDIRUVI</p><p className="text-sm text-gray-200">Qidiruv: “{data.candidate.title.slice(0,120)}” · {data.topicVideos.length} ta mos natija · {topicEvidenceMetrics(data.topicVideos, data.market.research.videos ?? []).channelCount} ta kanal · eng ko‘p: {fmt(topicEvidenceMetrics(data.topicVideos, data.market.research.videos ?? []).peak)} · namuna medianasi: {fmt(topicEvidenceMetrics(data.topicVideos, data.market.research.videos ?? []).median)}</p><p className="text-xs text-gray-400">Bu tanlangan davr va video turidagi birinchi 25 ta ochiq qidiruv natijasidan sarlavhada kamida ikki mavzu so‘zi mos kelganlari. Tavsiya uchun kamida ikki kanal va eng yuqori ko‘rish namuna medianasidan kam bo‘lmasligi talab qilinadi. Bu qidiruv hajmi yoki trend tasdig‘i emas; moslikni va videolarni o‘zingiz ham tekshiring.</p><ul className="space-y-1 text-xs text-gray-300">{data.topicVideos.map(v=><li key={v.videoId}><a className="text-yellow-200 underline" href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}`} target="_blank" rel="noopener noreferrer">{v.title}</a> · {v.channelTitle} · {fmt(v.viewCount)} jami ko‘rish · {v.publishedAt.slice(0,10)}</li>)}</ul>{data.topicVideos.length===0 && <p className="text-xs text-gray-400">Sarlavhasi mos video topilmadi.</p>}{!data.idea && <button type="button" className="btn btn-secondary btn-sm" disabled={busy || data.niche !== niche || data.days !== days || data.duration !== duration} onClick={()=>void run(true)}>Boshqa g‘oya yaratish va tekshirish</button>}</div>}
+      {data.candidate && data.topicVideos && <div className="space-y-2 rounded-lg border border-white/10 bg-black/20 p-3"><p className="text-xs font-bold text-yellow-300">G‘OYA MAVZUSI BO‘YICHA ALOHIDA YOUTUBE QIDIRUVI</p><p className="text-sm text-gray-200">Qidiruv: “{data.candidate.title.slice(0,120)}” · {data.topicVideos.length} ta mos natija · {topicEvidenceMetrics(data.topicVideos, data.market.research.videos ?? []).channelCount} ta kanal · eng ko‘p: {fmt(topicEvidenceMetrics(data.topicVideos, data.market.research.videos ?? []).peak)} · namuna medianasi: {fmt(topicEvidenceMetrics(data.topicVideos, data.market.research.videos ?? []).median)}</p><p className="text-xs text-gray-400">Bu tanlangan davr va video turidagi birinchi 25 ta ochiq qidiruv natijasidan sarlavhada kamida ikki mavzu so‘zi mos kelganlari. Kamida ikki kanal va namuna medianasidan yuqori ko‘rish bo‘lsa, dalil kuchliroq hisoblanadi; aks holda g‘oya ogohlantirish bilan beriladi. Bu qidiruv hajmi yoki trend tasdig‘i emas; moslikni va videolarni o‘zingiz ham tekshiring.</p><ul className="space-y-1 text-xs text-gray-300">{data.topicVideos.map(v=><li key={v.videoId}><a className="text-yellow-200 underline" href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}`} target="_blank" rel="noopener noreferrer">{v.title}</a> · {v.channelTitle} · {fmt(v.viewCount)} jami ko‘rish · {v.publishedAt.slice(0,10)}</li>)}</ul>{data.topicVideos.length===0 && <p className="text-xs text-gray-400">Sarlavhasi mos video topilmadi.</p>}{!data.idea && <button type="button" className="btn btn-secondary btn-sm" disabled={busy || data.niche !== niche || data.days !== days || data.duration !== duration} onClick={()=>void run(true)}>Boshqa g‘oya yaratish va tekshirish</button>}</div>}
+      {data.idea && data.warnings?.map(w=><p key={w} className="text-xs text-amber-300">{w}</p>)}
       {data.idea && <div className="space-y-2 rounded-lg bg-yellow-400/5 p-3"><p className="text-xs font-bold text-yellow-300">TAVSIYA QILINGAN BITTA VIDEO</p><h3 className="font-bold text-white">{data.idea.title}</h3><p className="text-sm text-gray-300">{data.idea.hook || data.idea.summary}</p><p className="text-xs text-gray-400">Bu — quyidagi videolardan ilhomlangan AI taklifi, trend yoki ko‘rishlar kafolati emas. Mavzu mosligini tekshiring:</p><ul className="space-y-1 text-xs text-gray-300">{data.sources?.map(video => <li key={video.videoId}><a className="text-yellow-200 underline" target="_blank" rel="noopener noreferrer" href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.videoId)}`}>{video.title}</a> · {video.channelTitle} · {fmt(video.viewCount)} jami ko‘rish · {video.publishedAt.slice(0,10)} · ~{fmt(lifetimeViewsPerDay(video,data.market.research.generatedAt) ?? 0)} ko‘rish/kun</li>)}</ul><p className="text-xs text-gray-500">Ko‘rish/kun = jami ko‘rish ÷ chiqqanidan beri kunlar (kamida 1 kun). Bu so‘nggi kunlardagi o‘sish yoki isbotlangan trend emas.</p><button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void transfer()}>Shu videoni yagona ish joyida yaratish</button></div>}
     </div>}
   </section>;
