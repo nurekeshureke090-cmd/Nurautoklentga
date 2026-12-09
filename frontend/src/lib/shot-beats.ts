@@ -71,10 +71,13 @@ export function fallbackBeatPrompt(params: { title?: string; beat: string; visua
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 160);
+  // Avtomatik ssenariy "Illustration inspired by this narration: <qism
+  // boshidagi gap>" yozadi — bu boshqa lahzani takrorlaydi, promptga kirmaydi.
+  const usefulSetting = setting && !/^illustration inspired by this narration/i.test(setting) ? setting : '';
   return [
-    `Show exactly this moment of the narration: "${beat}"`,
-    topic ? `Story: ${topic}` : '',
-    setting ? `Setting: ${setting}` : '',
-    'Depict the specific people, place and era named here, not a generic map or war room',
+    `Illustrate this moment: "${beat}"`,
+    topic ? `Video topic: ${topic}` : '',
+    usefulSetting ? `Setting: ${usefulSetting}` : '',
+    'Show the specific people, place and era mentioned',
   ].filter(Boolean).join('. ');
 }

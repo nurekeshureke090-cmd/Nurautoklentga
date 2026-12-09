@@ -28,7 +28,8 @@ test('short narration yields one beat per word, empty yields none', () => {
 
 test('fallback prompt leads with the spoken beat and the title', () => {
   const prompt = fallbackBeatPrompt({ title: 'Anglo-Zanzibar War', beat: 'Five warships opened fire.', visual: 'Cinematic 4K, YouTube thumbnail quality, harbor' });
-  assert.match(prompt, /^Show exactly this moment of the narration: "Five warships opened fire\."/);
+  assert.match(prompt, /^Illustrate this moment: "Five warships opened fire\."/);
+  assert.doesNotMatch(fallbackBeatPrompt({ title: 'T', beat: 'b', visual: 'Illustration inspired by this narration: other moment' }), /other moment/);
   assert.match(prompt, /Anglo-Zanzibar War/);
   assert.doesNotMatch(prompt, /Cinematic 4K/);
 });

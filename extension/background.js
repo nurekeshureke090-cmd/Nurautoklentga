@@ -1,5 +1,5 @@
 /**
- * NurAuto Flow Bridge — orkestrator (v1.6.3).
+ * NurAuto Flow Bridge — orkestrator (v1.7.0).
  *
  * Barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
  * yuboradi, 20 talik limitdan so'ng avtomatik "Next (8 tadan davom et)" yuborib,
@@ -125,7 +125,7 @@ function buildMasterBatchPrompt(items, customMasterPrompt, cfg) {
     '',
     'STYLE for EVERY image (keep it identical across all images): flat 2D vector cartoon illustration, simple expressive characters with big heads and thick black outlines, educational history explainer style, slightly humorous, clean simple backgrounds, muted earthy palette (olive, brown, slate blue, sand) with bright red and yellow accents, 16:9 landscape, no text, no watermark, no gore.',
     '',
-    `Before each image write only its number (e.g. "#06"). Generate them ${batch} at a time and keep going on your own. If you reach a limit and cannot do ${batch}, continue with ${fallback} at a time instead — just tell me and carry on.`,
+    `Before each image write only its number (e.g. "#06") and keep the numbers exactly as given here, even if you retry or skip one. Generate them ${batch} at a time and keep going on your own. If you reach a limit and cannot do ${batch}, continue with ${fallback} at a time instead — just tell me and carry on.`,
     '',
     lines.join('\n\n'),
   ].join('\n');
@@ -134,22 +134,20 @@ function buildMasterBatchPrompt(items, customMasterPrompt, cfg) {
 // Flow chatda "Что-то пошло не так" qaytarganda qolgan rasmlarni qayta
 // so'raymiz: ko'r-ko'rona "next/continue" emas, aniq raqamlar va promptlar
 // bilan, kichikroq partiyada (Flow og'ir so'rovda ko'proq yiqiladi).
-function buildRetryPrompt(items, startIdx, cfg) {
-  const rest = items.slice(startIdx);
-  if (!rest.length) return '';
+function buildRetryPrompt(items, filled, cfg) {
+  const missing = items.map((_, i) => i).filter((i) => !filled[i]);
+  if (!missing.length) return '';
   if (items.length === 1) return String(items[0].prompt || '').trim();
   const fallback = Math.max(1, Number(cfg?.fallbackBatchSize ?? 8));
-  const chunk = rest.slice(0, fallback);
-  const lines = chunk.map((item, i) => {
-    const raw = String(item.prompt || '').trim();
+  const chunk = missing.slice(0, fallback);
+  const num = (i) => String(i + 1).padStart(2, '0');
+  const lines = chunk.map((i) => {
+    const raw = String(items[i].prompt || '').trim();
     if (/^#\d+\b/.test(raw)) return raw;
-    const num = String(startIdx + i + 1).padStart(2, '0');
-    return `#${num} ${cleanSceneText(raw) || raw}`;
+    return `#${num(i)} ${cleanSceneText(raw) || raw}`;
   });
-  const first = String(startIdx + 1).padStart(2, '0');
-  const last = String(items.length).padStart(2, '0');
   return [
-    `The previous request failed. Please continue from image #${first} (images #${first}–#${last} are still missing). Generate them ONE BY ONE in the same style as before, ${chunk.length} now, then keep going in order. Before each image write only its number.`,
+    `The previous request failed. These images are still missing: ${missing.map((i) => '#' + num(i)).join(', ')}. Generate them ONE BY ONE in the same style as before, ${chunk.length} now, then keep going in order. Before each image write only its number.`,
     '',
     lines.join('\n\n'),
   ].join('\n');
@@ -259,6 +257,34 @@ async function looksLikeResult(base64) {
   } catch { return true; }
 }
 
+// Bir rasmning galereya va suhbatdagi nusxalari turli o'lchamda bo'ladi —
+// sha256 farq qiladi. 64-bitli dHash bilan "ko'rinishi bir xil" rasmni
+// tanib, ikkinchi nusxa boshqa kadr o'rniga tushib qolishining oldini olamiz.
+async function visualHash(base64) {
+  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') return null;
+  try {
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const bmp = await createImageBitmap(new Blob([bytes]));
+    const canvas = new OffscreenCanvas(9, 8);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bmp, 0, 0, 9, 8);
+    bmp.close?.();
+    const d = ctx.getImageData(0, 0, 9, 8).data;
+    const gray = (x, y) => { const i = (y * 9 + x) * 4; return d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; };
+    let bits = '';
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits += gray(x, y) > gray(x + 1, y) ? '1' : '0';
+    return bits;
+  } catch { return null; }
+}
+function sameVisual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && ++diff > 5) return false;
+  return true;
+}
+
 async function readFlowImage(tabId, src) {
   let res = await chrome.tabs.sendMessage(tabId, { type: 'FLOW_FETCH_IMAGE', src }).catch(() => null);
   if (!res?.ok || !res.base64) res = await fetchObservedImage(src);
@@ -324,6 +350,11 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   const capturedKeys = new Set();
   const capturedHashes = new Set();
   let capturedCount = 0;
+  // Qaysi kadr (#NN) olingan: Flow natijani raqam bilan belgilasa, rasm
+  // aynan o'sha kadrga tushadi; belgisiz rasm birinchi bo'sh kadrga.
+  const filled = new Array(total).fill(false);
+  const visualHashes = [];
+  const firstMissing = () => filled.indexOf(false);
   const fetchFailures = new Map();
   const unreadableKeys = new Set();
   let lastProgressAt = Date.now();
@@ -341,20 +372,28 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     captured: [...capturedKeys],
     hashes: [...capturedHashes],
     capturedCount,
+    filled: filled.map((f, i) => (f ? items[i].id : null)).filter(Boolean),
     total,
   });
   await persist();
 
   // Yangi rasmlarni olib, tartib bo'yicha keyingi promptga biriktiradi.
   // true qaytarsa — o'qib bo'lmaydigan rasm sababli ish to'xtatildi.
-  async function ingest(urls) {
+  async function ingest(urls, labels) {
     let changed = false;
-    for (const src of urls || []) {
+    const labelOf = (src) => {
+      const n = Number(labels && labels[src]);
+      return Number.isInteger(n) && n >= 1 && n <= total ? n : 0;
+    };
+    // Raqamli rasmlar birinchi: ular aniq o'z kadriga tushadi.
+    const ordered = [...(urls || [])].sort((a, b) => (labelOf(a) ? 0 : 1) - (labelOf(b) ? 0 : 1));
+    for (const src of ordered) {
       if (capturedCount >= total || state.cancelled) break;
       const key = canonicalMediaKey(src);
       if (baselineKeys.has(key) || capturedKeys.has(key) || unreadableKeys.has(key)) continue;
-      const targetItem = items[capturedCount];
-      if (!targetItem) break;
+      const label = labelOf(src);
+      if (label && filled[label - 1]) { capturedKeys.add(key); continue; } // shu kadrning boshqa nusxasi
+      if (firstMissing() < 0) break;
 
       const imgRes = await readFlowImage(tab.id, src);
       if (imgRes?.notResult) { baselineKeys.add(key); continue; } // Flow UI/namunaviy rasm
@@ -374,15 +413,23 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
           emit({ type: 'ERROR', error: 'Flow rasmni olib bo‘lmadi. Flow oynasida tayyor rasmni yuklab olib, shu loyihadagi Rasm yuklash tugmasi bilan qo‘shing. Yangi so‘rov yuborilmadi.' });
           return true;
         }
+        if (label) continue; // raqamli rasm tartibni buzmaydi — keyingi so'rovda qayta
         break; // Preserve prompt order; retry this exact URL next poll.
       }
       capturedKeys.add(key);
       changed = true;
       const hash = await sha256Text(imgRes.base64);
       if (capturedHashes.has(hash)) continue; // Bir rasm boshqa manzilda
+      const vh = await visualHash(imgRes.base64);
+      if (vh && visualHashes.some((h) => sameVisual(h, vh))) continue; // boshqa o'lchamdagi nusxa
+      const slot = label ? label - 1 : firstMissing();
+      if (slot < 0 || filled[slot]) continue;
       capturedHashes.add(hash);
+      if (vh) visualHashes.push(vh);
+      filled[slot] = true;
       capturedCount++;
       lastProgressAt = Date.now();
+      const targetItem = items[slot];
       emit({
         type: 'ITEM',
         id: targetItem.id,
@@ -395,7 +442,7 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
         done: Math.min(capturedCount, total),
         total,
         batchSize: flowConfig.batchSize,
-        message: `#${String(Math.min(capturedCount, total)).padStart(2, '0')} rasm tayyor (${Math.min(capturedCount, total)}/${total})`,
+        message: `#${String(slot + 1).padStart(2, '0')} rasm tayyor (${Math.min(capturedCount, total)}/${total})`,
       });
     }
     if (changed) await persist();
@@ -405,7 +452,7 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   async function deepSweep() {
     lastDeepSweepAt = Date.now();
     const deep = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_DEEP_SNAPSHOT' }).catch(() => null);
-    if (deep?.ok) return { stopped: await ingest(deep.urls), deep };
+    if (deep?.ok) return { stopped: await ingest(deep.urls, deep.labels), deep };
     return { stopped: false, deep: null };
   }
 
@@ -478,7 +525,7 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     }
 
     // Stream any newly generated images
-    if (await ingest(status.urls)) { jobs.delete(jobId); return; }
+    if (await ingest(status.urls, status.labels)) { jobs.delete(jobId); return; }
     if (capturedCount >= total) break;
 
     const msSinceLastSend = Date.now() - lastSentAt;
@@ -517,13 +564,13 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
         await sleep(2200);
         const snap = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
         if (!snap?.ok) continue;
-        if (await ingest(snap.urls)) { jobs.delete(jobId); return; }
+        if (await ingest(snap.urls, snap.labels)) { jobs.delete(jobId); return; }
         if (snap.generating || capturedCount > before) { recovered = true; break; }
       }
       if (state.cancelled || capturedCount >= total) break;
       lastProgressAt = Date.now();
       if (recovered) continue;
-      const retryText = buildRetryPrompt(items, capturedCount, flowConfig);
+      const retryText = buildRetryPrompt(items, filled, flowConfig);
       await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SEND_TEXT', text: retryText }).catch(() => null);
       batchesSent++;
       capturedAtLastContinue = capturedCount;
@@ -622,7 +669,9 @@ async function resumeJob(jobId, missingIds, knownHashes, emit) {
       const hash = await sha256Text(img.base64);
       if (excludeHashes.has(hash) || seenHashes.has(hash)) continue;
       seenHashes.add(hash);
-      candidates.push({ img, hash });
+      const vh = await visualHash(img.base64);
+      if (vh && candidates.some((c) => sameVisual(c.vh, vh))) continue;
+      candidates.push({ img, hash, vh, label: Number(deep.labels?.[src]) || 0 });
       if (candidates.length > missingIds.length) break;
     }
 
@@ -636,10 +685,22 @@ async function resumeJob(jobId, missingIds, knownHashes, emit) {
       return;
     }
 
+    // Flow raqami (#NN) bo'lsa — aynan o'sha kadrga, qolganlari tartib bilan.
+    const assigned = new Map();
+    const used = new Set();
+    if (saved?.itemIds) {
+      candidates.forEach((c, i) => {
+        const id = c.label ? saved.itemIds[c.label - 1] : null;
+        if (id && missingIds.includes(id) && ![...assigned.values()].includes(id)) { assigned.set(i, id); used.add(i); }
+      });
+    }
+    const freeIds = missingIds.filter((id) => ![...assigned.values()].includes(id));
+    candidates.forEach((_, i) => { if (!used.has(i) && freeIds.length) assigned.set(i, freeIds.shift()); });
     let count = 0;
-    for (const { img } of candidates.slice(0, missingIds.length)) {
+    for (const [i, id] of assigned) {
       if (state.cancelled) return;
-      emit({ type: 'ITEM', id: missingIds[count], mimeType: img.mimeType || 'image/png', base64: img.base64, isVideo: false });
+      const { img } = candidates[i];
+      emit({ type: 'ITEM', id, mimeType: img.mimeType || 'image/png', base64: img.base64, isVideo: false });
       count++;
       emit({ type: 'PROGRESS', done: count, total: missingIds.length, message: `Qolgan rasm olindi (${count}/${missingIds.length})` });
     }

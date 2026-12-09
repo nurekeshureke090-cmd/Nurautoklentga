@@ -1,5 +1,5 @@
 /**
- * flow.google.com ichida ishlaydigan content script (v1.6.3).
+ * flow.google.com ichida ishlaydigan content script (v1.7.0).
  *
  * Bosh sahifadagi "+ Новый проект" ("+ New project") tugmasini avtomatik
  * bosadi, barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
@@ -417,6 +417,38 @@
     return urls;
   }
 
+  // Flow har rasmdan oldin uning raqamini yozadi ("#06"). Rasmni DOM'da
+  // o'zidan oldingi eng yaqin raqamga bog'laymiz, shunda sayt rasmni
+  // kelish tartibi bo'yicha emas, aynan o'z kadriga qo'yadi. Bir matn
+  // bo'lagida bir nechta raqam bo'lsa (bizning promptimiz yoki "#01 #02"),
+  // ishonchsiz — belgi qo'yilmaydi. Har raqam faqat bitta rasmga beriladi.
+  const LABEL_RE = /#\s?(\d{1,3})(?!\d)/g;
+  function getImageLabels(into = {}) {
+    if (!document.body) return into;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    let pending = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        const text = node.nodeValue || '';
+        if (!text.includes('#')) continue;
+        const parent = node.parentElement;
+        if (parent && (parent.closest('textarea, [contenteditable="true"], script, style'))) continue;
+        const nums = [...text.matchAll(LABEL_RE)].map((m) => Number(m[1]));
+        // Uzun matn (bizning sahna promptimiz) belgi emas
+        if (text.trim().length > 120) pending = 0;
+        else if (nums.length === 1 && nums[0] >= 1) pending = nums[0];
+        else if (nums.length > 1) pending = 0;
+        continue;
+      }
+      if (node.tagName !== 'IMG' || !pending) continue;
+      const src = node.currentSrc || node.src || node.getAttribute('src');
+      if (!isGeneratedResultImage(node, src)) continue;
+      if (!(src in into)) into[src] = pending;
+      pending = 0;
+    }
+    return into;
+  }
+
   // ── Yashirin natijalarni ochish va to'liq yig'ish ──
   //
   // Flow oxirgi partiyani suhbat panelida yig'ib ko'rsatadi: 6 ta miniatyura
@@ -487,7 +519,8 @@
 
   async function collectAllImageUrls() {
     const seen = [];
-    const add = () => { for (const u of getGeneratedImageUrls()) if (!seen.includes(u)) seen.push(u); };
+    const labels = {};
+    const add = () => { for (const u of getGeneratedImageUrls()) if (!seen.includes(u)) seen.push(u); getImageLabels(labels); };
     add();
 
     const { clicked, dialogsBefore } = expandCollapsedResults();
@@ -499,7 +532,7 @@
 
     // Aylantirish faqat foydalanuvchi sahifaga tegmayotganda; u tegsa darhol
     // to'xtaymiz va joyini qaytaramiz.
-    if (userIsActive()) return seen;
+    if (userIsActive()) return { urls: seen, labels };
     for (const box of scrollableImageContainers()) {
       const original = box.scrollTop;
       const step = Math.max(200, Math.floor(box.clientHeight * 0.8));
@@ -517,7 +550,7 @@
       if (userIsActive()) break;
       await sleep(150);
     }
-    return seen;
+    return { urls: seen, labels };
   }
 
   function imageMime(bytes) {
@@ -691,6 +724,7 @@
       respond({
         ok: true,
         urls: getGeneratedImageUrls(),
+        labels: getImageLabels(),
         generating: isFlowGenerating(),
         question: detectQuestion(),
         failures: countFailures(),
@@ -700,7 +734,7 @@
 
     if (msg?.type === 'FLOW_DEEP_SNAPSHOT') {
       collectAllImageUrls()
-        .then((urls) => respond({ ok: true, urls, generating: isFlowGenerating(), question: detectQuestion(), failures: countFailures() }))
+        .then(({ urls, labels }) => respond({ ok: true, urls, labels, generating: isFlowGenerating(), question: detectQuestion(), failures: countFailures() }))
         .catch((err) => respond({ ok: false, error: err?.message || String(err) }));
       return true;
     }
@@ -731,5 +765,5 @@
     return false;
   });
 
-  console.log('[NurAuto] Flow agent v1.6.3 yuklandi:', location.href);
+  console.log('[NurAuto] Flow agent v1.7.0 yuklandi:', location.href);
 })();

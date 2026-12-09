@@ -86,10 +86,19 @@ test('endpoint sends inline image data to Gemini and rejects invalid or duplicat
     const described = await POST(req({ action: 'describe', key: 'key', images: [{ id: 1, data: 'YWJj' }] }));
     assert.equal(described.status, 200);
     assert.equal((await described.json()).images[0].description, 'a castle');
+    const matchBody = { action: 'match', key: 'key', targets: [{ id: 1, text: 'a', prompt: 'a' }, { id: 2, text: 'b', prompt: 'b' }], descriptions: [{ id: 1, description: 'a' }, { id: 2, description: 'b' }] };
+    // Takrorli/qisman javob tuzatiladi: ishonchli qismi qoladi, bo'sh joyga qolgan rasm
     modelResponse = '{"imageIdsBySlot":[1,1]}';
-    const result = await POST(req({ action: 'match', key: 'key', targets: [{ id: 1, text: 'a', prompt: 'a' }, { id: 2, text: 'b', prompt: 'b' }], descriptions: [{ id: 1, description: 'a' }, { id: 2, description: 'b' }] }));
+    const repaired = await POST(req(matchBody));
+    assert.equal(repaired.status, 200);
+    assert.deepEqual((await repaired.json()).imageIdsBySlot, [1, 2]);
+    modelResponse = '{"imageIdsBySlot":[2]}';
+    assert.deepEqual((await (await POST(req(matchBody))).json()).imageIdsBySlot, [2, 1]);
+    // Yarmidan kami yaroqli bo'lsa — rad etiladi
+    modelResponse = '{"imageIdsBySlot":[7,9]}';
+    const result = await POST(req(matchBody));
     assert.equal(result.status, 500);
-    assert.match((await result.json()).message, /noyob tartib/);
+    assert.match((await result.json()).message, /yaroqli tartib/);
     const missingKey = await POST(req({ action: 'describe', images: [] }));
     assert.equal(missingKey.status, 400);
   } finally { globalThis.fetch = original; }
@@ -98,7 +107,7 @@ test('endpoint sends inline image data to Gemini and rejects invalid or duplicat
 test('invalid model response does not produce a new order', async () => {
   const fakeFetch: typeof fetch = async (_url, init) => {
     const body = JSON.parse(String(init?.body));
-    return body.action === 'describe' ? Response.json({ success: true, images: body.images.map((x: { id: number }) => ({ id: x.id, description: 'picture' })) }) : Response.json({ success: true, imageIdsBySlot: [1, 1] });
+    return body.action === 'describe' ? Response.json({ success: true, images: body.images.map((x: { id: number }) => ({ id: x.id, description: 'picture' })) }) : Response.json({ success: true, imageIdsBySlot: [5, 9] });
   };
   await assert.rejects(() => aiOrderImages({ sources: ['a', 'b'], targets: [{ id: 1, text: 'x', prompt: 'x' }, { id: 2, text: 'y', prompt: 'y' }], key: 'test', signal: new AbortController().signal, thumbnail: async () => 'abc', request: fakeFetch }), /noto‘g‘ri tartib/);
 });
