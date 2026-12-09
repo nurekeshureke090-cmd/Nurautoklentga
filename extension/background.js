@@ -1,5 +1,5 @@
 /**
- * NurAuto Flow Bridge — orkestrator (v1.6.0).
+ * NurAuto Flow Bridge — orkestrator (v1.6.1).
  *
  * Barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
  * yuboradi, 20 talik limitdan so'ng avtomatik "Next (8 tadan davom et)" yuborib,
@@ -318,6 +318,7 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
         // o'qilmasa, tartib buzilmaydi — keyingi nusxasini sinaymiz.
         if (total === 1) {
           if (failures >= 2) unreadableKeys.add(key);
+          emit({ type: 'PROGRESS', done: 0, total, message: `Flow’da yangi rasm topildi, o‘qilmoqda (${failures}-urinish)…` });
           continue;
         }
         if (failures >= 3) {
@@ -413,6 +414,20 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
       }
     }
     if (!status?.ok) continue;
+
+    // Miniatyura: Flow to'xtagan, yangi rasm(lar) bor, lekin birortasi
+    // o'qilmadi — 5 daqiqa kutib o'tirmaymiz, chuqur qarab, aniq xato beramiz.
+    if (total === 1 && !capturedCount && unreadableKeys.size && !status.generating && Date.now() - lastProgressAt > 30000) {
+      const { stopped } = await deepSweep();
+      if (stopped) { jobs.delete(jobId); return; }
+      if (!capturedCount) {
+        const hosts = [...unreadableKeys].map((k) => { try { return new URL(k).hostname; } catch { return 'blob'; } });
+        emit({ type: 'ERROR', error: `Flow rasmni yaratdi (${unreadableKeys.size} ta nusxa: ${[...new Set(hosts)].join(', ')}), lekin kengaytma uni o‘qiy olmadi. «Flow’dan mavjud rasmlarni olish» tugmasini bosing yoki rasmni Flow’dan yuklab olib «Rasm yuklash» bilan qo‘shing.` });
+        jobs.delete(jobId);
+        return;
+      }
+      break;
+    }
 
     // Stream any newly generated images
     if (await ingest(status.urls)) { jobs.delete(jobId); return; }
