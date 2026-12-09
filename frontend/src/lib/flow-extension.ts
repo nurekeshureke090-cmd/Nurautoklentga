@@ -228,7 +228,7 @@ export function outdatedChromeBridge(): string | null {
 }
 
 export function outdatedBridgeMessage(version: string): string {
-  return `Kompyuterda eski Flow Bridge v${version} o‘rnatilgan — u Flow rasmlarini o‘qiy olmaydi. Saytdagi yangi ZIP (v${CHROME_BRIDGE_VERSION}) ni yuklab, chrome://extensions da eskisini o‘chirib yangisini o‘rnating, so‘ng sayt va Flow sahifalarini yangilang.`;
+  return `Chrome’da eski Flow Bridge v${version} turibdi, shuning uchun Flow’ga hech narsa yuborilmadi. 1) ${typeof window !== 'undefined' ? window.location.origin : ''}/extension/nurauto-flow-extension.zip ni yuklab, yangi papkaga oching. 2) chrome://extensions da eski «NurAuto Flow Bridge» ni o‘chiring (Удалить). 3) «Загрузить распакованное расширение» bilan YANGI papkani tanlang — kartada v${CHROME_BRIDGE_VERSION} yoki undan yuqori yozilishi kerak. 4) Sayt va Flow sahifalarini yangilang.`;
 }
 
 export function pingExtension(timeoutMs = 2000): Promise<boolean> {
