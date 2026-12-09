@@ -159,3 +159,14 @@ test('history niches reject hosiery/fashion clickbait and pseudo-history', async
     assert.equal(isRelevantVideo({ title }, NICHES.entire_history), false, title);
   assert.equal(isRelevantVideo({ title: 'The Entire History of the Byzantine Empire' }, NICHES.entire_history), true);
 });
+
+test('AI tutorial titles are rejected in every niche', async () => {
+  const { isRelevantVideo, isAiTutorialTitle } = await import('../src/server/youtube-marketing/relevance.mjs');
+  const { NICHES } = await import('../src/server/youtube-marketing/server.mjs');
+  for (const title of ['I Made Viral Documentary Videos Using Only Claude Code (FREE PLUGIN)', 'I Made VIRAL Netflix Style Documentary Using Gemini 4 NEON - FULL TUTORIAL', 'Claude AI Can Now Create FULL Documentary Videos (FREE Method)', 'The Most Advanced Claude AI Documentary Animation Skill Yet']) {
+    assert.equal(isAiTutorialTitle(title), true, title);
+    assert.equal(isRelevantVideo({ title }, NICHES.entire_history), false, title);
+  }
+  assert.equal(isAiTutorialTitle('Project Gemini: The Missions That Took America to the Moon | Full Documentary'), false);
+  assert.equal(isRelevantVideo({ title: 'The Entire History of the Ottoman Empire | Full Documentary' }, NICHES.entire_history), true);
+});

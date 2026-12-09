@@ -24,3 +24,21 @@ test('most viewed relevant videos come first and minViews applies only with enou
   assert.equal(picked.length, 12);
   assert.equal(picked.some((v) => v.videoId === 'tiny'), false);
 });
+
+test('AI "how I made it" tutorials are rejected, real documentaries stay', () => {
+  for (const title of [
+    'I Made Viral Documentary Videos Using Only Claude Code (FREE PLUGIN)',
+    'I Made VIRAL Netflix Style Documentary Using Gemini 4 NEON - FULL TUTORIAL',
+    'Claude AI Can Now Create FULL Documentary Videos (FREE Method)',
+    'The Most Advanced Claude AI Documentary Animation Skill Yet',
+    'How I Make History Documentaries with ChatGPT',
+    'Faceless History Channel: Full Documentary Workflow',
+    'I made a history documentary in 10 minutes',
+  ]) assert.equal(isRelevantVideo(video('x', title, 0), config), false, title);
+  for (const title of [
+    'The Entire History of the Roman Empire',
+    'Project Gemini: The Missions That Took America to the Moon | Full Documentary',
+    'Claude Monet: The Life of a Painter | Full History Documentary',
+    'The History of Artificial Intelligence | Full Documentary',
+  ]) assert.equal(isRelevantVideo(video('y', title, 0), config), true, title);
+});

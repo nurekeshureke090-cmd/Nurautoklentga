@@ -89,9 +89,12 @@ async function cacheCollection(): Promise<Collection<CacheDocument>> {
 
 export const SHARED_CACHE_TTL_MS = 6 * 3600_000;
 
+// Bump when the relevance filter changes so cached samples filtered by the old rules are not reused.
+const CACHE_VERSION = 'relevance-v2';
+
 export function sharedCacheKey(tool: string, args: Record<string, unknown>): string {
   const sorted = Object.keys(args).sort().map(k => [k, args[k]]);
-  return createHash('sha256').update(JSON.stringify([tool, sorted])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([CACHE_VERSION, tool, sorted])).digest('hex');
 }
 
 /** Returns a cached result or null. Cache failures never block a request. */
