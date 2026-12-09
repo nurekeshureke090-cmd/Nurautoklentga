@@ -685,5 +685,5 @@
     return false;
   });
 
-  console.log('[NurAuto] Flow agent v1.6.0 yuklandi:', location.href);
+  console.log('[NurAuto] Flow agent v1.6.1 yuklandi:', location.href);
 })();
