@@ -309,7 +309,7 @@ export default function UnifiedStudioPage() {
       setProgress('Ovoz va rasmlar vaqti tekshirilmoqda…');
       await writes.current;
       const result = await buildSynchronizedTimeline(current.script, current.voiceover, current.image, measureAudioDuration, audioFileUrl, imageFileUrl);
-      const withMotion = { ...result, frames: applyFilmLook(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), filmLookForNiche(current.niche)) };
+      const withMotion = { ...result, frames: applyFilmLook(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), filmLookForNiche(current.niche, current.filmLook)) };
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
       const video = await mp4.start({ frames: withMotion.frames, audioTracks: withMotion.audio, fps: current.niche === 'vault_verse' ? 25 : 24, width: current.niche === 'vault_verse' ? 1920 : 1280, height: current.niche === 'vault_verse' ? 1080 : 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
@@ -327,6 +327,13 @@ export default function UnifiedStudioPage() {
     setTimeline(null);
     if (mp4.url) setVideoOutdated(true);
     void update({ motionFrames: enabled ? [...new Set([...selected, num])].sort((a, b) => a - b) : selected.filter(n => n !== num) }).catch(() => {});
+  };
+
+  const changeFilmLook = (enabled: boolean) => {
+    if (!workRef.current || busy || matching || operation.current || storageError) return;
+    setTimeline(null);
+    if (mp4.url) setVideoOutdated(true);
+    void update({ filmLook: enabled }).catch(() => {});
   };
 
   const changeCards = (cards: CinematicCardSelection[]) => {
@@ -364,6 +371,7 @@ export default function UnifiedStudioPage() {
   const motionSlots = work?.image?.orderVerified ? imageOrderSlots(work.image, work.script ?? null) : null;
   const selectedMotion = work?.motionFrames ?? [];
   const sampleNum = previewPosition && selectedMotion.includes(previewPosition) ? previewPosition : selectedMotion[0];
+  const filmOn = !!work && !!filmLookForNiche(work.niche, work.filmLook);
   const sampleSlot = sampleNum ? motionSlots?.[sampleNum - 1] : undefined;
   const partialImage = work && !work.image && work.script && work.prompts && work.media.length ? buildFlowResults(work.prompts, new Map(work.media.map((m) => [m.id, m])), work.script) : null;
   return <div className="mx-auto max-w-5xl space-y-6 pb-16">
@@ -426,7 +434,8 @@ export default function UnifiedStudioPage() {
       {work.image && work.image.complete !== false && <section className="space-y-4"><div className={`${section} space-y-2`}><p className="text-xs font-bold text-yellow-400">05 · MOSLASH VA VIDEO</p><p className="text-sm text-gray-300">AI rasm mazmunini ovoz matniga moslaydi. Natija taxminiy; tartib tasdiqlangach ixtiyoriy harakatni tanlab, videoni yig‘ing.</p></div><ImageOrderReview image={work.image} script={work.script ?? null} voiceoverOverride={work.voiceover ?? null} onBusyChange={setMatching} disabled={!!busy} onChange={(image) => { setTimeline(null); setPreviewPosition(null); if (mp4.url) setVideoOutdated(true); void update({ image, motionFrames: [], cinematicCards: [] }).catch(() => {}); }}/>
         {motionSlots && <StudioCinematicCards key={work.id} slots={motionSlots} selections={work.cinematicCards ?? []} motionFrames={selectedMotion} disabled={!!busy || matching || !!storageError} onChange={changeCards} onAutoSelect={autoCards}/>}
         {motionSlots && <div className={`${section} space-y-4`}>
-          <div><p className="text-xs font-bold text-yellow-400">06 · HUJJATLI KADR HARAKATI</p><h2 className="mt-1 text-lg font-bold text-white">Ayrim rasmlarga yengil aylanish</h2><p className="mt-1 text-sm text-gray-400">Obyekt markazda joylashgan rasmlarni tanlang. Rasmning markazi va xira foni turlicha siljiydi; bu taxminiy 2.5D effekt. Obyekt aniq ajratilmaydi, orqa tomoni yaratilmaydi va bu haqiqiy 180° 3D aylanish emas. Qolgan kadrlar avvalgidek qoladi.</p></div>
+          <div><p className="text-xs font-bold text-yellow-400">06 · HUJJATLI KADR HARAKATI</p><h2 className="mt-1 text-lg font-bold text-white">Ayrim rasmlarga yengil aylanish</h2><p className="mt-1 text-sm text-gray-400">Obyekt markazda joylashgan rasmlarni tanlang. Rasmning markazi va xira foni turlicha siljiydi; bu taxminiy 2.5D effekt. Obyekt aniq ajratilmaydi, orqa tomoni yaratilmaydi va bu haqiqiy 180° 3D aylanish emas.</p></div>
+          <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${filmOn ? 'border-yellow-400 bg-yellow-400/5' : 'border-white/10'}`}><input type="checkbox" className="mt-1" checked={filmOn} disabled={!!busy || matching || !!storageError} onChange={e => changeFilmLook(e.target.checked)}/><span><span className="block text-sm font-semibold text-white">Arxiv film VFX — barcha kadrlarga</span><span className="block text-xs text-gray-400">Har bir rasm Ken Burns (sekin surilish va yaqinlashish), sepiya, proyektor miltillashi, kadr titrashi, film donadorligi, chiziq va changlar, vinyetka bilan chiqadi; kadrlar bir-biriga eriydi (dissolve). O‘tishlar ovozdagi o‘z vaqtida boshlanadi.</span></span></label>
           <p className="text-xs text-gray-300">Tanlangan: {selectedMotion.length} ta. Harakat ovoz vaqtini va rasm tartibini o‘zgartirmaydi.</p>
           <div className="grid max-h-80 grid-cols-2 gap-3 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4">
             {motionSlots.map((slot, index) => {
@@ -438,7 +447,7 @@ export default function UnifiedStudioPage() {
               </label>;
             })}
           </div>
-          {sampleSlot && sampleNum && <div className="space-y-2"><p className="text-xs text-gray-300">#{sampleNum} kadr harakatini sinash (ovozsiz namuna)</p><RemotionPreview key={`${work.id}-${sampleNum}`} frames={[{ num: sampleNum, prompt: sampleSlot.prompt, src: imageFileUrl(sampleSlot.src), startSec: 0, durationSec: 3.5, sceneNum: sampleSlot.part, motion: 'perspective-sweep' }]} aspectRatio="16:9" subtitles={false}/></div>}
+          {sampleSlot && sampleNum && <div className="space-y-2"><p className="text-xs text-gray-300">#{sampleNum} kadr harakatini sinash (ovozsiz namuna)</p><RemotionPreview key={`${work.id}-${sampleNum}`} frames={[{ num: sampleNum, prompt: sampleSlot.prompt, src: imageFileUrl(sampleSlot.src), startSec: 0, durationSec: 3.5, sceneNum: sampleSlot.part, motion: 'perspective-sweep', ...(filmOn ? { look: 'archival-film' as const } : {}) }]} aspectRatio="16:9" subtitles={false}/></div>}
           <div className="flex flex-wrap gap-2"><button className="btn btn-secondary" disabled={!!busy || matching || !!storageError} onClick={() => void prepareTimeline('preview')}>Ovoz bilan oldindan ko‘rish</button><button className="btn btn-primary" disabled={!!busy || matching || !!storageError} onClick={() => void prepareTimeline('export')}>{mp4.url ? 'MP4 qayta yig‘ish' : 'Videoni yig‘ish'}</button></div>
         </div>}
         {mp4.state.stage === 'error' && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{mp4.state.message}</p>}

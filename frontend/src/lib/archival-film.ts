@@ -34,8 +34,35 @@ export function kenBurns(frame: number, durationInFrames: number, index: number)
 
 /** Sepia grade with a subtle projector brightness flicker. */
 export function filmGrade(frame: number): string {
-  const flicker = 1 + noise2D('flicker', frame / 2.5, 0) * 0.045;
-  return `sepia(0.45) contrast(1.12) saturate(0.8) brightness(${flicker.toFixed(3)})`;
+  const flicker = 1 + noise2D('flicker', frame / 2.5, 0) * 0.07;
+  return `sepia(0.5) contrast(1.15) saturate(0.78) brightness(${flicker.toFixed(3)})`;
+}
+
+/** Projector gate weave: the whole picture jitters by a pixel or two. */
+export function gateWeave(frame: number): string {
+  const x = noise2D('weave-x', frame / 3, 0) * 1.6;
+  const y = noise2D('weave-y', 0, frame / 3) * 2.2;
+  return `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;
+}
+
+/** Frames the next shot fades in over the previous one (film dissolve). */
+export const FILM_DISSOLVE_FRAMES = 12;
+
+/**
+ * Opacity of a shot with a film dissolve: it fades in over `fadeIn` frames
+ * (on top of the previous shot, which keeps playing underneath) and only fades
+ * out to black when nothing follows it (`fadeOut`).
+ */
+export function dissolveOpacity(frame: number, durationInFrames: number, fadeIn: number, fadeOut: number): number {
+  const inPart = fadeIn > 0 ? clamp01(frame / fadeIn) : 1;
+  const outPart = fadeOut > 0 ? clamp01((durationInFrames - frame) / fadeOut) : 1;
+  return Math.min(inPart, outPart);
+}
+
+/** A short projector light burn on some cuts (every 4th shot). */
+export function cutFlash(frame: number, index: number): number {
+  if (index === 0 || index % 4 !== 0 || frame > 6) return 0;
+  return 0.32 * (1 - frame / 6);
 }
 
 /** Grain texture offset jumps every frame so the grain "boils" like film. */
@@ -77,7 +104,11 @@ export function applyFilmLook<T extends object>(frames: T[], look: FilmLook | un
   return look ? frames.map((frame) => ({ ...frame, look })) : frames.map((frame) => ({ ...frame }));
 }
 
-/** Niches whose montage uses the archival film look by default. */
-export function filmLookForNiche(niche: string | undefined): FilmLook | undefined {
-  return niche === 'entire_history' ? 'archival-film' : undefined;
+/**
+ * Studio montage look: the archival film VFX is on for every documentary
+ * niche unless the user switched it off; 2D animation stays clean by default.
+ */
+export function filmLookForNiche(niche: string | undefined, enabled?: boolean): FilmLook | undefined {
+  const on = enabled ?? niche !== 'vault_verse';
+  return on ? 'archival-film' : undefined;
 }
