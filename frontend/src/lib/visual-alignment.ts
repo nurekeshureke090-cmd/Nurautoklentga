@@ -1,5 +1,6 @@
 import type { ImageGenerationResponse, Script, VoiceoverResponse } from '@/types';
 import { imageOrderSlots } from './image-order';
+import { repairImageOrder } from './order-repair';
 import { narrationOf, scriptSignature } from './synchronized-timeline';
 
 export type VisualTarget = { id: number; text: string; prompt: string };
@@ -133,7 +134,7 @@ export async function aiOrderImages(options: {
   descriptions.sort((a, b) => a.id - b.id);
   if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
   const data = await post({ action: 'match', provider, key, targets, descriptions });
-  const ids = data.imageIdsBySlot;
-  if (!Array.isArray(ids) || ids.length !== sources.length || ids.some((id: unknown) => !Number.isInteger(id) || (id as number) < 1 || (id as number) > sources.length) || new Set(ids).size !== sources.length) throw new Error('AI noto‘g‘ri tartib qaytardi. Mavjud rasmlar o‘zgartirilmadi.');
-  return ids.map((id: number) => id - 1);
+  const fixed = repairImageOrder(data.imageIdsBySlot, sources.length);
+  if (!fixed) throw new Error('AI noto‘g‘ri tartib qaytardi. Mavjud rasmlar o‘zgartirilmadi.');
+  return fixed.ids.map((id) => id - 1);
 }

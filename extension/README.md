@@ -54,3 +54,10 @@ Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limid
 - Ketma-ket 4-xatodan keyin to‘xtaydi va saytda aniq xato ko‘rsatadi (nechta rasm olingani bilan).
 - Galereyani aylantirib qarash endi kamdan-kam (eng ko‘pi 90 s da bir, faqat yangi rasm ko‘rinmaganda). Siz sahifani aylantirayotgan/bosayotgan bo‘lsangiz (oxirgi 10 s), kengaytma aylantirmaydi va joyingizni o‘zgartirmaydi.
 - Sayt 1.6.3 dan eski Chrome kengaytmasi bilan Flow ishini boshlamaydi.
+
+## 1.7.0: Rasmlar raqami bo‘yicha o‘z kadriga tushadi
+
+- Flow har rasm oldidan yozadigan `#NN` raqami o‘qiladi va rasm aynan shu kadrga beriladi. Flow rasmlarni qanday tartibda ko‘rsatmasin (galereya yangidan eskiga), ketma-ketlik buzilmaydi. Raqamsiz rasm birinchi bo‘sh kadrga tushadi.
+- Bir rasmning galereya va suhbatdagi turli o‘lchamli nusxalari ko‘rinishi bo‘yicha (dHash) tanib olinadi va ikkinchi kadrga tushmaydi.
+- «Flow’dan qolgan rasmlarni olish» ham raqamni hisobga oladi.
+- Xatodan keyingi qayta so‘rov aynan yetishmayotgan raqamlarni sanaydi.

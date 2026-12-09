@@ -202,7 +202,7 @@ export function extensionVersion(): string | null {
 }
 
 /** Chrome Flow Bridge version shipped in /extension/nurauto-flow-extension.zip. */
-export const CHROME_BRIDGE_VERSION = '1.6.3';
+export const CHROME_BRIDGE_VERSION = '1.7.0';
 /** Versiyali fayl nomi: brauzer/CDN eski ZIP'ni keshdan bermaydi, yuklangan fayl nomida versiya ko‘rinadi. */
 export const CHROME_BRIDGE_ZIP = `/extension/nurauto-flow-extension-v${CHROME_BRIDGE_VERSION}.zip`;
 
