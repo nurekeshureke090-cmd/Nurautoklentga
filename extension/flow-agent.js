@@ -382,18 +382,37 @@
     return null;
   }
 
+  // Flow sahifasida generatsiya natijalaridan tashqari ham rasmlar bor:
+  // bosh sahifa/yangi loyiha bannerlari, namunaviy (masalan, kigiz klaviatura)
+  // rasmlar, ikonkalar. Ular «yangi rasm» deb olinib, saytga noto'g'ri rasm
+  // saqlanardi. NurAuto faqat 16:9 rasm so'raydi, shuning uchun faqat
+  // yuklangan, kengligi ≥ 320 px va nisbati ~16:9 bo'lgan, statik bo'lmagan
+  // rasmlarni olamiz.
+  const MIN_RATIO = 1.45, MAX_RATIO = 2.1;
+  function isStaticAsset(src) {
+    if (/^data:/i.test(src)) return true;
+    let decoded = src;
+    try { decoded = decodeURIComponent(src); } catch {}
+    return /\/_next\/static\/|gstatic\.com|\/static\/|\.svg(?:[?#]|$)|\/icons?\//i.test(decoded);
+  }
+  function isGeneratedResultImage(img, src) {
+    if (!src || isStaticAsset(src)) return false;
+    if (!img.complete || !img.naturalWidth || !img.naturalHeight) return false;
+    if (img.naturalWidth < 320) return false;
+    const ratio = img.naturalWidth / img.naturalHeight;
+    if (ratio < MIN_RATIO || ratio > MAX_RATIO) return false;
+    // Ikonka/avatar sifatida juda kichik ko'rsatilgan rasm natija emas
+    const rect = img.getBoundingClientRect();
+    if (rect.width && rect.width < 120) return false;
+    return true;
+  }
+
   function getGeneratedImageUrls() {
     const urls = [];
     const imgs = document.querySelectorAll('img[src]');
     for (const img of imgs) {
       const src = img.currentSrc || img.src || img.getAttribute('src');
-      if (!src || src.startsWith('data:image/svg')) continue;
-      const rect = img.getBoundingClientRect();
-      const w = img.naturalWidth || rect.width;
-      const h = img.naturalHeight || rect.height;
-      if (w >= 180 && h >= 100 && !urls.includes(src)) {
-        urls.push(src);
-      }
+      if (isGeneratedResultImage(img, src) && !urls.includes(src)) urls.push(src);
     }
     return urls;
   }
@@ -685,5 +704,5 @@
     return false;
   });
 
-  console.log('[NurAuto] Flow agent v1.6.1 yuklandi:', location.href);
+  console.log('[NurAuto] Flow agent v1.6.2 yuklandi:', location.href);
 })();

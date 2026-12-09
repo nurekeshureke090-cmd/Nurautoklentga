@@ -1,5 +1,5 @@
 /**
- * NurAuto Flow Bridge — orkestrator (v1.6.1).
+ * NurAuto Flow Bridge — orkestrator (v1.6.2).
  *
  * Barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
  * yuboradi, 20 talik limitdan so'ng avtomatik "Next (8 tadan davom et)" yuborib,
@@ -220,10 +220,27 @@ async function findJobStateFor(ids) {
     .find((s) => Array.isArray(s.itemIds) && ids.every((id) => s.itemIds.includes(id))) || null;
 }
 
+// Ikkinchi himoya: o'qilgan rasm 16:9 ga yaqin bo'lmasa (Flow'ning namunaviy
+// yoki UI rasmi), uni natija deb qabul qilmaymiz.
+async function looksLikeResult(base64) {
+  if (typeof createImageBitmap !== 'function') return true;
+  try {
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const bmp = await createImageBitmap(new Blob([bytes]));
+    const ok = bmp.width >= 320 && bmp.width / bmp.height >= 1.45 && bmp.width / bmp.height <= 2.1;
+    bmp.close?.();
+    return ok;
+  } catch { return true; }
+}
+
 async function readFlowImage(tabId, src) {
   let res = await chrome.tabs.sendMessage(tabId, { type: 'FLOW_FETCH_IMAGE', src }).catch(() => null);
   if (!res?.ok || !res.base64) res = await fetchObservedImage(src);
-  return res?.ok && res.base64 ? res : null;
+  if (!res?.ok || !res.base64) return null;
+  if (!(await looksLikeResult(res.base64))) return { ok: false, notResult: true };
+  return res;
 }
 
 async function runJob(jobId, items, emit, customMasterPrompt) {
@@ -310,7 +327,8 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
       if (!targetItem) break;
 
       const imgRes = await readFlowImage(tab.id, src);
-      if (!imgRes) {
+      if (imgRes?.notResult) { baselineKeys.add(key); continue; } // Flow UI/namunaviy rasm
+      if (!imgRes?.ok) {
         const failures = (fetchFailures.get(key) || 0) + 1;
         fetchFailures.set(key, failures);
         // Bitta rasmli ish (masalan, miniatyura): Flow bir rasmni galereyada
@@ -528,7 +546,7 @@ async function resumeJob(jobId, missingIds, knownHashes, emit) {
       if (excludeKeys.has(key) || seenKeys.has(key)) continue;
       seenKeys.add(key);
       const img = await readFlowImage(tab.id, src);
-      if (!img) continue;
+      if (!img?.ok) continue;
       const hash = await sha256Text(img.base64);
       if (excludeHashes.has(hash) || seenHashes.has(hash)) continue;
       seenHashes.add(hash);
@@ -587,8 +605,7 @@ async function recoverVisibleImages(jobId, emit) {
     for (const src of sources) {
       if (count >= 6) break;
       if (state.cancelled) break;
-      let result = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_FETCH_IMAGE', src }).catch(() => null);
-      if (!result?.ok || !result.base64) result = await fetchObservedImage(src);
+      const result = await readFlowImage(tab.id, src);
       if (state.cancelled) break;
       if (!result?.ok || !result.base64 || !/^image\/(png|jpeg|webp|gif)$/i.test(result.mimeType || '') || result.base64.length > 15 * 1024 * 1024 * 4 / 3 + 8) continue;
       chars += result.base64.length;

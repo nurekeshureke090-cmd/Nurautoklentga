@@ -202,7 +202,7 @@ export function extensionVersion(): string | null {
 }
 
 /** Chrome Flow Bridge version shipped in /extension/nurauto-flow-extension.zip. */
-export const CHROME_BRIDGE_VERSION = '1.6.0';
+export const CHROME_BRIDGE_VERSION = '1.6.2';
 
 function versionAtLeast(version: string, min: string): boolean {
   const a = version.split('.').map(Number), b = min.split('.').map(Number);
