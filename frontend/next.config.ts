@@ -39,6 +39,11 @@ const nextConfig: NextConfig = {
   },
   headers: async () => [
     {
+      // Kengaytma ZIP'i har yangilanishda o'zgaradi: eski nusxa keshdan berilmasin.
+      source: "/extension/:file*",
+      headers: [{ key: "Cache-Control", value: "no-store, max-age=0" }],
+    },
+    {
       source: "/(.*)",
       headers: [
         { key: "X-Content-Type-Options", value: "nosniff" },
