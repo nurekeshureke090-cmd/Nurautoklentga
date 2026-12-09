@@ -21,6 +21,8 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   const [info, setInfo] = useState('');
   const [candidates, setCandidates] = useState<FlowMedia[]>([]);
   const cancel = useRef<(() => void) | null>(null);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { if (localError) noticeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [localError]);
   // Only reset editor on a new concept; not on an ordinary text or image save.
   useEffect(() => { setPrompt(work.thumbnail?.prompt ?? ''); setPrimary(work.thumbnail?.textOverlay?.primary ?? ''); setSecondary(work.thumbnail?.textOverlay?.secondary ?? ''); }, [work.id, Boolean(work.thumbnail)]);
   const draft = (base: Thumbnail): Thumbnail => ({ ...base, prompt, textOverlay: { primary, secondary } });
@@ -152,11 +154,16 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
     setLocalError('');
     try { await downloadStudioThumbnail(draft(thumb)); } catch (e) { setLocalError(e instanceof Error ? e.message : 'Miniatyura yuklanmadi.'); }
   };
-  return <section id="miniatyura" className="scroll-mt-20 space-y-4 rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6" aria-label="Miniatyura">
-    <div><p className="text-xs font-bold text-yellow-400">MINIATYURA · SHU ISH JOYIDA</p><h2 className="mt-1 text-lg font-bold text-white">Video muqovasini tayyorlash</h2><p className="mt-1 text-sm text-gray-400">Konsept, rasm, matn va yuklab olish — shu yerda. Mavjud ish va boshqa bo‘limlardagi ma’lumotlar o‘zgarmaydi.</p></div>
-    {localError && <p role="alert" className="text-sm text-red-300">{localError}</p>}
+  // Xabarlar tugmalar yonida chiqadi: bo‘lim boshida bo‘lsa, foydalanuvchi
+  // tugmani bosgandan keyin ekranda hech narsa o‘zgarmagandek ko‘rinardi.
+  const notices = <div ref={noticeRef} className="space-y-2">
+    {localError && <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200">{localError}</p>}
     {info && <p role="status" className="text-sm text-emerald-300">{info}</p>}
     {active && <div role="status" className="space-y-2 rounded-xl border border-yellow-400/20 bg-yellow-400/5 p-3 text-sm text-yellow-100"><p>{progress}</p><p className="text-xs text-gray-400">To‘xtatish brauzerdagi kutishni yakunlaydi; yuborilgan so‘rov tashqi xizmatda davom etishi mumkin.</p><button type="button" className="btn btn-secondary" onClick={() => cancel.current?.()} disabled={!cancel.current}>Miniatyura ishini to‘xtatish</button></div>}
+  </div>;
+  return <section id="miniatyura" className="scroll-mt-20 space-y-4 rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6" aria-label="Miniatyura">
+    <div><p className="text-xs font-bold text-yellow-400">MINIATYURA · SHU ISH JOYIDA</p><h2 className="mt-1 text-lg font-bold text-white">Video muqovasini tayyorlash</h2><p className="mt-1 text-sm text-gray-400">Konsept, rasm, matn va yuklab olish — shu yerda. Mavjud ish va boshqa bo‘limlardagi ma’lumotlar o‘zgarmaydi.</p></div>
+    {!thumb && notices}
     {!thumb ? <div className="space-y-3"><p className="text-sm text-gray-300">AI konsepti tayyorlashingiz yoki prompt va matnni o‘zingiz yozishingiz mumkin.</p><div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" disabled={disabled || !work.idea || !work.research || !work.analysis} onClick={concept}>AI konseptini yaratish</button><button type="button" className="btn btn-secondary" disabled={disabled} onClick={makeDraft}>Qo‘lda boshlash</button></div>{(!work.idea || !work.research || !work.analysis) && <p className="text-xs text-gray-400">AI konsept uchun g‘oya va tadqiqot kerak. Qo‘lda boshlash uchun ular shart emas.</p>}</div> : <>
       <p className="text-sm text-gray-300">{thumb.concept}</p>
       <div className="relative aspect-video overflow-hidden rounded-xl bg-black/50" style={{ background: `linear-gradient(135deg, ${thumb.colors?.primary || '#111827'}, ${thumb.colors?.secondary || '#1f2937'})` }}>
@@ -169,6 +176,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       <p className="text-xs text-gray-400">Matn yangi rasm so‘rovi bilan AI’ga beriladi; sayt keyin ustiga yozmaydi. AI imlosini tekshiring. Mavjud rasm o‘zgarmaydi.</p>
       <div className="flex flex-wrap items-center gap-2"><button type="button" className="btn btn-secondary" disabled={disabled} onClick={save}>Matn va promptni saqlash</button></div>
       <div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" disabled={disabled || !!work.thumbnailFlowStarted} onClick={onFlow}>Flow’da miniatyura yaratish</button><button type="button" className="btn btn-secondary" disabled={disabled} onClick={direct}>Shu yerda rasm yaratish</button><label className={`btn btn-secondary ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>Rasm yuklash<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={disabled} onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; upload(file); }}/></label><button type="button" className="btn btn-secondary" disabled={!thumb.imageUrl || disabled} onClick={() => void download()}>PNG yuklab olish</button></div>
+      {notices}
       {work.thumbnailFlowStarted && <button type="button" className="btn btn-secondary" disabled={disabled} onClick={recover}>Flow’dan mavjud rasmlarni olish</button>}
       {work.thumbnailFlowStarted && <button type="button" className="btn btn-secondary" disabled={disabled} onClick={() => {
         if (!window.confirm('Yangi Flow so‘rovi yuborishga ruxsat berasizmi? Oldingi so‘rov hali ishlayotgan bo‘lishi mumkin va yangi so‘rov qo‘shimcha kvota yoki xarajat sarflaydi. Mavjud miniatyura saqlanadi.')) return;
