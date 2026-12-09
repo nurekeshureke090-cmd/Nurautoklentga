@@ -47,3 +47,10 @@ Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limid
 
 - Flow sahifasidagi banner/namunaviy rasmlar (masalan, kigiz klaviatura) yangi natija deb olinardi. Endi faqat yuklangan, eni ≥ 320 px, nisbati ~16:9 bo‘lgan, statik bo‘lmagan rasmlar olinadi; o‘qilgan rasm baytlari ham qayta tekshiriladi.
 - Sayt 1.6.2 dan eski Chrome kengaytmasi bilan Flow ishini boshlamaydi.
+
+## 1.6.3: Flow xatosida to‘g‘ri qayta urinish, sahifa o‘z-o‘zidan aylanmaydi
+
+- Flow chatda «Что-то пошло не так. Повторите попытку.» chiqsa, kengaytma buni taniydi: 30 s, 60 s, 90 s kutadi va qolgan rasmlarni raqami va prompti bilan (8 tadan) qayta so‘raydi. Bo‘sh «continue/next» yuborilmaydi. Kutish paytida Flow o‘zi tiklansa, qayta yubormaydi.
+- Ketma-ket 4-xatodan keyin to‘xtaydi va saytda aniq xato ko‘rsatadi (nechta rasm olingani bilan).
+- Galereyani aylantirib qarash endi kamdan-kam (eng ko‘pi 90 s da bir, faqat yangi rasm ko‘rinmaganda). Siz sahifani aylantirayotgan/bosayotgan bo‘lsangiz (oxirgi 10 s), kengaytma aylantirmaydi va joyingizni o‘zgartirmaydi.
+- Sayt 1.6.3 dan eski Chrome kengaytmasi bilan Flow ishini boshlamaydi.

@@ -1,5 +1,5 @@
 /**
- * flow.google.com ichida ishlaydigan content script (v1.6.0).
+ * flow.google.com ichida ishlaydigan content script (v1.6.3).
  *
  * Bosh sahifadagi "+ Новый проект" ("+ New project") tugmasini avtomatik
  * bosadi, barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
@@ -467,6 +467,24 @@
     return out.slice(0, 4);
   }
 
+  // Foydalanuvchi sahifani o'zi aylantirayotgan/bosayotgan bo'lsa, biz
+  // galereyani aylantirmaymiz — aks holda sahifa qo'lidan "tortib olinadi".
+  let lastUserInputAt = 0;
+  for (const ev of ['wheel', 'mousedown', 'keydown', 'touchstart', 'touchmove']) {
+    window.addEventListener(ev, (e) => { if (e.isTrusted) lastUserInputAt = Date.now(); }, { capture: true, passive: true });
+  }
+  const userIsActive = () => Date.now() - lastUserInputAt < 10000;
+
+  // Flow chatidagi xato javoblari ("Что-то пошло не так. Повторите попытку.").
+  // Har bir xato alohida xabar bo'lgani uchun sonini sanaymiz: son oshsa —
+  // yangi xato keldi.
+  const CHAT_FAILURE_RE = /что-то пошло не так|something went wrong|failed to generate|generation failed|could not generate|не удалось создать|ошибка генерации/gi;
+  function countFailures() {
+    const text = document.body?.innerText || '';
+    const m = text.match(CHAT_FAILURE_RE);
+    return m ? m.length : 0;
+  }
+
   async function collectAllImageUrls() {
     const seen = [];
     const add = () => { for (const u of getGeneratedImageUrls()) if (!seen.includes(u)) seen.push(u); };
@@ -479,17 +497,25 @@
       add();
     }
 
+    // Aylantirish faqat foydalanuvchi sahifaga tegmayotganda; u tegsa darhol
+    // to'xtaymiz va joyini qaytaramiz.
+    if (userIsActive()) return seen;
     for (const box of scrollableImageContainers()) {
       const original = box.scrollTop;
       const step = Math.max(200, Math.floor(box.clientHeight * 0.8));
-      for (let top = 0, i = 0; i < 80; i++, top += step) {
-        box.scrollTop = top;
-        await sleep(350);
-        add();
-        if (top >= box.scrollHeight - box.clientHeight) break;
+      try {
+        for (let top = 0, i = 0; i < 80; i++, top += step) {
+          if (userIsActive()) break;
+          box.scrollTop = top;
+          await sleep(250);
+          add();
+          if (top >= box.scrollHeight - box.clientHeight) break;
+        }
+      } finally {
+        if (!userIsActive()) box.scrollTop = original;
       }
-      box.scrollTop = original;
-      await sleep(200);
+      if (userIsActive()) break;
+      await sleep(150);
     }
     return seen;
   }
@@ -667,13 +693,14 @@
         urls: getGeneratedImageUrls(),
         generating: isFlowGenerating(),
         question: detectQuestion(),
+        failures: countFailures(),
       });
       return false;
     }
 
     if (msg?.type === 'FLOW_DEEP_SNAPSHOT') {
       collectAllImageUrls()
-        .then((urls) => respond({ ok: true, urls, generating: isFlowGenerating(), question: detectQuestion() }))
+        .then((urls) => respond({ ok: true, urls, generating: isFlowGenerating(), question: detectQuestion(), failures: countFailures() }))
         .catch((err) => respond({ ok: false, error: err?.message || String(err) }));
       return true;
     }
@@ -704,5 +731,5 @@
     return false;
   });
 
-  console.log('[NurAuto] Flow agent v1.6.2 yuklandi:', location.href);
+  console.log('[NurAuto] Flow agent v1.6.3 yuklandi:', location.href);
 })();
