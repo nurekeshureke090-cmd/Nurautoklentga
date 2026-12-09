@@ -10,6 +10,37 @@ const GLOBAL_EXCLUDED = [
 
 const lower = (s: string) => s.toLocaleLowerCase();
 
+/**
+ * "How I made it with AI" / tutorial videos: they borrow a niche's words ("documentary",
+ * "history") but are about the tool, not the topic. Checked on the title only.
+ */
+const AI_TUTORIAL_TERMS = [
+  "tutorial", "tutorials", "plugin", "free method", "full method", "step by step", "step-by-step", "faceless",
+  "youtube automation", "make money", "chatgpt", "chat gpt", "openai", "midjourney", "elevenlabs", "eleven labs",
+  "invideo", "capcut", "heygen", "pictory", "stable diffusion", "leonardo ai", "nano banana", "google flow",
+  "text to video", "text-to-video", "image to video", "image-to-video", "ai video", "ai videos", "ai documentary",
+  "ai documentaries", "ai generated", "ai-generated", "ai animation", "ai animations", "ai tool", "ai tools",
+  "ai voice", "ai prompt", "ai prompts", "with ai", "using ai", "ai can", "claude ai", "claude code", "gemini ai",
+  "gpt-4", "gpt-4o", "gpt-5", "prompt", "prompts",
+];
+/** Tool names that are also ordinary words (Claude Monet, Project Gemini): only with a making/tutorial signal. */
+const AI_TOOL_NAMES = ["claude", "gemini", "sora", "veo", "kling", "runway", "grok", "gpt", "copilot", "perplexity", "ai"];
+const MAKING_SIGNALS = [
+  "i made", "we made", "how i made", "how to make", "how to create", "make", "makes", "making", "create", "creates",
+  "creating", "generate", "generates", "generated", "generator", "skill", "viral", "free", "workflow", "animation",
+  "course", "guide", "method", "setup", "install", "full tutorial", "netflix style",
+];
+const SELF_MADE = /(^|[^\p{L}])(i|we) (just )?(made|created|built|generated)([^\p{L}]|$)/u;
+const MEDIA_WORDS = ["video", "videos", "documentary", "documentaries", "channel", "animation", "film", "movie"];
+
+/** True for "I made a viral documentary with Claude / Gemini (free method)" style titles. */
+export function isAiTutorialTitle(title: string): boolean {
+  const t = lower(title ?? "");
+  if (AI_TUTORIAL_TERMS.some((term) => hasTerm(t, term))) return true;
+  if (AI_TOOL_NAMES.some((name) => hasTerm(t, name)) && MAKING_SIGNALS.some((s) => hasTerm(t, s))) return true;
+  return SELF_MADE.test(t) && MEDIA_WORDS.some((w) => hasTerm(t, w));
+}
+
 /** Share of letters that are Latin (incl. accents). Titles in other scripts are off-language. */
 export function latinShare(text: string): number {
   const letters = text.match(/\p{L}/gu) ?? [];
@@ -32,6 +63,7 @@ export function isRelevantVideo(
   const text = lower(`${title} ${video.description ?? ""}`);
   const titleLower = lower(title);
   if (["en", "es", "fr", "de", "pt", "it"].includes(config.language) && latinShare(title) < 0.85) return false;
+  if (isAiTutorialTitle(title)) return false;
   for (const term of [...GLOBAL_EXCLUDED, ...(config.excludedTerms ?? [])]) {
     if (hasTerm(titleLower, term)) return false;
   }
