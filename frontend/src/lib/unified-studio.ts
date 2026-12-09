@@ -26,6 +26,8 @@ export interface StudioWork {
   prompts?: FlowItem[];
   media: FlowMedia[];
   image?: ImageGenerationResponse;
+  /** Archival film VFX on the montage; undefined = niche default (on except 2D animation). */
+  filmLook?: boolean;
   thumbnail?: Thumbnail;
   thumbnailVersions?: Thumbnail[];
   thumbnailImageSource?: string;

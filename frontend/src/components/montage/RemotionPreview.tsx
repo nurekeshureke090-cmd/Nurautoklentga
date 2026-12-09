@@ -15,7 +15,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
 import { cinematicCardMotion, type CinematicCard } from '@/lib/cinematic-card';
 import { perspectiveBackground, perspectiveSweep, type DocumentaryMotion } from '@/lib/documentary-motion';
-import { GRAIN_SVG, VIGNETTE, dust, filmGrade, grainOffset, kenBurns, scratches, type FilmLook } from '@/lib/archival-film';
+import { FILM_DISSOLVE_FRAMES, GRAIN_SVG, VIGNETTE, cutFlash, dissolveOpacity, dust, filmGrade, gateWeave, grainOffset, kenBurns, scratches, type FilmLook } from '@/lib/archival-film';
 
 export interface MontageFrameItem {
   /** Global kadr raqami (#01, #02 ...) */
@@ -69,12 +69,17 @@ function FrameShot({
   subscribeReminder,
   isReminder,
   subtitles,
+  fadeIn = 0,
+  fadeOut = 0,
 }: {
   item: MontageFrameItem;
   index: number;
   subscribeReminder: boolean;
   isReminder: boolean;
   subtitles: boolean;
+  /** Film dissolve: frames to fade in over the previous shot / out to black. */
+  fadeIn?: number;
+  fadeOut?: number;
 }) {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
@@ -88,10 +93,15 @@ function FrameShot({
   const grain = film ? grainOffset(frame) : null;
   const shotFrames = frameRange(item.startSec, item.durationSec, fps).durationInFrames;
   const fade = Math.min(8, Math.max(0.25, durationInFrames / 3));
-  const opacity = interpolate(frame, [0, fade, durationInFrames - fade, durationInFrames], [0, 1, 1, 0], {
+  // Film shots dissolve into each other (the previous shot keeps playing
+  // underneath); other shots keep the old fade through black.
+  const opacity = film ? dissolveOpacity(frame, durationInFrames, fadeIn, fadeOut) : interpolate(frame, [0, fade, durationInFrames - fade, durationInFrames], [0, 1, 1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
+  // Ken Burns runs over the whole visible time, dissolve tail included.
+  const motionFrames = Math.max(shotFrames, durationInFrames);
+  const flash = film ? cutFlash(frame, index) : 0;
   const cardMotion = cinematicCardMotion(frame, shotFrames, fps);
   const textIn = spring({ frame, fps, config: { damping: 200 } });
   const badge = spring({ frame: frame - durationInFrames * 0.5, fps, config: { damping: 14 } });
@@ -104,13 +114,14 @@ function FrameShot({
         ...(sweep || burns ? { overflow: 'hidden' } : { transform: `scale(${zoom})` }),
       }}
     >
+      <AbsoluteFill style={film ? { transform: gateWeave(frame) } : undefined}>
       {videoSource && item.src ? (
         <Video src={item.src} muted style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade }} />
       ) : item.src ? (
         sweep ? <>
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', filter: grade ? `blur(3px) ${grade}` : 'blur(3px)', transform: perspectiveBackground(frame, shotFrames) }} />
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', transform: perspectiveSweep(frame, shotFrames), transformOrigin: 'center center', filter: grade, maskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)', WebkitMaskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)' }} />
-        </> : <Img src={item.src} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade, ...(burns ? { transform: kenBurns(frame, shotFrames, index), transformOrigin: 'center center' } : {}) }} />
+        </> : <Img src={item.src} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade, ...(burns ? { transform: kenBurns(frame, motionFrames, index), transformOrigin: 'center center' } : {}) }} />
       ) : (
         <AbsoluteFill
           style={{
@@ -132,12 +143,14 @@ function FrameShot({
           </div>
         </AbsoluteFill>
       )}
+      </AbsoluteFill>
 
       {film && grain && <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
         <AbsoluteFill style={{ background: VIGNETTE }} />
-        <Img src={GRAIN_SVG} style={{ position: 'absolute', left: '-10%', top: '-10%', width: '120%', height: '120%', objectFit: 'cover', opacity: 0.22, mixBlendMode: 'overlay', transform: `translate(${grain.x}px, ${grain.y}px)` }} />
+        <Img src={GRAIN_SVG} style={{ position: 'absolute', left: '-10%', top: '-10%', width: '120%', height: '120%', objectFit: 'cover', opacity: 0.28, mixBlendMode: 'overlay', transform: `translate(${grain.x}px, ${grain.y}px)` }} />
         {scratches(frame).map((s, i) => <div key={`s${i}`} style={{ position: 'absolute', top: 0, bottom: 0, left: `${s.left}%`, width: 1.5, background: `rgba(240,230,210,${s.opacity.toFixed(3)})` }} />)}
         {dust(frame).map((d, i) => <div key={`d${i}`} style={{ position: 'absolute', left: `${d.left}%`, top: `${d.top}%`, width: d.size, height: d.size, borderRadius: d.size, background: 'rgba(20,16,10,0.7)' }} />)}
+        {flash > 0 && <AbsoluteFill style={{ backgroundColor: `rgba(255,236,200,${flash.toFixed(3)})` }} />}
       </AbsoluteFill>}
 
       {item.card && <div style={{
@@ -212,6 +225,23 @@ function FrameShot({
   );
 }
 
+/**
+ * Film dissolve plan for shot `i`: the shot stays on screen `tail` extra
+ * frames under the next film shot, which fades in on its own voice cue, so
+ * cut times stay exactly where the narration put them.
+ */
+export function filmDissolve(frames: MontageFrameItem[], i: number, fps: number): { tail: number; fadeIn: number; fadeOut: number } {
+  const item = frames[i];
+  if (item?.look !== 'archival-film') return { tail: 0, fadeIn: 0, fadeOut: 0 };
+  const range = frameRange(item.startSec, item.durationSec, fps);
+  const next = frames[i + 1];
+  const nextRange = next ? frameRange(next.startSec, next.durationSec, fps) : null;
+  const touchesNext = !!next && !!nextRange && next.look === 'archival-film' && nextRange.from <= range.from + range.durationInFrames;
+  const tail = touchesNext && nextRange ? Math.max(0, Math.min(FILM_DISSOLVE_FRAMES, Math.floor(nextRange.durationInFrames / 2)) - Math.max(0, nextRange.from - (range.from + range.durationInFrames))) : 0;
+  const fadeIn = Math.max(1, Math.min(FILM_DISSOLVE_FRAMES, Math.floor(range.durationInFrames / 2)));
+  return { tail, fadeIn, fadeOut: tail > 0 ? 0 : Math.min(FILM_DISSOLVE_FRAMES, Math.floor(range.durationInFrames / 3)) };
+}
+
 export function MontageComposition({ frames, audioTracks = [], aspectRatio, subscribeReminder, reminderFrameIndexes, subtitles }: MontageCompositionProps) {
   const { fps } = useVideoConfig();
 
@@ -221,17 +251,23 @@ export function MontageComposition({ frames, audioTracks = [], aspectRatio, subs
         const range = frameRange(track.startSec, track.durationSec, fps);
         return <Sequence key={`audio-${track.part}-${i}`} {...range}><Audio src={track.src} /></Sequence>;
       })}
-      {frames.map((item, i) => (
-        <Sequence key={`${item.num}-${i}`} {...frameRange(item.startSec, item.durationSec, fps)} premountFor={fps}>
-          <FrameShot
-            item={item}
-            index={i}
-            subscribeReminder={Boolean(subscribeReminder)}
-            isReminder={Boolean(reminderFrameIndexes?.includes(i))}
-            subtitles={Boolean(subtitles)}
-          />
-        </Sequence>
-      ))}
+      {frames.map((item, i) => {
+        const range = frameRange(item.startSec, item.durationSec, fps);
+        const dissolve = filmDissolve(frames, i, fps);
+        return (
+          <Sequence key={`${item.num}-${i}`} from={range.from} durationInFrames={range.durationInFrames + dissolve.tail} premountFor={fps}>
+            <FrameShot
+              item={item}
+              index={i}
+              subscribeReminder={Boolean(subscribeReminder)}
+              isReminder={Boolean(reminderFrameIndexes?.includes(i))}
+              subtitles={Boolean(subtitles)}
+              fadeIn={dissolve.fadeIn}
+              fadeOut={dissolve.fadeOut}
+            />
+          </Sequence>
+        );
+      })}
     </AbsoluteFill>
   );
 }
