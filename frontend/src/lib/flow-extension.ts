@@ -201,6 +201,36 @@ export function extensionVersion(): string | null {
   return meta?.getAttribute('content') ?? null;
 }
 
+/** Chrome Flow Bridge version shipped in /extension/nurauto-flow-extension.zip. */
+export const CHROME_BRIDGE_VERSION = '1.6.0';
+
+function versionAtLeast(version: string, min: string): boolean {
+  const a = version.split('.').map(Number), b = min.split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    const x = a[i] || 0, y = b[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return true;
+}
+
+/**
+ * Old Chrome bridges (≤1.5.0) could not read Flow images that redirect to
+ * storage.googleapis.com ("Flow rasmni o‘qib bo‘lmadi"). Returns the installed
+ * outdated version, or null when up to date / not the Chrome extension
+ * (the Tampermonkey userscript also sets meta name="nurauto-flow-ext").
+ */
+export function outdatedChromeBridge(): string | null {
+  if (typeof document === 'undefined') return null;
+  if (document.querySelector('meta[name="nurauto-flow-ext"]')) return null;
+  const version = document.querySelector('meta[name="nurauto-flow-extension"]')?.getAttribute('content') ?? null;
+  if (!version || !/^\d+\.\d+\.\d+$/.test(version)) return null;
+  return versionAtLeast(version, CHROME_BRIDGE_VERSION) ? null : version;
+}
+
+export function outdatedBridgeMessage(version: string): string {
+  return `Kompyuterda eski Flow Bridge v${version} o‘rnatilgan — u Flow rasmlarini o‘qiy olmaydi. Saytdagi yangi ZIP (v${CHROME_BRIDGE_VERSION}) ni yuklab, chrome://extensions da eskisini o‘chirib yangisini o‘rnating, so‘ng sayt va Flow sahifalarini yangilang.`;
+}
+
 export function pingExtension(timeoutMs = 2000): Promise<boolean> {
   if (typeof window === 'undefined') return Promise.resolve(false);
   if (isExtensionInstalled()) return Promise.resolve(true);
@@ -265,6 +295,11 @@ export function runFlow(
   const promise = new Promise<FlowRunResult>((resolve, reject) => {
     if (typeof window === 'undefined') {
       reject(new Error('Brauzer muhiti kerak'));
+      return;
+    }
+    const outdated = outdatedChromeBridge();
+    if (outdated) {
+      reject(new Error(outdatedBridgeMessage(outdated)));
       return;
     }
 
@@ -385,6 +420,8 @@ export function recoverFlowImages(onCandidate: (media: FlowMedia) => void): { pr
   const jobId = `recover-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   let cancel = () => {};
   const promise = new Promise<number>((resolve, reject) => {
+    const outdated = outdatedChromeBridge();
+    if (outdated) { reject(new Error(outdatedBridgeMessage(outdated))); return; }
     let done = false, count = 0;
     const cleanup = () => { window.removeEventListener('message', onMessage); clearTimeout(timer); };
     const fail = (message: string) => { if (done) return; done = true; cleanup(); reject(new Error(message)); };

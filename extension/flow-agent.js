@@ -1,5 +1,5 @@
 /**
- * flow.google.com ichida ishlaydigan content script (v1.3.0).
+ * flow.google.com ichida ishlaydigan content script (v1.6.0).
  *
  * Bosh sahifadagi "+ Новый проект" ("+ New project") tugmasini avtomatik
  * bosadi, barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
@@ -484,7 +484,7 @@
   }
 
   async function fetchAsBase64(src) {
-    const res = await fetch(src, { credentials: 'include', redirect: 'error', signal: AbortSignal.timeout(15000) });
+    const res = await fetch(src, { credentials: 'include', redirect: 'follow', signal: AbortSignal.timeout(20000) });
     if (!res.ok) throw new Error('Media yuklanmadi');
     const blob = await res.blob();
     if (!blob.size || blob.size > 15 * 1024 * 1024) throw new Error('Rasm hajmi noto‘g‘ri');
@@ -512,9 +512,41 @@
     return { base64: data.slice('data:image/png;base64,'.length), mimeType: 'image/png' };
   }
 
+  // Googleusercontent va storage.googleapis.com CORS sarlavhasini beradi:
+  // rasmni crossOrigin bilan qayta yuklab, canvas'dan o'qish mumkin.
+  function loadCorsImage(src) {
+    return new Promise((resolve, reject) => {
+      if (!/^https:/i.test(src)) { reject(new Error('CORS rasm emas')); return; }
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.referrerPolicy = 'no-referrer';
+      const timer = setTimeout(() => reject(new Error('Rasm vaqtida yuklanmadi')), 20000);
+      img.onload = () => {
+        clearTimeout(timer);
+        try {
+          if (!img.naturalWidth || !img.naturalHeight || img.naturalWidth * img.naturalHeight > 25000000) throw new Error('Rasm o‘lchami noto‘g‘ri');
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas ishlamaydi');
+          ctx.drawImage(img, 0, 0);
+          const data = canvas.toDataURL('image/png');
+          if (!data.startsWith('data:image/png;base64,') || data.length > 21 * 1024 * 1024) throw new Error('Rasm hajmi noto‘g‘ri');
+          resolve({ base64: data.slice('data:image/png;base64,'.length), mimeType: 'image/png' });
+        } catch (err) { reject(err); }
+      };
+      img.onerror = () => { clearTimeout(timer); reject(new Error('CORS rasm yuklanmadi')); };
+      img.src = src;
+    });
+  }
+
+  // Tartib: to'g'ridan-to'g'ri fetch → sahifadagi tayyor rasm (canvas) →
+  // CORS bilan qayta yuklash. Hammasi o'xshamasa, background o'zi (host
+  // ruxsati bilan, CORS'siz) urinib ko'radi.
   async function recoverImage(src) {
-    try { return await fetchAsBase64(src); }
-    catch { return readVisibleImage(src); }
+    try { return await fetchAsBase64(src); } catch {}
+    try { return readVisibleImage(src); } catch {}
+    return loadCorsImage(src);
   }
 
   /** Sozlash har loyihada bir marta bajariladi */
@@ -653,5 +685,5 @@
     return false;
   });
 
-  console.log('[NurAuto] Flow agent v1.5.0 yuklandi:', location.href);
+  console.log('[NurAuto] Flow agent v1.6.0 yuklandi:', location.href);
 })();

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { generateThumbnailConcept } from '@/lib/thumbnail-concept';
-import { pingExtension, recoverFlowImages, runFlow, supportsFlowImageRecovery, type FlowMedia } from '@/lib/flow-extension';
+import { outdatedBridgeMessage, outdatedChromeBridge, pingExtension, recoverFlowImages, runFlow, supportsFlowImageRecovery, type FlowMedia } from '@/lib/flow-extension';
 import { downloadStudioThumbnail, newThumbnailDraft, thumbnailPromptWithText, thumbnailWithImage } from '@/lib/studio-thumbnail';
 import type { StudioWork } from '@/lib/unified-studio';
 import type { Thumbnail } from '@/types';
@@ -64,6 +64,9 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       const edited = await saveEdits();
       progress('Flow Bridge tekshirilmoqda…');
       if (!await pingExtension(2000)) throw new Error('Flow Bridge topilmadi. Kengaytma yoki Tampermonkey’ni yoqing, yoki rasmni shu yerda yarating/yuklang.');
+      // Eski kengaytma rasmni o‘qiy olmaydi: so‘rov yuborishdan OLDIN to‘xtatamiz, kvota behuda ketmasin.
+      const outdated = outdatedChromeBridge();
+      if (outdated) throw new Error(outdatedBridgeMessage(outdated));
       // Never automatically repeat an interrupted or ambiguous submission.
       await update({ thumbnailFlowStarted: true });
       let mediaSaved = false;
@@ -91,7 +94,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   const recover = () => wrap('thumbnail-recover', async progress => {
     if (!await pingExtension(2000)) throw new Error('Flow Bridge topilmadi. Chrome kengaytmasini yoqing.');
     const chromeVersion = document.querySelector('meta[name="nurauto-flow-extension"]')?.getAttribute('content') ?? null;
-    if (!supportsFlowImageRecovery(chromeVersion)) throw new Error('Mavjud rasmlarni olish uchun Chrome Flow Bridge v1.4.5 ni o‘rnating va ikkala sahifani yangilang.');
+    if (!supportsFlowImageRecovery(chromeVersion)) throw new Error('Mavjud rasmlarni olish uchun Chrome Flow Bridge v1.6.0 ni o‘rnating va ikkala sahifani yangilang.');
     setCandidates([]);
     progress('Flow’dagi mavjud rasmlar o‘qilmoqda. Yangi so‘rov yuborilmaydi…');
     const { promise, cancel: stop } = recoverFlowImages(media => setCandidates(prev => [...prev, media]));
@@ -172,7 +175,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
         wrap('thumbnail-new-version', async () => { await update({ thumbnailFlowStarted: false }); setInfo('Yangi so‘rovga ruxsat berildi. «Flow’da miniatyura yaratish» tugmasini bosing.'); });
       }}>Yangi Flow rasmiga ruxsat berish</button>}
       {candidates.length > 0 && <div className="space-y-2"><p className="text-sm text-amber-200">Flow oynasidan topilgan rasmlar. To‘g‘risini tasdiqlang; eski natija avtomatik aralashtirilmaydi.</p><div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{candidates.map(item => <button key={item.id} type="button" disabled={disabled} onClick={() => useCandidate(item)} className="rounded-lg border border-white/10 p-2 text-left text-xs text-yellow-200"><img src={`data:${item.mimeType};base64,${item.base64}`} className="aspect-video w-full rounded object-cover" alt={`Flow natijasi ${item.id}`}/><span className="mt-1 block">Shu rasmni tanlash</span></button>)}</div></div>}
-      {work.thumbnailFlowStarted && <div className="space-y-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200"><p>Flow so‘rovi avtomatik takrorlanmaydi. Yuqoridagi tugma ochiq Flow oynasidagi tayyor rasmlarni yangi generatsiyasiz o‘qiydi. Topilgan rasmlardan ushbu loyihaga tegishlisini tasdiqlang.</p><p>Buning uchun <a className="underline" href="/extension/nurauto-flow-extension.zip" download>Chrome kengaytmasi v1.4.5</a> kerak. Yangilangandan keyin sayt va Flow sahifalarini qayta oching. Rasm o‘qilmasa, mavjud Flow natijasini yo‘qotmang; qo‘lda yuklash zaxira usulidir.</p></div>}
+      {work.thumbnailFlowStarted && <div className="space-y-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200"><p>Flow so‘rovi avtomatik takrorlanmaydi. Yuqoridagi tugma ochiq Flow oynasidagi tayyor rasmlarni yangi generatsiyasiz o‘qiydi. Topilgan rasmlardan ushbu loyihaga tegishlisini tasdiqlang.</p><p>Buning uchun <a className="underline" href="/extension/nurauto-flow-extension.zip" download>Chrome kengaytmasi v1.6.0</a> kerak. Yangilangandan keyin sayt va Flow sahifalarini qayta oching. Rasm o‘qilmasa, mavjud Flow natijasini yo‘qotmang; qo‘lda yuklash zaxira usulidir.</p></div>}
       {!!work.thumbnailVersions?.length && <details className="text-xs text-gray-300"><summary className="cursor-pointer text-yellow-200">Oldingi rasmlar ({work.thumbnailVersions.length})</summary><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">{work.thumbnailVersions.map((old, i) => old.imageUrl && <a key={i} href={old.imageUrl} download={`miniatyura-oldingi-${i + 1}`}><img src={old.imageUrl} alt={`Oldingi miniatyura ${i + 1}`} className="aspect-video w-full rounded object-cover"/><span className="text-yellow-300">Asl rasmni yuklab olish</span></a>)}</div></details>}
     </>}
   </section>;
