@@ -982,6 +982,8 @@ export interface PromptItem {
   shotIndex: number;
   prompt: string;
   visual: string;
+  /** Shu rasm ekranda turganda o'qiladigan ovoz bo'lagi (yangi backend) */
+  beatText?: string;
 }
 
 export interface PromptsResponse {

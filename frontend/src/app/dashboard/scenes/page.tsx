@@ -39,6 +39,7 @@ import {
   type Project,
   type Scene,
 } from '@/lib/projects';
+import { fallbackBeatPrompt, splitNarrationIntoBeats } from '@/lib/shot-beats';
 
 const YELLOW = ACCENTS.violet;
 const ACTS = ['Hook', 'Akt 1', 'Akt 2', 'Akt 3'];
@@ -80,7 +81,7 @@ export default function ScenesPage() {
       setProjectId(chosen.id);
       try { sessionStorage.setItem('nurauto_project_id', chosen.id); } catch {}
       const saved = loadScenes(chosen.id);
-      const next = saved.length > 0 ? saved : buildScenes(chosen.scriptText, chosen.styles);
+      const next = saved.length > 0 ? saved : buildScenes(chosen.scriptText, chosen.styles, chosen.title);
       setScenes(next);
       setActiveId(next[0]?.id ?? '');
       setPlanConfirmed(next.length > 0);
@@ -120,7 +121,7 @@ export default function ScenesPage() {
     try { sessionStorage.setItem('nurauto_project_id', id); } catch {}
     const p = projects.find((x) => x.id === id);
     const saved = loadScenes(id);
-    const next = saved.length > 0 ? saved : p ? buildScenes(p.scriptText, p.styles) : [];
+    const next = saved.length > 0 ? saved : p ? buildScenes(p.scriptText, p.styles, p.title) : [];
     setScenes(next);
     setActiveId(next[0]?.id ?? '');
     setPlanConfirmed(next.length > 0);
@@ -133,7 +134,7 @@ export default function ScenesPage() {
       toast.error('Avval loyiha tanlang');
       return;
     }
-    const next = buildScenes(project.scriptText, project.styles);
+    const next = buildScenes(project.scriptText, project.styles, project.title);
     if (next.length === 0) {
       toast.error('Loyiha matni bo\'sh');
       return;
@@ -507,10 +508,13 @@ export default function ScenesPage() {
                         const need = framesForSeconds(base);
                         updateScene(active.id, {
                           frameCount: need,
-                          frames: Array.from({ length: need }, (_, f) => ({
-                            num: 0,
-                            prompt: `${active.visualDesc} ${SHOT_ANGLES_UI[f % SHOT_ANGLES_UI.length]}`,
-                          })),
+                          // Har kadr shu sahna ovozining o'z bo'lagini ko'rsatadi
+                          frames: (() => {
+                            const beats = splitNarrationIntoBeats(active.voiceText.replace(/\[[^\]]*\]/g, ' '), need);
+                            return beats.length
+                              ? beats.map((beat) => ({ num: 0, prompt: [fallbackBeatPrompt({ title: project?.title, beat }), styleTag ? `Style: ${styleTag}` : ''].filter(Boolean).join('. ') }))
+                              : Array.from({ length: need }, (_, f) => ({ num: 0, prompt: `${active.visualDesc} ${SHOT_ANGLES_UI[f % SHOT_ANGLES_UI.length]}` }));
+                          })(),
                         });
                         toast.success(`Kadrlar sahna davomiyligiga moslandi: ${need} rasm`);
                       }}

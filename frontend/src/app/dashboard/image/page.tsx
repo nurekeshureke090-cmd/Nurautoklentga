@@ -37,6 +37,8 @@ import {
   DEFAULT_FLOW_HEADER,
   DEFAULT_FLOW_STYLE,
   DEFAULT_FLOW_BATCH_RULE,
+  flowHeaderForTitle,
+  upgradeLegacyFlowStyle,
   type FlowItem,
   type FlowProgress,
   type FlowMedia,
@@ -372,12 +374,13 @@ export default function ImageStudioPage() {
             id: `${p.partNumber}-${p.shotIndex}`,
             prompt: `#${num} ${clean}`,
             mode: enableVeo && idx < VEO_LEAD_COUNT ? 'video' : 'image',
+            ...(p.beatText ? { beatText: p.beatText } : {}),
           };
         });
 
         finalMasterPrompt = assembleFlowMasterPrompt({
-          header: templateHeader,
-          style: templateStyle,
+          header: templateHeader === DEFAULT_FLOW_HEADER ? flowHeaderForTitle(script.title, DEFAULT_FLOW_HEADER) : templateHeader,
+          style: upgradeLegacyFlowStyle(templateStyle),
           batchRule: templateBatchRule,
           scenesText: items.map((it) => it.prompt).join('\n\n'),
         });
