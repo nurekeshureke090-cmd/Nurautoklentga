@@ -1,5 +1,5 @@
 /**
- * NurAuto Flow Bridge — orkestrator (v1.3.0).
+ * NurAuto Flow Bridge — orkestrator (v1.5.0).
  *
  * Barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
  * yuboradi, 20 talik limitdan so'ng avtomatik "Next (8 tadan davom et)" yuborib,
@@ -173,6 +173,51 @@ async function fetchObservedImage(src) {
   } catch { return null; }
 }
 
+// ── Takror va holatni boshqarish ──
+//
+// Bir rasm galereyada ham, suhbat panelida ham turishi mumkin; manzili
+// o'lcham parametri bilan farq qilsa ham bir xil rasm. URL kaliti va
+// baytlar xeshi bilan bir rasm ikki marta sanalmaydi.
+function canonicalMediaKey(src) {
+  try {
+    const url = new URL(src);
+    if (url.protocol === 'blob:') return src;
+    for (const k of ['w', 'h', 'width', 'height', 'size', 'sz', 's']) url.searchParams.delete(k);
+    url.pathname = url.pathname.replace(/=[swh]\d+[^/]*$/i, '');
+    return url.origin + url.pathname + (url.search || '');
+  } catch { return String(src); }
+}
+
+async function sha256Text(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text)));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Ish holati chrome.storage'da saqlanadi: ish uzilsa ham keyin «qolgan
+// rasmlarni olish» qaysi rasmlar eski (baseline) va qaysilari olinganini
+// biladi. Faqat oxirgi 3 ta ish saqlanadi.
+const JOB_STATE_KEY = 'flowJobStates';
+async function saveJobState(jobId, data) {
+  try {
+    const stored = (await chrome.storage.local.get(JOB_STATE_KEY))[JOB_STATE_KEY] || {};
+    stored[jobId] = { ...data, updatedAt: Date.now() };
+    const keep = Object.entries(stored).sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0)).slice(0, 3);
+    await chrome.storage.local.set({ [JOB_STATE_KEY]: Object.fromEntries(keep) });
+  } catch (err) { console.warn('[NurAuto] Ish holati saqlanmadi:', err?.message || err); }
+}
+async function findJobStateFor(ids) {
+  const stored = (await chrome.storage.local.get(JOB_STATE_KEY))[JOB_STATE_KEY] || {};
+  return Object.values(stored)
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+    .find((s) => Array.isArray(s.itemIds) && ids.every((id) => s.itemIds.includes(id))) || null;
+}
+
+async function readFlowImage(tabId, src) {
+  let res = await chrome.tabs.sendMessage(tabId, { type: 'FLOW_FETCH_IMAGE', src }).catch(() => null);
+  if (!res?.ok || !res.base64) res = await fetchObservedImage(src);
+  return res?.ok && res.base64 ? res : null;
+}
+
 async function runJob(jobId, items, emit, customMasterPrompt) {
   const state = { cancelled: false };
   jobs.set(jobId, state);
@@ -193,6 +238,10 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     // content script'ga yuklanadi, shuning uchun bu yerda alohida turadi.
     affirmativeReply: String(stored.settings?.affirmativeReply || 'yes, continue'),
   };
+  // Kutish vaqti faqat Flow HECH NARSA qilmayotgan paytga hisoblanadi.
+  // Eski 180 s chegarasi sekin modelda (Nano Banana 2.1) oxirgi partiya
+  // tayyor bo'lguncha tugab qolardi — rasmlar Flow'da bor, saytda yo'q.
+  const idleTimeoutMs = Math.max(Number(stored.settings?.itemTimeoutMs) || 0, 300000);
 
   const total = items.length;
   emit({
@@ -213,19 +262,87 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     return;
   }
 
-  // Snapshot baseline URLs before sending master prompt
-  const snapRes = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
+  // Yuborishdan oldin Flow'dagi BARCHA mavjud rasmlar (galereyani aylantirib)
+  // baseline bo'ladi, aks holda eski rasm yangi deb olinib qolishi mumkin.
+  const snapRes = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_DEEP_SNAPSHOT' }).catch(() => null)
+    || await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
   if (!snapRes?.ok || !Array.isArray(snapRes.urls)) {
     emit({ type: 'ERROR', error: 'Flow rasmlari holatini aniqlab bo‘lmadi. Prompt yuborilmadi; Flow sahifasini yangilang.' });
     jobs.delete(jobId);
     return;
   }
-  const baselineSet = new Set(snapRes.urls);
-  const capturedSet = new Set();
+  const baselineKeys = new Set(snapRes.urls.map(canonicalMediaKey));
+  const capturedKeys = new Set();
+  const capturedHashes = new Set();
   let capturedCount = 0;
   const fetchFailures = new Map();
   let lastProgressAt = Date.now();
   let capturedAtLastContinue = 0;
+  let lastDeepSweepAt = 0;
+  const persist = () => saveJobState(jobId, {
+    itemIds: items.map((i) => i.id),
+    baseline: [...baselineKeys],
+    captured: [...capturedKeys],
+    hashes: [...capturedHashes],
+    capturedCount,
+    total,
+  });
+  await persist();
+
+  // Yangi rasmlarni olib, tartib bo'yicha keyingi promptga biriktiradi.
+  // true qaytarsa — o'qib bo'lmaydigan rasm sababli ish to'xtatildi.
+  async function ingest(urls) {
+    let changed = false;
+    for (const src of urls || []) {
+      if (capturedCount >= total || state.cancelled) break;
+      const key = canonicalMediaKey(src);
+      if (baselineKeys.has(key) || capturedKeys.has(key)) continue;
+      const targetItem = items[capturedCount];
+      if (!targetItem) break;
+
+      const imgRes = await readFlowImage(tab.id, src);
+      if (!imgRes) {
+        const failures = (fetchFailures.get(key) || 0) + 1;
+        fetchFailures.set(key, failures);
+        if (failures >= 3) {
+          if (changed) await persist();
+          emit({ type: 'ERROR', error: 'Flow rasmni olib bo‘lmadi. Flow oynasida tayyor rasmni yuklab olib, shu loyihadagi Rasm yuklash tugmasi bilan qo‘shing. Yangi so‘rov yuborilmadi.' });
+          return true;
+        }
+        break; // Preserve prompt order; retry this exact URL next poll.
+      }
+      capturedKeys.add(key);
+      changed = true;
+      const hash = await sha256Text(imgRes.base64);
+      if (capturedHashes.has(hash)) continue; // Bir rasm boshqa manzilda
+      capturedHashes.add(hash);
+      capturedCount++;
+      lastProgressAt = Date.now();
+      emit({
+        type: 'ITEM',
+        id: targetItem.id,
+        mimeType: imgRes.mimeType || 'image/png',
+        base64: imgRes.base64,
+        isVideo: false,
+      });
+      emit({
+        type: 'PROGRESS',
+        done: Math.min(capturedCount, total),
+        total,
+        batchSize: flowConfig.batchSize,
+        message: `#${String(Math.min(capturedCount, total)).padStart(2, '0')} rasm tayyor (${Math.min(capturedCount, total)}/${total})`,
+      });
+    }
+    if (changed) await persist();
+    return false;
+  }
+
+  async function deepSweep() {
+    lastDeepSweepAt = Date.now();
+    const deep = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_DEEP_SNAPSHOT' }).catch(() => null);
+    if (deep?.ok) return { stopped: await ingest(deep.urls), deep };
+    return { stopped: false, deep: null };
+  }
 
   // Send 1 combined Master Template (#01..#NN + "After every 6 images, stop and wait until I write 'continue'")
   const masterPrompt = buildMasterBatchPrompt(items, customMasterPrompt, flowConfig);
@@ -259,58 +376,25 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
   while (capturedCount < total && !state.cancelled) {
     await sleep(2200);
     if (state.cancelled) break;
-    if (Date.now() - lastProgressAt > (stored.settings?.itemTimeoutMs || 180000)) {
-      emit({ type: 'ERROR', error: 'Flow natijasi kutilgan vaqtda kelmadi. Flow oynasini tekshiring; qayta yuborishdan oldin bor rasmlarni saqlang.' });
-      jobs.delete(jobId);
-      return;
-    }
 
     const status = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
+    if (status?.ok && status.generating) lastProgressAt = Date.now();
+
+    if (Date.now() - lastProgressAt > idleTimeoutMs) {
+      // Oxirgi imkoniyat: yig'ilgan/virtual natijalarni ochib qayta qaraymiz
+      const { stopped } = await deepSweep();
+      if (stopped) { jobs.delete(jobId); return; }
+      if (capturedCount >= total) break;
+      if (Date.now() - lastProgressAt > idleTimeoutMs) {
+        emit({ type: 'ERROR', error: `Flow natijasi kutilgan vaqtda kelmadi (${capturedCount}/${total}). Flow oynasini yopmang: Studio’dagi «Flow’dan qolgan rasmlarni olish» tugmasi qolganlarini yangi so‘rovsiz oladi.` });
+        jobs.delete(jobId);
+        return;
+      }
+    }
     if (!status?.ok) continue;
 
     // Stream any newly generated images
-    for (const src of status.urls || []) {
-      if (baselineSet.has(src) || capturedSet.has(src)) continue;
-      const targetItem = items[capturedCount];
-      if (!targetItem) break;
-
-      let imgRes = await chrome.tabs
-        .sendMessage(tab.id, { type: 'FLOW_FETCH_IMAGE', src })
-        .catch(() => null);
-
-      if (!imgRes?.ok || !imgRes.base64) imgRes = await fetchObservedImage(src);
-      if (!imgRes?.ok || !imgRes.base64) {
-        const failures = (fetchFailures.get(src) || 0) + 1;
-        fetchFailures.set(src, failures);
-        if (failures >= 3) {
-          emit({ type: 'ERROR', error: 'Flow rasmni olib bo‘lmadi. Flow oynasida tayyor rasmni yuklab olib, shu loyihadagi Rasm yuklash tugmasi bilan qo‘shing. Yangi so‘rov yuborilmadi.' });
-          jobs.delete(jobId);
-          return;
-        }
-        break; // Preserve prompt order; retry this exact URL next poll.
-      }
-      capturedSet.add(src);
-      capturedCount++;
-      lastProgressAt = Date.now();
-      {
-        emit({
-          type: 'ITEM',
-          id: targetItem.id,
-          mimeType: imgRes.mimeType || 'image/png',
-          base64: imgRes.base64,
-          isVideo: false,
-        });
-      }
-
-      emit({
-        type: 'PROGRESS',
-        done: Math.min(capturedCount, total),
-        total,
-        batchSize: flowConfig.batchSize,
-        message: `#${String(Math.min(capturedCount, total)).padStart(2, '0')} rasm tayyor (${Math.min(capturedCount, total)}/${total})`,
-      });
-    }
-
+    if (await ingest(status.urls)) { jobs.delete(jobId); return; }
     if (capturedCount >= total) break;
 
     const msSinceLastSend = Date.now() - lastSentAt;
@@ -323,7 +407,15 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     const recheck = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_SNAPSHOT_URLS' }).catch(() => null);
     if (!recheck?.ok || recheck.generating) continue;
 
-    if (batchesSent >= maxBatches) break;
+    // Flow to'xtagan: oxirgi partiya suhbat panelida yig'ilgan yoki galereyada
+    // ko'rinmay qolgan bo'lishi mumkin. Davom ettirishdan oldin to'liq qaraymiz.
+    if (Date.now() - lastDeepSweepAt > 15000) {
+      const { stopped } = await deepSweep();
+      if (stopped) { jobs.delete(jobId); return; }
+      if (capturedCount >= total) break;
+    }
+
+    if (batchesSent >= maxBatches) continue;
 
     // Flow limitga yetganda o'zi savol beradi ("8 tadan davom etaymi?")
     // va javob kutib to'xtaydi. Shuni tanib, tasdiq yuboramiz; aks holda
@@ -331,8 +423,11 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     const asking = recheck.question?.asking;
     // Never repeatedly submit blindly while Flow is idle. A continuation is
     // allowed only after new results or an explicit question, and only once
-    // until another result arrives.
-    if (capturedCount === capturedAtLastContinue || (!asking && capturedCount - capturedAtLastContinue < 6)) continue;
+    // until another result arrives. A short batch (fewer than 6) is continued
+    // after Flow has stayed idle for 45 s.
+    const newSinceContinue = capturedCount - capturedAtLastContinue;
+    if (newSinceContinue <= 0) continue;
+    if (!asking && newSinceContinue < 6 && Date.now() - lastProgressAt < 45000) continue;
     const replyText = asking ? flowConfig.affirmativeReply : 'continue';
 
     const nextRes = await chrome.tabs
@@ -367,6 +462,65 @@ async function runJob(jobId, items, emit, customMasterPrompt) {
     type: 'DONE',
     stats: { done: capturedCount, total, cancelled: state.cancelled },
   });
+}
+
+// «Qolgan rasmlarni olish»: Flow'ga hech narsa yubormaydi. Ochiq Flow
+// oynasidagi barcha natijalarni (yig'ilgan va galereyadagi) o'qib, saytda
+// yo'q rasmlarni yetishmayotgan kadrlarga tartib bilan biriktiradi.
+// Saytdagi mavjud rasmlar xeshi (knownHashes) bilan solishtiriladi; ish
+// holati saqlangan bo'lsa, ishdan oldingi eski rasmlar ham chiqarib tashlanadi.
+async function resumeJob(jobId, missingIds, knownHashes, emit) {
+  const state = { cancelled: false }; jobs.set(jobId, state);
+  try {
+    const tabs = await findFlowTabs();
+    if (tabs.length !== 1) { emit({ type: 'ERROR', error: tabs.length ? 'Faqat shu ishning bitta Flow oynasini ochiq qoldiring.' : 'Flow oynasi ochiq emas. Shu ish rasmlari turgan Flow loyihasini oching.' }); return; }
+    const tab = tabs[0];
+    const saved = await findJobStateFor(missingIds);
+    const excludeKeys = new Set([...(saved?.baseline || []), ...(saved?.captured || [])]);
+    const excludeHashes = new Set([...(saved?.hashes || []), ...knownHashes]);
+
+    emit({ type: 'PROGRESS', done: 0, total: missingIds.length, message: 'Flow oynasidagi barcha natijalar ko‘rib chiqilmoqda (yangi so‘rov yuborilmaydi)…' });
+    const deep = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_DEEP_SNAPSHOT' }).catch(() => null);
+    if (!deep?.ok || !Array.isArray(deep.urls)) { emit({ type: 'ERROR', error: 'Flow oynasiga ulanib bo‘lmadi. Kengaytmani yangilab, Flow sahifasini qayta oching.' }); return; }
+
+    const candidates = [];
+    const seenKeys = new Set();
+    const seenHashes = new Set();
+    for (const src of deep.urls) {
+      if (state.cancelled) return;
+      const key = canonicalMediaKey(src);
+      if (excludeKeys.has(key) || seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      const img = await readFlowImage(tab.id, src);
+      if (!img) continue;
+      const hash = await sha256Text(img.base64);
+      if (excludeHashes.has(hash) || seenHashes.has(hash)) continue;
+      seenHashes.add(hash);
+      candidates.push({ img, hash });
+      if (candidates.length > missingIds.length) break;
+    }
+
+    // Ish holati yo'q bo'lsa (eski kengaytma bilan boshlangan ish), Flow
+    // loyihasida boshqa ishlarning rasmlari ham bo'lishi mumkin. Faqat
+    // nomzodlar soni yetishmayotganlar soniga AYNAN teng bo'lsagina olamiz.
+    if (!saved && candidates.length !== missingIds.length) {
+      emit({ type: 'ERROR', error: candidates.length > missingIds.length
+        ? `Flow oynasida bu ishga tegishli bo‘lmagan rasmlar ham bor (${missingIds.length} ta kerak). Yetishmayotgan rasmlarni Flow’dan saqlab, qo‘lda qo‘shing.`
+        : `Flow oynasida faqat ${candidates.length} ta yangi rasm topildi (${missingIds.length} ta kerak). Flow’dagi «Показать все» ni ochib, qayta urinib ko‘ring.` });
+      return;
+    }
+
+    let count = 0;
+    for (const { img } of candidates.slice(0, missingIds.length)) {
+      if (state.cancelled) return;
+      emit({ type: 'ITEM', id: missingIds[count], mimeType: img.mimeType || 'image/png', base64: img.base64, isVideo: false });
+      count++;
+      emit({ type: 'PROGRESS', done: count, total: missingIds.length, message: `Qolgan rasm olindi (${count}/${missingIds.length})` });
+    }
+    emit({ type: 'DONE', stats: { done: count, total: missingIds.length, cancelled: state.cancelled } });
+  } catch (err) {
+    emit({ type: 'ERROR', error: err?.message || 'Flow rasmlari o‘qilmadi.' });
+  } finally { jobs.delete(jobId); }
 }
 
 // User-initiated, read-only recovery: no project creation, prompt or click.
@@ -436,6 +590,16 @@ chrome.runtime.onConnect.addListener((port) => {
       return;
     }
 
+    if (msg?.type === 'RESUME') {
+      const { jobId, ids, knownHashes } = msg;
+      if (typeof jobId !== 'string' || !/^resume-[a-zA-Z0-9-]{1,100}$/.test(jobId) || !trustedRecoverySender(port)) return;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some((id) => typeof id !== 'string')) return;
+      const hashes = Array.isArray(knownHashes) ? knownHashes.filter((h) => typeof h === 'string' && /^[0-9a-f]{64}$/.test(h)).slice(0, 1000) : [];
+      const emit = (payload) => { try { port.postMessage({ ...payload, jobId }); } catch {} };
+      await resumeJob(jobId, ids, hashes, emit);
+      return;
+    }
+
     if (msg?.type === 'START') {
       const { jobId, items, masterPrompt } = msg;
       if (!Array.isArray(items) || items.length === 0) {
@@ -466,7 +630,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
       respond({
         flowTabs: tabs.length,
         activeJobs: jobs.size,
-        settings: { batchSize: 20, fallbackBatchSize: 8, concurrency: 1, itemTimeoutMs: 180000, outputsPerPrompt: 20, ...(settings.settings || {}) },
+        settings: { batchSize: 20, fallbackBatchSize: 8, concurrency: 1, itemTimeoutMs: 300000, outputsPerPrompt: 20, ...(settings.settings || {}) },
         version: chrome.runtime.getManifest().version,
       });
     })();

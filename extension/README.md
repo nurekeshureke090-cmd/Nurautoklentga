@@ -27,3 +27,10 @@ Chrome 1.4.4 ko‘rinayotgan ayni rasmni qo‘shimcha usullar bilan o‘qishga h
 ## Mavjud rasmni yuklab olmasdan saytga qaytarish
 
 Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limida «Flow’dan mavjud rasmlarni olish» tugmasi faqat ko‘rinayotgan so‘nggi rasmlarni o‘qiydi; yangi so‘rov va generatsiya yubormaydi. Eski uzilgan so‘rovga qaysi rasm tegishli ekanini ishonchli aniqlab bo‘lmagani uchun, rasmlarni ko‘rib o‘zingiz tasdiqlang. Ayrim rasm manzillari yoki formati o‘qilmasligi mumkin; bunday holda mavjud rasmni Flow’da saqlash zaxira usuli bo‘lib qoladi.
+
+## 1.5.0: oxirgi partiya saytga kelmasligi tuzatildi
+
+- Kutish vaqti faqat Flow hech narsa qilmayotganda hisoblanadi (kamida 5 daqiqa). Ilgari sekin modelda oxirgi partiya tayyor bo‘lguncha 180 s tugab, ish to‘xtardi.
+- Flow to‘xtaganda kengaytma suhbat panelidagi «Показать все» ni ochadi va galereyani aylantirib, ko‘rinmay qolgan rasmlarni ham oladi. Faqat ko‘rish tugmalari bosiladi; yangi so‘rov yuborilmaydi.
+- Bir rasm ikki joyda (galereya va suhbat) ko‘rinsa, ikki marta sanalmaydi.
+- Ish baribir uzilsa, Studio’dagi «Flow’dan qolgan N ta rasmni olish» tugmasi ochiq Flow oynasidan qolganlarini yangi so‘rovsiz oladi.

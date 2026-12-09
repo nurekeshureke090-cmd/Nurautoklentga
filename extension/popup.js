@@ -26,7 +26,7 @@ $('save').addEventListener('click', () => {
   for (const f of FIELDS) {
     settings[f] = Math.max(1, parseInt($(f).value, 10) || 1);
   }
-  settings.itemTimeoutMs = Math.max(30, parseInt($('itemTimeoutSec').value, 10) || 180) * 1000;
+  settings.itemTimeoutMs = Math.max(30, parseInt($('itemTimeoutSec').value, 10) || 300) * 1000;
   settings.flowModel = $('flowModel').value.trim();
 
   chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', settings }, (result) => {
