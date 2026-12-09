@@ -10,6 +10,7 @@ import StudioCinematicCards from '@/components/studio/StudioCinematicCards';
 import StudioUpload from '@/components/studio/StudioUpload';
 import ExperientialSettings from '@/components/ai/ExperientialSettings';
 import StudioThumbnail from '@/components/studio/StudioThumbnail';
+import StudioFlowResume from '@/components/studio/StudioFlowResume';
 import YouTubeMarketingMcp from '@/components/studio/YouTubeMarketingMcp';
 import RemotionPreview from '@/components/montage/RemotionPreview';
 import { useMp4Export } from '@/components/montage/useMp4Export';
@@ -415,6 +416,7 @@ export default function UnifiedStudioPage() {
         {work.prompts.some(p => !p.beatText) && work.niche !== 'vault_verse' && <p className="text-xs text-amber-200">Bu kadr rejasi ovoz matniga bog‘lanmagan (eski usul) — rasmlar ovozga mos kelmasligi mumkin. Qayta tuzing.</p>}
         <button className="btn btn-secondary" disabled={!!busy || matching || !!storageError} onClick={() => void replanShots()}>Kadr rejasini ovozga moslab qayta tuzish</button>
         {!work.flowStarted ? <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void startFlow()}>Flow’da rasmlarni yaratish</button> : <p className="text-sm text-amber-200">Flow ishga tushirilgan: {work.image?.totalImages ?? work.media.length}/{work.prompts.length} rasm olindi. Takroriy yuborish avtomatik qilinmaydi; to‘xtab qolsa Flow oynasidagi rasmlarni saqlang.</p>}
+        <StudioFlowResume work={work} disabled={!!busy || matching || !!storageError} onMedia={async (items) => { await update({ media: [...workRef.current!.media.filter((m) => !items.some((i) => i.id === m.id)), ...items] }); }} onComplete={recoverImages}/>
         {work.flowStarted && !work.image && work.media.length < work.prompts.length && <label className="block text-xs text-gray-300">Flow oynasidan saqlangan yetishmayotgan rasmlarni qo‘shish ({work.prompts.length - work.media.length} ta kerak)<input className={field} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple disabled={!!busy || !!storageError} onChange={e => { void importMissing(Array.from(e.target.files ?? [])); e.target.value = ''; }}/><span className="mt-1 block">Rasmlarni faqat yetishmayotganlari bo‘lsa qo‘shing; joylashuvi keyin AI bilan tekshiriladi.</span></label>}
         {work.flowStarted && !work.image && work.media.length === work.prompts.length && <button className="btn btn-secondary" disabled={!!busy || !!storageError} onClick={() => void recoverImages()}>Saqlangan rasmlarni tiklash</button>}
       </section>}

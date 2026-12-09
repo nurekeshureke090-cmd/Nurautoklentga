@@ -398,6 +398,83 @@
     return urls;
   }
 
+  // ── Yashirin natijalarni ochish va to'liq yig'ish ──
+  //
+  // Flow oxirgi partiyani suhbat panelida yig'ib ko'rsatadi: 6 ta miniatyura
+  // va «Показать все» tugmasi (7-rasm DOM'da yo'q). Chap galereya esa
+  // virtual ro'yxat: ekrandan tashqaridagi rasmlar DOM'dan olib tashlanadi.
+  // Oddiy snapshot faqat ko'rinayotganlarini ko'radi, shuning uchun oxirgi
+  // partiya saytga kelmay qolardi. Bu yerda faqat KO'RISH tugmalari bosiladi
+  // va aylantiriladi — hech qanday prompt yoki generatsiya yuborilmaydi.
+  const SHOW_ALL_PHRASES = [
+    'показать все', 'показать всё', 'показать еще', 'показать ещё',
+    'show all', 'see all', 'view all', 'show more',
+    'hammasini ko‘rsatish', "hammasini ko'rsatish", 'barchasini ko‘rsatish', "barchasini ko'rsatish",
+  ];
+  let openedOverlay = false;
+
+  function expandCollapsedResults() {
+    let clicked = 0;
+    const dialogsBefore = document.querySelectorAll('[role="dialog"], dialog[open]').length;
+    for (const el of document.querySelectorAll('button, [role="button"], a')) {
+      if (!isVisible(el) || el.dataset.nurautoExpanded === '1') continue;
+      const label = `${el.innerText || el.textContent || ''} ${el.getAttribute('aria-label') || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+      if (!label || label.length > 40) continue;
+      if (!SHOW_ALL_PHRASES.some((p) => label === p || label.startsWith(p))) continue;
+      el.dataset.nurautoExpanded = '1';
+      simulateClick(el);
+      clicked++;
+    }
+    return { clicked, dialogsBefore };
+  }
+
+  function closeOwnOverlay() {
+    if (!openedOverlay) return;
+    openedOverlay = false;
+    try { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); } catch {}
+  }
+
+  function scrollableImageContainers() {
+    const out = [];
+    for (const el of document.querySelectorAll('div, main, section, ul')) {
+      if (el.scrollHeight <= el.clientHeight + 80 || el.clientHeight < 150) continue;
+      const oy = getComputedStyle(el).overflowY;
+      if (oy !== 'auto' && oy !== 'scroll' && oy !== 'overlay') continue;
+      if (!el.querySelector('img')) continue;
+      // Ichma-ich konteynerlardan faqat eng tashqisini olamiz
+      if (out.some((o) => o.contains(el))) continue;
+      out.push(el);
+    }
+    return out.slice(0, 4);
+  }
+
+  async function collectAllImageUrls() {
+    const seen = [];
+    const add = () => { for (const u of getGeneratedImageUrls()) if (!seen.includes(u)) seen.push(u); };
+    add();
+
+    const { clicked, dialogsBefore } = expandCollapsedResults();
+    if (clicked) {
+      await sleep(1200);
+      if (document.querySelectorAll('[role="dialog"], dialog[open]').length > dialogsBefore) openedOverlay = true;
+      add();
+    }
+
+    for (const box of scrollableImageContainers()) {
+      const original = box.scrollTop;
+      const step = Math.max(200, Math.floor(box.clientHeight * 0.8));
+      for (let top = 0, i = 0; i < 80; i++, top += step) {
+        box.scrollTop = top;
+        await sleep(350);
+        add();
+        if (top >= box.scrollHeight - box.clientHeight) break;
+      }
+      box.scrollTop = original;
+      await sleep(200);
+    }
+    return seen;
+  }
+
   function imageMime(bytes) {
     if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((n, i) => bytes[i] === n)) return 'image/png';
     if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
@@ -444,6 +521,7 @@
   let configuredWorkspace = null;
 
   async function sendChatPrompt(text, cfg) {
+    closeOwnOverlay();
     const ensured = await ensureProjectWorkspace(20000);
     const input = ensured.input;
     if (!input) {
@@ -542,6 +620,13 @@
       return false;
     }
 
+    if (msg?.type === 'FLOW_DEEP_SNAPSHOT') {
+      collectAllImageUrls()
+        .then((urls) => respond({ ok: true, urls, generating: isFlowGenerating(), question: detectQuestion() }))
+        .catch((err) => respond({ ok: false, error: err?.message || String(err) }));
+      return true;
+    }
+
     if (msg?.type === 'FLOW_SEND_TEXT') {
       sendChatPrompt(msg.text, msg.flowConfig)
         .then(respond)
@@ -568,5 +653,5 @@
     return false;
   });
 
-  console.log('[NurAuto] Flow agent v1.3.0 yuklandi:', location.href);
+  console.log('[NurAuto] Flow agent v1.5.0 yuklandi:', location.href);
 })();
