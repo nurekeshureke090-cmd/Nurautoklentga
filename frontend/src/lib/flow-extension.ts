@@ -23,11 +23,25 @@ export const DEFAULT_FLOW_STYLE =
 /** Old entire_history default: it pushed maps and war tables into every image. */
 const LEGACY_ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals: realistic painted battle and court scenes, sepia archival-photo look, vintage campaign maps with arrows and borders, era-accurate uniforms, flags, architecture and leaders, dramatic cinematic lighting, 16:9 landscape, no text, no letters, no watermark, no graphic gore.';
 
-const ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals: realistic painted scenes of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, sepia archival-photo look, dramatic cinematic lighting, 16:9 landscape, no text, no letters, no watermark, no graphic gore. Show a map only when the line itself mentions a map.';
+/** Previous entire_history default: its "sepia archival-photo look" made every image grey-brown. */
+const SEPIA_ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals: realistic painted scenes of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, sepia archival-photo look, dramatic cinematic lighting, 16:9 landscape, no text, no letters, no watermark, no graphic gore. Show a map only when the line itself mentions a map.';
+
+const ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals in FULL COLOUR: realistic painted scenes of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, rich saturated natural colours (crimson, gold, deep blue, warm skin tones, green landscapes), dramatic cinematic lighting with strong contrast, one clear subject per image, 16:9 landscape, never black-and-white, never sepia, never grey or washed out, no text, no letters, no watermark, no graphic gore. Show a map only when the line itself mentions a map.';
+
+/** Previous vault_verse default: "muted sepia and slate-blue" read as grey on phones. */
+const MUTED_VAULT_VERSE_STYLE = 'Documentary 2D illustration, muted sepia and slate-blue palette, soft ink outlines, painterly texture, realistic proportions, calm expressions, historically plausible settings, 16:9, no text, no letters, no watermark, nothing graphic.';
+
+const VAULT_VERSE_STYLE = 'Documentary 2D illustration in full colour, rich warm palette (deep teal, crimson, gold, warm skin tones) with strong light and dark contrast, soft ink outlines, painterly texture, realistic proportions, expressive faces, historically plausible settings, one clear subject per image, 16:9, never black-and-white, never sepia, never grey or washed out, no text, no letters, no watermark, nothing graphic.';
+
+const LEGACY_STYLE_UPGRADES: Record<string, string> = {
+  [LEGACY_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
+  [SEPIA_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
+  [MUTED_VAULT_VERSE_STYLE]: VAULT_VERSE_STYLE,
+};
 
 /** Saved works keep their style; only the old untouched default is upgraded. */
 export function upgradeLegacyFlowStyle(style: string): string {
-  return style.trim() === LEGACY_ENTIRE_HISTORY_STYLE ? ENTIRE_HISTORY_STYLE : style;
+  return LEGACY_STYLE_UPGRADES[style.trim()] ?? style;
 }
 
 /**
@@ -46,7 +60,7 @@ export function flowHeaderForTitle(title: string | undefined, base = 'Create the
 /** New projects choose visuals by niche; saved/custom styles are never overwritten. */
 export function defaultFlowStyleForNiche(niche: string): string {
   switch (niche) {
-    case 'vault_verse': return 'Documentary 2D illustration, muted sepia and slate-blue palette, soft ink outlines, painterly texture, realistic proportions, calm expressions, historically plausible settings, 16:9, no text, no letters, no watermark, nothing graphic.';
+    case 'vault_verse': return VAULT_VERSE_STYLE;
     case 'history': return 'Photorealistic historical documentary reenactment, historically plausible clothing, architecture and artifacts, cinematic natural lighting, realistic people and locations, atmospheric detail, 16:9 landscape, no text, no watermark, no gore. Clearly distinguish reenactment from archival evidence.';
     case 'entire_history': return ENTIRE_HISTORY_STYLE;
     case 'war_stories': return 'Photorealistic historical war documentary reenactment, era-appropriate uniforms and locations, cinematic natural lighting, realistic people and environments, 16:9 landscape, no text, no watermark, no graphic gore.';
@@ -55,7 +69,7 @@ export function defaultFlowStyleForNiche(niche: string): string {
   }
 }
 export function isDefaultFlowStyle(style: string): boolean {
-  return [DEFAULT_FLOW_STYLE, LEGACY_ENTIRE_HISTORY_STYLE, ...['vault_verse','history','war_stories','horror','horror_espanol','entire_history'].map(defaultFlowStyleForNiche)].includes(style);
+  return [DEFAULT_FLOW_STYLE, ...Object.keys(LEGACY_STYLE_UPGRADES), ...['vault_verse','history','war_stories','horror','horror_espanol','entire_history'].map(defaultFlowStyleForNiche)].includes(style);
 }
 
 export const DEFAULT_FLOW_BATCH_RULE =

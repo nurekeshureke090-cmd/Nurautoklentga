@@ -15,7 +15,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
 import { cinematicCardMotion, type CinematicCard } from '@/lib/cinematic-card';
 import { perspectiveBackground, perspectiveSweep, type DocumentaryMotion } from '@/lib/documentary-motion';
-import { FILM_DISSOLVE_FRAMES, GRAIN_SVG, VIGNETTE, cutFlash, dissolveOpacity, dust, filmGrade, gateWeave, grainOffset, kenBurns, scratches, type FilmLook } from '@/lib/archival-film';
+import { FILM_DISSOLVE_FRAMES, GRAIN_OPACITY, GRAIN_SVG, VIGNETTE, cutFlash, dissolveOpacity, dust, filmGrade, gateWeave, grainOffset, kenBurns, scratches, type FilmLook } from '@/lib/archival-film';
 
 export interface MontageFrameItem {
   /** Global kadr raqami (#01, #02 ...) */
@@ -37,7 +37,7 @@ export interface MontageFrameItem {
   motion?: DocumentaryMotion;
   /** An explicitly chosen image card, composited over this shot. */
   card?: CinematicCard;
-  /** Optional whole-shot film treatment (Ken Burns, sepia, grain, scratches, vignette). */
+  /** Optional whole-shot film treatment (Ken Burns, light warm grade, grain, scratches, vignette). */
   look?: FilmLook;
 }
 
@@ -147,7 +147,7 @@ function FrameShot({
 
       {film && grain && <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
         <AbsoluteFill style={{ background: VIGNETTE }} />
-        <Img src={GRAIN_SVG} style={{ position: 'absolute', left: '-10%', top: '-10%', width: '120%', height: '120%', objectFit: 'cover', opacity: 0.28, mixBlendMode: 'overlay', transform: `translate(${grain.x}px, ${grain.y}px)` }} />
+        <Img src={GRAIN_SVG} style={{ position: 'absolute', left: '-10%', top: '-10%', width: '120%', height: '120%', objectFit: 'cover', opacity: GRAIN_OPACITY, mixBlendMode: 'overlay', transform: `translate(${grain.x}px, ${grain.y}px)` }} />
         {scratches(frame).map((s, i) => <div key={`s${i}`} style={{ position: 'absolute', top: 0, bottom: 0, left: `${s.left}%`, width: 1.5, background: `rgba(240,230,210,${s.opacity.toFixed(3)})` }} />)}
         {dust(frame).map((d, i) => <div key={`d${i}`} style={{ position: 'absolute', left: `${d.left}%`, top: `${d.top}%`, width: d.size, height: d.size, borderRadius: d.size, background: 'rgba(20,16,10,0.7)' }} />)}
         {flash > 0 && <AbsoluteFill style={{ backgroundColor: `rgba(255,236,200,${flash.toFixed(3)})` }} />}
@@ -238,7 +238,9 @@ export function filmDissolve(frames: MontageFrameItem[], i: number, fps: number)
   const nextRange = next ? frameRange(next.startSec, next.durationSec, fps) : null;
   const touchesNext = !!next && !!nextRange && next.look === 'archival-film' && nextRange.from <= range.from + range.durationInFrames;
   const tail = touchesNext && nextRange ? Math.max(0, Math.min(FILM_DISSOLVE_FRAMES, Math.floor(nextRange.durationInFrames / 2)) - Math.max(0, nextRange.from - (range.from + range.durationInFrames))) : 0;
-  const fadeIn = Math.max(1, Math.min(FILM_DISSOLVE_FRAMES, Math.floor(range.durationInFrames / 2)));
+  // The very first shot starts at full brightness: a fade from black wastes
+  // the opening second that decides whether a viewer stays.
+  const fadeIn = i === 0 ? 0 : Math.max(1, Math.min(FILM_DISSOLVE_FRAMES, Math.floor(range.durationInFrames / 2)));
   return { tail, fadeIn, fadeOut: tail > 0 ? 0 : Math.min(FILM_DISSOLVE_FRAMES, Math.floor(range.durationInFrames / 3)) };
 }
 

@@ -23,11 +23,13 @@ CRITICAL RULES:
 3. Use the supplied videos as evidence; if there are fewer than 3, use only those available and state the limitation.
 4. Never invent ideas unrelated to the provided dataset.
 
-TITLE GUIDELINES:
-- Keep titles short and punchy (max 70 characters)
-- Use patterns proven to work: "I Found...", "The Last...", "They Told Me..."
-- Create curiosity gaps
-- Avoid generic titles
+TITLE GUIDELINES (titles decide whether impressions become views):
+- 40-60 characters; put the concrete subject (a person, empire, place or event viewers already know) in the first 3-4 words
+- One clear curiosity gap or stake ("Why...", "How ... Lost Everything", a surprising number or contrast), but it must be honest: the video has to deliver it
+- Specific beats vague: names, numbers and outcomes instead of "history", "story", "facts"
+- No first-person "I Found..." claims the channel cannot back up, no all-caps sentences, no emoji, no hashtags
+- thumbnailText: 2-4 big words that ADD to the title (emotion, number, question), never repeat it
+- thumbnailConcept: one bright, full-colour focal subject (face with emotion or one striking object), never grey or dark
 
 Return ONLY valid JSON. Do not include any markdown, explanations, or additional text.`;
   }

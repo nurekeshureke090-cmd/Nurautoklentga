@@ -10,7 +10,7 @@ export class ThumbnailPromptBuilder {
 Adapt the subject, genre and language to the chosen idea; do not force horror styling on other topics.
 
 Your thumbnails are:
-- Eye-catching and high-contrast
+- Bright, full-colour, saturated and high-contrast (never grey or muddy)
 - Emotionally impactful
 - Optimized for click-through rate
 - Designed for mobile and desktop viewing
@@ -63,16 +63,14 @@ Successful Patterns: ${analysis.successfulPatterns.slice(0, 3).join(', ')}
 Content Gaps: ${analysis.contentGaps.slice(0, 3).join(', ')}
 Audience Profile: ${analysis.audienceProfile}
 
-=== THUMBNAIL REQUIREMENTS ===
-1. High contrast and eye-catching
-2. Clear focal point
-3. Emotionally engaging and appropriate for the chosen topic
-4. Text overlay: short, bold, readable (max 5-6 words)
-5. Colors: use psychology (red for urgency, dark for mystery)
-6. Mobile-first design
-7. Include hidden details that reward clickers
-8. Composition: rule of thirds
-9. Style: cinematic, photorealistic
+=== THUMBNAIL REQUIREMENTS (it must win the click at 160 px wide on a phone) ===
+1. ONE clear focal subject filling about 40% of the frame (a face with a strong, readable emotion, or one striking object). No busy crowds, no collage.
+2. BRIGHT, FULL-COLOUR, high-saturation image with strong light/dark contrast. Never grey, sepia, black-and-white, muddy or mostly dark: dark grey thumbnails disappear in the feed.
+3. One complementary colour clash (e.g. warm orange subject on teal/blue background, or red accent on dark blue) and a bright rim light separating subject from background.
+4. Text overlay: 2-4 BIG words, all caps, that ADD to the title (a tension, number or question) and never repeat it. Leave textOverlay.secondary empty unless it is essential.
+5. Leave clean empty space for the text on the side opposite the subject (rule of thirds).
+6. The image must show the exact person, place or object the title names, so the promise is obvious in one glance; no misleading imagery.
+7. Hidden detail at most one, never at the cost of clarity.
 
 Return valid JSON with this structure:
 {
@@ -102,7 +100,7 @@ Return valid JSON with this structure:
       "depthLayers": 3
     },
     "mood": "",
-    "style": "Dark, cinematic, photorealistic"
+    "style": "Bright, saturated, high-contrast, cinematic"
   }
 }`;
   }

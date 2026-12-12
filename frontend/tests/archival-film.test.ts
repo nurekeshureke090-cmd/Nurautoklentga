@@ -25,3 +25,14 @@ test('dissolve fades in over the previous shot and only fades out when nothing f
   assert.equal(dissolveOpacity(99, 100, 12, 0), 1);
   assert.equal(dissolveOpacity(97, 100, 12, 6), 0.5);
 });
+
+test('film grade keeps the picture in full colour (no heavy sepia, no desaturation)', () => {
+  for (const frame of [0, 17, 90]) {
+    const grade = filmGrade(frame);
+    const sepia = Number(/sepia\(([\d.]+)\)/.exec(grade)?.[1] ?? 0);
+    const saturate = Number(/saturate\(([\d.]+)\)/.exec(grade)?.[1] ?? 1);
+    assert.ok(sepia <= 0.15, grade);
+    assert.ok(saturate >= 1, grade);
+    assert.doesNotMatch(grade, /grayscale/);
+  }
+});
