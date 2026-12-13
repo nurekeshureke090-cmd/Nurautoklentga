@@ -11,6 +11,8 @@ import { CHROME_BRIDGE_ZIP, pingExtension } from '@/lib/flow-extension';
 import { analyzeGameplay, type VideoAnalysis } from '@/lib/roblox/analyze-video';
 import { detectAndTranscribe, writeCommentary } from '@/lib/roblox/ai';
 import { buildEditPlan, captionChunks, groupCommentary, placeCommentary, type EditPlan, type Highlight, type SpeechSegment } from '@/lib/roblox/edit-plan';
+import { synth, toWav, SFX_RATE } from '@/lib/roblox/sfx';
+import type { SfxName } from '@/lib/roblox/edit-plan';
 import { listRobloxWorks, loadRobloxWork, recordingPlanOf, saveRobloxWork, type RobloxWork } from '@/lib/roblox/work';
 import { RobloxComposition, ROBLOX_FPS, robloxSize, type RobloxCompositionProps, type RobloxVoiceTrack } from '@/components/roblox/RobloxComposition';
 import { formatMp4Error } from '@/lib/mp4-export-diagnostics';
@@ -40,6 +42,7 @@ export default function RobloxPage() {
   const [error, setError] = useState('');
   const [showTitle, setShowTitle] = useState(true);
   const [showSubscribe, setShowSubscribe] = useState(true);
+  const [memes, setMemes] = useState(true);
   const [exportUrl, setExportUrl] = useState('');
   const [exportName, setExportName] = useState('');
   const abort = useRef<AbortController | null>(null);
@@ -148,7 +151,7 @@ export default function RobloxPage() {
         plan.captions = captionChunks(placed.map((p) => ({ start: p.outStart, end: p.outStart + p.durSec, text: p.text }))).map((c) => ({ outStart: c.start, outEnd: c.end, text: c.text }));
         notes.push(`${placed.length} ta sharh bo‘lagi Google AI Studio ovozida (${work.voice}) qo‘shildi; o‘yin ovozi pasaytirildi.`);
       }
-      notes.unshift(`Asl video ${Math.round(a.durationSec)} s → montajdan keyin ${Math.round(plan.totalSec)} s (${Math.round(plan.removedSec)} s zerikarli joy kesildi), ${plan.zooms.length} ta zoom, ${plan.popups.length} ta yozuv, ${plan.shakes.length} ta silkinish.`);
+      notes.unshift(`Asl video ${Math.round(a.durationSec)} s → montajdan keyin ${Math.round(plan.totalSec)} s (${Math.round(plan.removedSec)} s zerikarli joy kesildi), ${plan.zooms.length} ta zoom, ${plan.popups.length} ta yozuv, ${plan.shakes.length} ta silkinish, ${plan.effects.length} ta portlash/mem effekti, ${plan.sfx.length} ta mem tovushi.`);
       setResult({ plan, voices, keptVoice: keepVoice, note: notes });
       setStage('Montaj tayyor — pastda ko‘ring va MP4 qilib yuklab oling.');
     } catch (e) {
@@ -161,11 +164,20 @@ export default function RobloxPage() {
     }
   };
 
+  // Meme sounds are synthesized once in the browser (no downloaded clips).
+  const sfxBank = useMemo(() => {
+    const names = [...new Set((result?.plan.sfx ?? []).map((c) => c.name))] as SfxName[];
+    const sources: Partial<Record<SfxName, string>> = {}, durations: Partial<Record<SfxName, number>> = {};
+    for (const n of names) { const pcm = synth(n); sources[n] = bytesToDataUrl(toWav(pcm)); durations[n] = pcm.length / SFX_RATE; }
+    return { sources, durations };
+  }, [result]);
+
   const props: RobloxCompositionProps | null = useMemo(() => result && fileUrl ? {
     src: fileUrl, clips: result.plan.clips, zooms: result.plan.zooms, shakes: result.plan.shakes, popups: result.plan.popups,
     captions: result.plan.captions, voices: result.voices, title: work?.idea.thumbnailText || work?.idea.title || '',
     gameVolume: result.voices.length ? 0.35 : 1, totalSec: result.plan.totalSec, showTitle, showSubscribe,
-  } : null, [result, fileUrl, work, showTitle, showSubscribe]);
+    effects: memes ? result.plan.effects : [], sfx: memes ? result.plan.sfx : [], sfxSources: sfxBank.sources, sfxDurations: sfxBank.durations,
+  } : null, [result, fileUrl, work, showTitle, showSubscribe, memes, sfxBank]);
 
   const size = robloxSize(work?.aspect ?? '16:9');
   const totalFrames = props ? Math.max(1, Math.round(props.totalSec * ROBLOX_FPS)) : 1;
@@ -253,6 +265,7 @@ export default function RobloxPage() {
       <div className="flex flex-wrap gap-4 text-xs text-gray-300">
         <label className="flex items-center gap-2"><input type="checkbox" checked={showTitle} onChange={(e) => setShowTitle(e.target.checked)} /> Boshida sarlavha</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={showSubscribe} onChange={(e) => setShowSubscribe(e.target.checked)} /> Oxirida “Subscribe”</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={memes} onChange={(e) => setMemes(e.target.checked)} /> Portlash, mem effektlari va tovushlari</label>
       </div>
       {!bridge && <p className="text-xs text-amber-300">AI geymer ovozi Google AI Studio saytida yaratiladi (API kalitsiz, Flow kabi Chrome kengaytmasi orqali). Buning uchun <a className="underline" href={CHROME_BRIDGE_ZIP} download>NurAuto Chrome kengaytmasi</a> v{AISTUDIO_BRIDGE_VERSION}+ kerak va Chrome’da aistudio.google.com ga Google hisobingiz bilan kirgan bo‘lishingiz kerak. Kengaytmasiz ham kesish, zoom, effekt va (ovozingiz bo‘lsa) subtitr ishlaydi.</p>}
       <div className="flex flex-wrap gap-3">

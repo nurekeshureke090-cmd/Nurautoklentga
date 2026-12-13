@@ -37,6 +37,20 @@ export interface Zoom { outTime: number; holdSec: number; scale: number }
 export interface Shake { outTime: number; durSec: number }
 export interface Popup { outTime: number; durSec: number; text: string; color: string }
 export interface Caption { outStart: number; outEnd: number; text: string }
+/** Overlay animation drawn in code (no stock clips): see RobloxComposition. */
+export type EffectKind = 'explosion' | 'fail' | 'laugh' | 'victory' | 'scary';
+export interface Effect { outTime: number; durSec: number; kind: EffectKind }
+export type SfxName = 'boom' | 'whoosh' | 'airhorn' | 'sadTrombone' | 'heartbeat' | 'victory' | 'scratch';
+export interface SfxCue { outTime: number; name: SfxName }
+
+/** Which overlay + meme sound fits each highlight kind. */
+export const EFFECT_FOR: Record<NonNullable<Highlight['kind']>, { kind: EffectKind; sfx: SfxName[]; durSec: number }> = {
+  epic: { kind: 'explosion', sfx: ['boom'], durSec: 1.4 },
+  fail: { kind: 'fail', sfx: ['scratch', 'sadTrombone'], durSec: 2.6 },
+  funny: { kind: 'laugh', sfx: ['boom'], durSec: 1.8 },
+  win: { kind: 'victory', sfx: ['airhorn', 'victory'], durSec: 2 },
+  scary: { kind: 'scary', sfx: ['heartbeat'], durSec: 1.5 },
+};
 
 export interface EditPlan {
   clips: Clip[];
@@ -44,6 +58,8 @@ export interface EditPlan {
   shakes: Shake[];
   popups: Popup[];
   captions: Caption[];
+  effects: Effect[];
+  sfx: SfxCue[];
   totalSec: number;
   removedSec: number;
 }
@@ -141,7 +157,15 @@ export function buildEditPlan(signals: EditSignals, options: EditOptions = {}): 
   const zooms: Zoom[] = [];
   const shakes: Shake[] = [];
   const popups: Popup[] = [];
+  const effects: Effect[] = [];
+  const sfx: SfxCue[] = [];
   const busy = (t: number, gap: number) => zooms.some((z) => Math.abs(z.outTime - t) < gap);
+  const addEffect = (t: number, kind: NonNullable<Highlight['kind']>) => {
+    if (effects.some((e) => Math.abs(e.outTime - t) < 5) || t > totalSec - 0.8) return;
+    const f = EFFECT_FOR[kind];
+    effects.push({ outTime: t, durSec: Math.min(f.durSec, totalSec - t), kind: f.kind });
+    f.sfx.forEach((name, i) => sfx.push({ outTime: t + (name === 'sadTrombone' ? 0.35 : i * 0.05), name }));
+  };
 
   // AI highlights first: they know what is actually happening on screen.
   (signals.highlights ?? []).slice().sort((a, b) => a.t - b.t).forEach((h, i) => {
@@ -150,6 +174,7 @@ export function buildEditPlan(signals: EditSignals, options: EditOptions = {}): 
     if (!busy(t, 3)) zooms.push({ outTime: t, holdSec: 1.4, scale: 1.35 });
     if (h.label.trim()) popups.push({ outTime: t + 0.1, durSec: 1.6, text: h.label.trim().slice(0, 24).toUpperCase(), color: POPUP_COLORS[i % POPUP_COLORS.length]! });
     if (h.kind === 'epic' || h.kind === 'fail' || h.kind === 'scary') shakes.push({ outTime: t, durSec: 0.45 });
+    addEffect(t, h.kind ?? 'funny');
   });
 
   // Loud local peaks (screams, explosions, wins) → punch-in.
@@ -165,12 +190,20 @@ export function buildEditPlan(signals: EditSignals, options: EditOptions = {}): 
     zooms.push({ outTime: t, holdSec: 1.1, scale: 1.25 });
     if (v >= top) {
       shakes.push({ outTime: t, durSec: 0.4 });
+      addEffect(t, 'epic');
       if (!popups.some((p) => Math.abs(p.outTime - t) < 4)) {
         popups.push({ outTime: t + 0.1, durSec: 1.3, text: GENERIC_POPUPS[generic % GENERIC_POPUPS.length]!, color: POPUP_COLORS[generic % POPUP_COLORS.length]! });
         generic++;
       }
     }
   }
+  // Whoosh on jump cuts (not on top of another sound, at most one per 4 s).
+  for (const c of clips.slice(1)) {
+    if (sfx.some((x) => Math.abs(x.outTime - c.outStart) < 4)) continue;
+    sfx.push({ outTime: Math.max(0, c.outStart - 0.2), name: 'whoosh' });
+  }
+  effects.sort((a, b) => a.outTime - b.outTime);
+  sfx.sort((a, b) => a.outTime - b.outTime);
   zooms.sort((a, b) => a.outTime - b.outTime);
   shakes.sort((a, b) => a.outTime - b.outTime);
   popups.sort((a, b) => a.outTime - b.outTime);
@@ -182,7 +215,7 @@ export function buildEditPlan(signals: EditSignals, options: EditOptions = {}): 
     captions.push({ outStart: a, outEnd: b, text: c.text });
   }
 
-  return { clips, zooms, shakes, popups, captions, totalSec, removedSec: Math.max(0, signals.durationSec - totalSec) };
+  return { clips, zooms, shakes, popups, captions, effects, sfx, totalSec, removedSec: Math.max(0, signals.durationSec - totalSec) };
 }
 
 export interface CommentaryLine { t: number; text: string }

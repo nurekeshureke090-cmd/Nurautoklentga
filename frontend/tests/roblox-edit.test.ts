@@ -74,3 +74,20 @@ test('roblox niche is registered and filters scam titles', () => {
   assert.equal(isRelevantVideo({ title: 'FREE ROBUX generator 2026 roblox', description: '' }, config), false);
   assert.equal(isRelevantVideo({ title: 'Minecraft hardcore 100 days', description: '' }, config), false);
 });
+
+test('highlights get matching overlay + meme sound; cuts get a whoosh', async () => {
+  const plan = buildEditPlan({ ...signals(), highlights: [{ t: 5, label: 'boom', kind: 'epic' }, { t: 12, label: 'oops', kind: 'fail' }, { t: 14, label: 'too close', kind: 'win' }] });
+  assert.deepEqual(plan.effects.map((e) => e.kind).slice(0, 2), ['explosion', 'fail']);
+  assert.ok(!plan.effects.some((e) => e.kind === 'victory'), 'effects keep a 5 s gap');
+  assert.ok(plan.sfx.some((c) => c.name === 'boom' && c.outTime === 5));
+  assert.ok(plan.sfx.some((c) => c.name === 'sadTrombone'));
+  assert.ok(plan.sfx.some((c) => c.name === 'whoosh'), 'jump cut whoosh');
+  const { synth, toWav, SFX_RATE } = await import('../src/lib/roblox/sfx');
+  for (const name of ['boom', 'whoosh', 'airhorn', 'sadTrombone', 'heartbeat', 'victory', 'scratch'] as const) {
+    const pcm = synth(name);
+    assert.ok(pcm.length > SFX_RATE * 0.3, name);
+    assert.ok(pcm.every((v) => Number.isFinite(v) && Math.abs(v) <= 1.0001), name);
+    assert.ok(Math.max(...pcm.map(Math.abs)) > 0.1, `${name} is audible`);
+    assert.equal(toWav(pcm).length, 44 + pcm.length * 2);
+  }
+});
