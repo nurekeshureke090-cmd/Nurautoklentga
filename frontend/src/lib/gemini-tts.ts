@@ -1,14 +1,8 @@
 /**
- * Google AI Studio (Gemini API) text-to-speech, called straight from the browser.
+ * Google AI Studio (Gemini TTS) voices, styles and WAV helpers.
  *
- * Why the browser: a Gemini WAV is ~48 KB per second, so a 1-2 minute part does not
- * fit Vercel's 4.5 MB function response, and long parts hit the 60 s timeout. The
- * Gemini API allows browser calls with the user's own AI Studio key (Settings →
- * "Gemini (AI)"). The key never leaves the user's browser except to Google.
- *
- * Free tier (AI Studio pricing page, Dec 2026): gemini-3.8-flash-tts,
- * gemini-3.8-flash-lite-tts, gemini-3.1-flash-tts-preview and
- * gemini-2.5-flash-preview-tts are "Free of charge" with daily limits.
+ * The audio itself is made on aistudio.google.com/generate-speech by the Chrome
+ * extension (lib/aistudio-tts.ts), the same way Flow images are made: no API key.
  */
 
 export const GEMINI_VOICE_PREFIX = 'gemini-';
@@ -70,39 +64,17 @@ export function geminiVoiceName(voiceId: string, gender?: 'Male' | 'Female'): st
   return female ? 'Sulafat' : 'Charon';
 }
 
-/** Keys may be typed comma-separated in Settings; each is tried in turn on quota errors. */
-export function geminiKeys(raw: string | undefined | null): string[] {
-  return (raw ?? '').split(/[,\s]+/).map((k) => k.trim()).filter((k) => k.length >= 20 && k.length <= 200);
-}
-
-/** Read the Gemini key the user saved in Settings (localStorage, same as SettingsContext). */
-export function storedGeminiKey(): string {
-  if (typeof window === 'undefined') return '';
-  try {
-    const parsed = JSON.parse(localStorage.getItem('nurauto_settings_v1') || '{}') as { apiKeys?: { geminiKey?: string } };
-    return typeof parsed.apiKeys?.geminiKey === 'string' ? parsed.apiKeys.geminiKey : '';
-  } catch {
-    return '';
-  }
-}
-
-const API = 'https://generativelanguage.googleapis.com/v1beta';
-/** Newest first. 3.x models use the Interactions API; 2.5 uses generateContent. */
-const INTERACTION_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
-const GENERATE_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
 export const SAMPLE_RATE = 24000;
-
-export class GeminiTtsError extends Error {
-  constructor(message: string, readonly status = 0) {
-    super(message);
-  }
-}
 
 function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+export function dataUrlToBytes(url: string): Uint8Array {
+  return base64ToBytes(url.slice(url.indexOf(',') + 1));
 }
 
 export function isWav(bytes: Uint8Array): boolean {
@@ -136,17 +108,39 @@ export function wavFromPcm(pcm: Uint8Array, sampleRate = SAMPLE_RATE): Uint8Arra
   return out;
 }
 
+/** Sample rate / channels / bits from a WAV header (defaults: Gemini's 24 kHz mono 16-bit). */
+export function wavFormat(bytes: Uint8Array): { sampleRate: number; channels: number; bits: number } {
+  const fallback = { sampleRate: SAMPLE_RATE, channels: 1, bits: 16 };
+  if (!isWav(bytes)) return fallback;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const id = String.fromCharCode(bytes[offset]!, bytes[offset + 1]!, bytes[offset + 2]!, bytes[offset + 3]!);
+    const size = view.getUint32(offset + 4, true);
+    if (id === 'fmt ' && offset + 24 <= bytes.length) return { channels: view.getUint16(offset + 10, true) || 1, sampleRate: view.getUint32(offset + 12, true) || SAMPLE_RATE, bits: view.getUint16(offset + 22, true) || 16 };
+    offset += 8 + size + (size % 2);
+  }
+  return fallback;
+}
+
+/** Join WAV chunks (same format as the first one). */
 export function concatWav(parts: Uint8Array[]): Uint8Array {
+  const fmt = parts[0] ? wavFormat(parts[0]) : { sampleRate: SAMPLE_RATE, channels: 1, bits: 16 };
   const pcms = parts.map(pcmOf);
   const total = pcms.reduce((n, p) => n + p.length, 0);
   const merged = new Uint8Array(total);
   let at = 0;
   for (const p of pcms) { merged.set(p, at); at += p.length; }
-  return wavFromPcm(merged);
+  const out = wavFromPcm(merged, fmt.sampleRate);
+  const v = new DataView(out.buffer);
+  v.setUint16(22, fmt.channels, true); v.setUint32(28, fmt.sampleRate * fmt.channels * fmt.bits / 8, true);
+  v.setUint16(32, fmt.channels * fmt.bits / 8, true); v.setUint16(34, fmt.bits, true);
+  return out;
 }
 
 export function wavDurationSec(wav: Uint8Array): number {
-  return pcmOf(wav).length / 2 / SAMPLE_RATE;
+  const f = wavFormat(wav);
+  return pcmOf(wav).length / (f.channels * f.bits / 8) / f.sampleRate;
 }
 
 export function bytesToDataUrl(bytes: Uint8Array, mime = 'audio/wav'): string {
@@ -174,104 +168,4 @@ export function splitForGemini(text: string, maxLen = 1400): string[] {
   }
   if (cur) out.push(cur);
   return out;
-}
-
-async function postJson(url: string, key: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal });
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    throw new GeminiTtsError('Google AI Studio’ga ulanib bo‘lmadi (internet yoki VPN).');
-  }
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    throw new GeminiTtsError(`Gemini TTS HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`, res.status);
-  }
-  return res.json();
-}
-
-function audioFromInteraction(json: unknown): Uint8Array | null {
-  const j = json as { output_audio?: { data?: string }; steps?: Array<{ type?: string; content?: Array<{ type?: string; data?: string }> }> };
-  if (typeof j?.output_audio?.data === 'string') return base64ToBytes(j.output_audio.data);
-  const blocks = (j?.steps ?? []).filter((s) => s?.type === 'model_output').flatMap((s) => s.content ?? []).filter((c) => c?.type === 'audio' && typeof c.data === 'string');
-  const last = blocks[blocks.length - 1];
-  return last?.data ? base64ToBytes(last.data) : null;
-}
-
-function audioFromGenerate(json: unknown): Uint8Array | null {
-  const j = json as { candidates?: Array<{ content?: { parts?: Array<{ inlineData?: { data?: string }; inline_data?: { data?: string } }> } }> };
-  const part = j?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data || p.inline_data?.data);
-  const data = part?.inlineData?.data ?? part?.inline_data?.data;
-  return data ? base64ToBytes(data) : null;
-}
-
-export interface GeminiTtsOptions {
-  key: string;
-  voice: string;
-  style?: GeminiStyle | string;
-  signal?: AbortSignal;
-}
-
-function styleText(style?: GeminiStyle | string): string {
-  if (!style) return GEMINI_STYLES.narrator;
-  return (GEMINI_STYLES as Record<string, string>)[style] ?? style;
-}
-
-/** One request (text ≤ ~1400 chars). Tries every key × model until one returns audio. Returns WAV bytes. */
-export async function geminiSpeakChunk(text: string, opts: GeminiTtsOptions): Promise<{ wav: Uint8Array; model: string }> {
-  const keys = geminiKeys(opts.key);
-  if (!keys.length) throw new GeminiTtsError('Google AI Studio (Gemini) API kaliti kiritilmagan. Sozlamalar → Gemini kaliti.', 401);
-  const style = styleText(opts.style);
-  let lastError: unknown = null;
-  for (const key of keys) {
-    for (const model of INTERACTION_MODELS) {
-      try {
-        const json = await postJson(`${API}/interactions`, key, {
-          model,
-          input: [{ type: 'user_input', content: [{ type: 'text', text, annotations: [{ type: 'speech_metadata', style }] }] }],
-          response_format: { type: 'audio' },
-          generation_config: { speech_config: [{ voice: opts.voice }] },
-        }, opts.signal);
-        const audio = audioFromInteraction(json);
-        if (audio && audio.length > 1000) return { wav: isWav(audio) ? audio : wavFromPcm(audio), model };
-        lastError = new GeminiTtsError(`${model} ovoz qaytarmadi.`);
-      } catch (e) {
-        if (opts.signal?.aborted) throw e;
-        lastError = e;
-        if (e instanceof GeminiTtsError && (e.status === 401 || e.status === 403)) break; // bad key → next key
-      }
-    }
-    for (const model of GENERATE_MODELS) {
-      try {
-        const json = await postJson(`${API}/models/${model}:generateContent`, key, {
-          contents: [{ role: 'user', parts: [{ text: `Read the following text aloud exactly as written. Delivery: ${style}\n\n${text}` }] }],
-          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: opts.voice } } } },
-        }, opts.signal);
-        const audio = audioFromGenerate(json);
-        if (audio && audio.length > 1000) return { wav: isWav(audio) ? audio : wavFromPcm(audio), model };
-        lastError = new GeminiTtsError(`${model} ovoz qaytarmadi.`);
-      } catch (e) {
-        if (opts.signal?.aborted) throw e;
-        lastError = e;
-        if (e instanceof GeminiTtsError && (e.status === 401 || e.status === 403)) break;
-      }
-    }
-  }
-  if (lastError instanceof GeminiTtsError && lastError.status === 429) throw new GeminiTtsError('Google AI Studio bepul kunlik limiti tugadi (429). Ertaga yoki boshqa kalit bilan urinib ko‘ring.', 429);
-  throw lastError instanceof Error ? lastError : new GeminiTtsError('Gemini TTS ishlamadi.');
-}
-
-/** Whole text → list of WAV chunks (one per request) plus a merged WAV. */
-export async function geminiSpeak(text: string, opts: GeminiTtsOptions): Promise<{ chunks: Uint8Array[]; merged: Uint8Array; model: string }> {
-  const pieces = splitForGemini(text);
-  if (!pieces.length) throw new GeminiTtsError('Matn bo‘sh.');
-  const chunks: Uint8Array[] = [];
-  let model = '';
-  for (const piece of pieces) {
-    const r = await geminiSpeakChunk(piece, opts);
-    chunks.push(r.wav);
-    model = r.model;
-  }
-  return { chunks, merged: chunks.length === 1 ? chunks[0]! : concatWav(chunks), model };
 }

@@ -1,10 +1,15 @@
 {
   "manifest_version": 3,
   "name": "NurAuto Flow Bridge",
-  "version": "1.7.0",
-  "description": "NurAuto studiyasidan Google Flow (flow.google.com) ga barcha promptlarni bitta ro'yxatda (20 talik batch) yuborib, limitdan so'ng avtomatik 'Next' (8 tadan) bosib rasmlarni qaytaradi.",
-  "permissions": ["tabs", "storage", "scripting"],
+  "version": "1.8.0",
+  "description": "NurAuto: Google Flow'ga promptlarni yuborib rasmlarni qaytaradi va Google AI Studio (Generate speech) da tabiiy ovoz yaratib saytga qaytaradi.",
+  "permissions": [
+    "tabs",
+    "storage",
+    "scripting"
+  ],
   "host_permissions": [
+    "https://aistudio.google.com/*",
     "https://flow.google.com/*",
     "https://*.flow.google.com/*",
     "https://labs.google/*",
@@ -24,7 +29,9 @@
         "http://localhost/*",
         "https://*.vercel.app/*"
       ],
-      "js": ["bridge.js"],
+      "js": [
+        "bridge.js"
+      ],
       "run_at": "document_idle"
     },
     {
@@ -34,7 +41,19 @@
         "https://labs.google/*",
         "https://*.labs.google/*"
       ],
-      "js": ["selectors.js", "flow-agent.js"],
+      "js": [
+        "selectors.js",
+        "flow-agent.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://aistudio.google.com/*"
+      ],
+      "js": [
+        "aistudio-agent.js"
+      ],
       "run_at": "document_idle"
     }
   ],

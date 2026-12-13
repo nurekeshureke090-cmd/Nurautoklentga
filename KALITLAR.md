@@ -17,7 +17,7 @@ Shu sababli AI kaliti bo'lmasa ham "kalit yo'q" xatosi chiqmaydi — ishlashda d
 | Kalit | Qayerdan (bepul, karta yo'q) | Nima beradi |
 | --- | --- | --- |
 | **Groq** | `console.groq.com/keys` | Matn: tez va aniq (llama-3.3-70b). **Eng foydali kalit.** |
-| **Gemini** | `aistudio.google.com/apikey` | Matn + **sifatli rasm** + **Google AI Studio ovozi (Gemini TTS, tirik odamdek)** + Roblox avto-montaj (ovozni aniqlash, subtitr, geymer sharhi). Kunlik bepul kvota |
+| **Gemini** | `aistudio.google.com/apikey` | Matn + **sifatli rasm** (kunlik bepul kvota). Google AI Studio **ovozi** uchun kalit kerak emas — Chrome kengaytmasi (v1.8.0+) aistudio.google.com saytida yaratadi |
 | **YouTube Data API** | `console.cloud.google.com` | Kanal statistikasi, videolar, izohlar |
 | **Google OAuth Client ID** | `console.cloud.google.com/apis/credentials` | YouTube'ni hisobga ulash (secret kerak emas) |
 

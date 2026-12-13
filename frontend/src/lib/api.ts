@@ -1,6 +1,7 @@
 import { gatewayHeaders } from '@/lib/experiential';
 import { narrationOf } from '@/lib/synchronized-timeline';
-import { GEMINI_VOICES, GeminiTtsError, bytesToDataUrl, geminiKeys, geminiSpeak, geminiVoiceId, geminiVoiceName, isGeminiVoice, storedGeminiKey, type GeminiStyle } from '@/lib/gemini-tts';
+import { GEMINI_VOICES, bytesToDataUrl, concatWav, geminiVoiceId, geminiVoiceName, isGeminiVoice, isWav, splitForGemini, type GeminiStyle } from '@/lib/gemini-tts';
+import { aiStudioBridgeMessage, aiStudioBridgeReady, aiStudioSpeak } from '@/lib/aistudio-tts';
 /**
  * API Client for NurAuto Backend
  * Handles all HTTP requests with security best practices
@@ -854,10 +855,10 @@ function prosody(value: number, unit: '%' | 'Hz'): string {
 }
 
 // ===== Google AI Studio (Gemini) TTS =====
-// Gemini runs in the browser with the user's AI Studio key (see lib/gemini-tts.ts).
-// A "gemini-<Name>" voice always uses Gemini. Any other voice is upgraded to a
-// Gemini voice of the same gender when a key is saved; if Gemini fails (quota,
-// network) the old free engines (/api/tts) are used, except for gemini-* voices.
+// Made on aistudio.google.com by the Chrome extension (like Flow images), no API key.
+// A "gemini-<Name>" voice always uses AI Studio. Any other voice is upgraded to an
+// AI Studio voice of the same gender when the extension (≥ 1.8.0) is installed; if
+// AI Studio fails, the old free engines (/api/tts) are used, except for gemini-* voices.
 
 const GEMINI_DEMO: Record<string, string> = {
   uz: "Salom! Men Google AI Studio ovoziman. Ssenariyingizni tirik odamdek, tabiiy ohangda o'qib beraman.",
@@ -876,7 +877,7 @@ function withGeminiVoices(data: AudioLanguages): AudioLanguages {
       id: geminiVoiceId(v.name),
       name: `${v.name} · Google AI Studio`,
       gender: v.gender,
-      description: `Gemini TTS, ${v.tone.toLowerCase()} — tirik odamdek tabiiy ovoz (AI Studio kaliti kerak, bepul)`,
+      description: `Google AI Studio, ${v.tone.toLowerCase()} — tirik odamdek tabiiy ovoz (Chrome kengaytmasi orqali, kalitsiz)`,
     }));
     out[code] = { ...lang, voices: [...gemini, ...lang.voices] };
   }
@@ -884,18 +885,24 @@ function withGeminiVoices(data: AudioLanguages): AudioLanguages {
 }
 
 async function tryGeminiTts(text: string, voice: string, style: GeminiStyle | string = 'narrator'): Promise<{ audioUrl: string; chunkUrls: string[]; size: number; engine: string } | null> {
-  const key = storedGeminiKey();
   const forced = isGeminiVoice(voice);
-  if (!geminiKeys(key).length) {
-    if (forced) throw new ApiError(400, 'Bu Google AI Studio ovozi. Sozlamalarda Gemini (AI Studio) API kalitini kiriting — aistudio.google.com/apikey, bepul.');
+  if (!aiStudioBridgeReady()) {
+    if (forced) throw new ApiError(400, aiStudioBridgeMessage());
     return null;
   }
   try {
-    const r = await geminiSpeak(text, { key, voice: geminiVoiceName(voice), style });
-    return { audioUrl: bytesToDataUrl(r.merged), chunkUrls: r.chunks.map((c) => bytesToDataUrl(c)), size: r.merged.length, engine: r.model };
+    const pieces = splitForGemini(text);
+    const audios = await aiStudioSpeak(pieces.map((t, i) => ({ id: String(i), text: t })), { voice: geminiVoiceName(voice), style });
+    const ordered = pieces.map((_, i) => audios.find((a) => a.id === String(i)));
+    if (ordered.some((a) => !a)) throw new Error('AI Studio hamma bo‘lakni qaytarmadi.');
+    const chunks = ordered.map((a) => a!.bytes);
+    const mime = ordered[0]!.mimeType || 'audio/wav';
+    const merged = chunks.length === 1 ? chunks[0]! : chunks.every(isWav) ? concatWav(chunks) : null;
+    const chunkUrls = chunks.map((c) => bytesToDataUrl(c, mime));
+    return { audioUrl: merged ? bytesToDataUrl(merged, mime) : chunkUrls[0]!, chunkUrls, size: chunks.reduce((n, c) => n + c.length, 0), engine: 'google-ai-studio' };
   } catch (e) {
-    if (forced) throw new ApiError(e instanceof GeminiTtsError && e.status ? e.status : 500, e instanceof Error ? e.message : 'Gemini TTS ishlamadi.');
-    console.warn('[gemini-tts] falling back to free engines:', e);
+    if (forced) throw new ApiError(500, e instanceof Error ? e.message : 'Google AI Studio ovozi ishlamadi.');
+    console.warn('[aistudio-tts] falling back to free engines:', e);
     return null;
   }
 }

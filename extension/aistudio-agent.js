@@ -1,0 +1,199 @@
+/**
+ * NurAuto — Google AI Studio "Generate speech" agenti (v1.8.0).
+ *
+ * aistudio.google.com/generate-speech sahifasida ishlaydi, xuddi Flow agentidek:
+ * uslub (style instructions) va matnni yozadi, ovozni tanlaydi, "Run" bosadi,
+ * tayyor audioni o'qib NurAuto saytiga qaytaradi. API kaliti kerak emas —
+ * foydalanuvchining Chrome'dagi Google hisobi va AI Studio bepul limiti ishlatiladi.
+ *
+ * AI Studio sinflari obfuscated bo'lishi mumkin, shuning uchun elementlar matn,
+ * aria-label va placeholder bo'yicha bir nechta usulda qidiriladi.
+ */
+(() => {
+  'use strict';
+  if (window.__nuraiStudioAgent) return;
+  window.__nuraiStudioAgent = true;
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const visible = (el) => {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return r.width > 4 && r.height > 4 && st.visibility !== 'hidden' && st.display !== 'none';
+  };
+  const label = (el) => `${el.getAttribute('aria-label') || ''} ${el.getAttribute('placeholder') || ''} ${el.getAttribute('title') || ''} ${el.textContent || ''}`.toLowerCase().replace(/\s+/g, ' ').trim();
+
+  const STYLE_WORDS = ['style instruction', 'style', 'instructions', 'tone', 'инструкц', 'стил', 'uslub'];
+  const TEXT_WORDS = ['text', 'script', 'start writing', 'type', 'enter', 'текст', 'matn', 'say'];
+  const RUN_WORDS = ['run', 'generate', 'запуст', 'выполн', 'сгенер', 'ishga', 'yarat'];
+
+  function editors() {
+    const list = [...document.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""]')].filter(visible);
+    return list.filter((el) => !el.closest('[role="dialog"]'));
+  }
+
+  /** Style field = editor whose label/placeholder or nearby heading mentions style; text field = the biggest other one. */
+  function findFields() {
+    const eds = editors();
+    const context = (el) => {
+      let s = label(el);
+      const wrap = el.closest('section, mat-form-field, .mat-mdc-form-field, div');
+      const prev = wrap?.previousElementSibling;
+      if (prev) s += ' ' + label(prev);
+      const lab = el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (lab) s += ' ' + label(lab);
+      return s;
+    };
+    let style = eds.find((el) => STYLE_WORDS.some((w) => context(el).includes(w)));
+    const rest = eds.filter((el) => el !== style);
+    const area = (el) => { const r = el.getBoundingClientRect(); return r.width * r.height; };
+    const textCandidates = rest.filter((el) => TEXT_WORDS.some((w) => context(el).includes(w)));
+    const text = (textCandidates.length ? textCandidates : rest).sort((a, b) => area(b) - area(a))[0] || null;
+    if (!text && style) { return { style: null, text: style }; }
+    return { style: style || null, text };
+  }
+
+  function setValue(el, value) {
+    el.focus();
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    } else {
+      document.execCommand('selectAll', false, null);
+      document.execCommand('insertText', false, value);
+      if ((el.textContent || '').trim() !== value.trim()) {
+        el.textContent = value;
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: value }));
+      }
+    }
+    el.blur();
+  }
+
+  const VOICES = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat'];
+
+  /** Single-speaker mode if a toggle exists (multi-speaker would need speaker names). */
+  async function ensureSingleSpeaker() {
+    const opt = [...document.querySelectorAll('button, [role="radio"], [role="tab"], mat-radio-button, label')].filter(visible)
+      .find((el) => /single[- ]speaker|один (диктор|голос)|одного/i.test(el.textContent || ''));
+    if (opt && opt.getAttribute('aria-checked') !== 'true' && opt.getAttribute('aria-selected') !== 'true') { opt.click(); await sleep(600); }
+  }
+
+  /** Open the voice dropdown (the control currently showing a voice name) and pick `name`. */
+  async function selectVoice(name) {
+    if (!name) return true;
+    const current = [...document.querySelectorAll('mat-select, [role="combobox"], [role="listbox"], button, .mat-mdc-select')].filter(visible)
+      .filter((el) => VOICES.some((v) => new RegExp(`\\b${v}\\b`).test(el.textContent || '')) && (el.textContent || '').length < 120);
+    if (current.some((el) => new RegExp(`\\b${name}\\b`).test(el.textContent || ''))) return true;
+    const trigger = current[0];
+    if (!trigger) return false;
+    trigger.click();
+    for (let i = 0; i < 20; i++) {
+      await sleep(250);
+      const option = [...document.querySelectorAll('mat-option, [role="option"], .mat-mdc-option, li')].filter(visible)
+        .find((el) => new RegExp(`\\b${name}\\b`).test(el.textContent || ''));
+      if (option) { option.click(); await sleep(500); return true; }
+    }
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return false;
+  }
+
+  function runButton() {
+    const buttons = [...document.querySelectorAll('button, [role="button"]')].filter(visible).filter((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+    const exact = buttons.find((b) => /^(run|запустить|выполнить)\b/i.test((b.textContent || '').trim()) || /^(run|запустить)\b/i.test(b.getAttribute('aria-label') || ''));
+    return exact || buttons.find((b) => RUN_WORDS.some((w) => label(b).startsWith(w))) || null;
+  }
+
+  function audioSources() {
+    const out = [];
+    for (const a of document.querySelectorAll('audio, audio source')) {
+      const src = a.currentSrc || a.src || a.getAttribute('src');
+      if (src) out.push(src);
+    }
+    for (const a of document.querySelectorAll('a[download], a[href^="blob:"], a[href^="data:audio"]')) {
+      const href = a.getAttribute('href');
+      if (href && (href.startsWith('blob:') || href.startsWith('data:audio'))) out.push(href);
+    }
+    return [...new Set(out)];
+  }
+
+  function errorText() {
+    const nodes = [...document.querySelectorAll('[role="alert"], mat-snack-bar-container, .error, .mat-mdc-snack-bar-label, ms-callout, .warning')].filter(visible);
+    const text = nodes.map((n) => n.textContent || '').join(' ').replace(/\s+/g, ' ').trim();
+    return /quota|rate limit|limit|exceed|failed|error|try again|ошиб|лимит|не удалось/i.test(text) ? text.slice(0, 300) : '';
+  }
+
+  async function readAudio(src) {
+    const res = await fetch(src);
+    if (!res.ok) throw new Error(`audio HTTP ${res.status}`);
+    const blob = await res.blob();
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    return { base64: btoa(bin), mimeType: blob.type || 'audio/wav', size: buf.length };
+  }
+
+  function diagnostics() {
+    const eds = editors().map((e) => `${e.tagName.toLowerCase()}[${label(e).slice(0, 40)}]`);
+    const btns = [...document.querySelectorAll('button')].filter(visible).map((b) => (b.getAttribute('aria-label') || b.textContent || '').trim().slice(0, 24)).filter(Boolean).slice(0, 25);
+    return `url=${location.pathname} editors=${eds.join(' | ')} buttons=${btns.join(' | ')} audio=${audioSources().length}`;
+  }
+
+  async function waitForPage(timeoutMs) {
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      if (/accounts\.google\.com/.test(location.host)) return 'login';
+      if (findFields().text && runButton()) return 'ok';
+      await sleep(500);
+    }
+    return 'timeout';
+  }
+
+  async function speak({ text, style, voice, timeoutMs = 180000 }) {
+    const ready = await waitForPage(30000);
+    if (ready === 'login') return { ok: false, error: 'AI Studio’ga Google hisobingiz bilan kiring, keyin qayta bosing.' };
+    if (ready !== 'ok') return { ok: false, error: `AI Studio “Generate speech” sahifasi topilmadi. ${diagnostics()}` };
+    await ensureSingleSpeaker();
+    const voiceOk = await selectVoice(voice);
+    const { style: styleField, text: textField } = findFields();
+    if (!textField) return { ok: false, error: `Matn maydoni topilmadi. ${diagnostics()}` };
+    if (styleField && style) setValue(styleField, style);
+    // Without a separate style field, the docs way is a spoken-style prefix in the script itself.
+    setValue(textField, styleField || !style ? text : `${style}:\n${text}`);
+    await sleep(700);
+    const before = new Set(audioSources());
+    const btn = runButton();
+    if (btn) btn.click();
+    else textField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    const end = Date.now() + timeoutMs;
+    while (Date.now() < end) {
+      await sleep(1500);
+      const err = errorText();
+      if (err) return { ok: false, error: `AI Studio xatosi: ${err}`, quota: /quota|rate|limit|лимит|exceed/i.test(err) };
+      const fresh = audioSources().filter((s) => !before.has(s));
+      if (fresh.length) {
+        await sleep(800); // let the player finish setting src
+        try {
+          const audio = await readAudio(fresh[fresh.length - 1]);
+          if (audio.size < 2000) continue;
+          return { ok: true, ...audio, voiceSelected: voiceOk };
+        } catch (e) {
+          return { ok: false, error: `Audio o‘qilmadi: ${e?.message || e}` };
+        }
+      }
+    }
+    return { ok: false, error: `AI Studio ovozni ${Math.round(timeoutMs / 1000)} soniyada bermadi. ${diagnostics()}` };
+  }
+
+  chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
+    if (msg?.type === 'AISTUDIO_PING') { respond({ ok: true, href: location.href }); return false; }
+    if (msg?.type === 'AISTUDIO_DIAG') { respond({ ok: true, diag: diagnostics() }); return false; }
+    if (msg?.type === 'AISTUDIO_SPEAK') {
+      speak(msg).then(respond, (e) => respond({ ok: false, error: e?.message || String(e) }));
+      return true;
+    }
+    return false;
+  });
+  console.log('[NurAuto] AI Studio agent ulandi');
+})();

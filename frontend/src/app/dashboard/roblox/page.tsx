@@ -5,10 +5,11 @@ import Link from 'next/link';
 import { Player } from '@remotion/player';
 import { canRenderMediaOnWeb, renderMediaOnWeb } from '@remotion/web-renderer';
 import { Download, Gamepad2, Loader2, Mic, Play, Scissors, Upload, Wand2 } from 'lucide-react';
-import { useSettings } from '@/context/SettingsContext';
-import { GEMINI_STYLES, GEMINI_VOICES, bytesToDataUrl, geminiKeys, geminiSpeak, wavDurationSec, GeminiTtsError } from '@/lib/gemini-tts';
+import { GEMINI_VOICES, bytesToDataUrl } from '@/lib/gemini-tts';
+import { AISTUDIO_BRIDGE_VERSION, aiStudioBridgeMessage, aiStudioBridgeReady, aiStudioSpeak, audioDurationSec } from '@/lib/aistudio-tts';
+import { CHROME_BRIDGE_ZIP, pingExtension } from '@/lib/flow-extension';
 import { analyzeGameplay, type VideoAnalysis } from '@/lib/roblox/analyze-video';
-import { detectAndTranscribe, writeCommentary } from '@/lib/roblox/gemini-ai';
+import { detectAndTranscribe, writeCommentary } from '@/lib/roblox/ai';
 import { buildEditPlan, captionChunks, groupCommentary, placeCommentary, type EditPlan, type Highlight, type SpeechSegment } from '@/lib/roblox/edit-plan';
 import { listRobloxWorks, loadRobloxWork, recordingPlanOf, saveRobloxWork, type RobloxWork } from '@/lib/roblox/work';
 import { RobloxComposition, ROBLOX_FPS, robloxSize, type RobloxCompositionProps, type RobloxVoiceTrack } from '@/components/roblox/RobloxComposition';
@@ -27,9 +28,7 @@ interface Result {
 }
 
 export default function RobloxPage() {
-  const { apiKeys } = useSettings();
-  const key = apiKeys.geminiKey;
-  const hasKey = geminiKeys(key).length > 0;
+  const [bridge, setBridge] = useState(false);
   const [work, setWork] = useState<RobloxWork | null>(null);
   const [works, setWorks] = useState<RobloxWork[]>([]);
   const [file, setFile] = useState<File | null>(null);
@@ -46,6 +45,7 @@ export default function RobloxPage() {
   const abort = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    void pingExtension(2500).then(() => setBridge(aiStudioBridgeReady()));
     const list = listRobloxWorks();
     setWorks(list);
     const id = new URLSearchParams(window.location.search).get('work');
@@ -65,18 +65,19 @@ export default function RobloxPage() {
 
   const previewVoice = async () => {
     if (!work) return;
-    setError(''); setStage('Ovoz namunasi tayyorlanmoqda…');
+    setError(''); setStage('Google AI Studio’da ovoz namunasi tayyorlanmoqda (yangi tab ochiladi)…');
     try {
       const sample = work.language === 'uz' ? "Voy-voy, qarang buni! Hozir men bu obbyni bir urinishda o'taman... yo'q, yo'q, yiqildim!" : work.language === 'ru' ? 'Так, так, смотрите! Сейчас я пройду этот обби с первой попытки... нет, нет, упал!' : work.language === 'es' ? '¡Mira esto! Ahora paso este obby a la primera... ¡no, no, me caí!' : "Okay okay, watch this! I'm gonna beat this obby first try... no no no, I fell!";
-      const r = await geminiSpeak(sample, { key, voice: work.voice, style: GEMINI_STYLES.gamer });
-      new Audio(bytesToDataUrl(r.merged)).play().catch(() => undefined);
-      setStage(`Ovoz namunasi: ${work.voice} · ${r.model}`);
+      const [a] = await aiStudioSpeak([{ id: 'demo', text: sample }], { voice: work.voice, style: 'gamer' });
+      if (!a) throw new Error('AI Studio ovoz bermadi.');
+      new Audio(bytesToDataUrl(a.bytes, a.mimeType)).play().catch(() => undefined);
+      setStage(`Ovoz namunasi: ${work.voice}${a.voiceSelected ? '' : ' (ovozni AI Studio’da tanlab bo‘lmadi — u yerdagi ovoz ishlatildi)'}`);
     } catch (e) { setError(e instanceof Error ? e.message : 'Ovoz ishlamadi.'); setStage(''); }
   };
 
   const autoEdit = async () => {
     if (!work || !file || busy) return;
-    if (work.voiceMode === 'generate' && !hasKey) { setError('Sharh ovozi uchun Google AI Studio (Gemini) kaliti kerak: Sozlamalar → Gemini kaliti.'); return; }
+    if (work.voiceMode === 'generate' && !aiStudioBridgeReady()) { setError(aiStudioBridgeMessage()); return; }
     const controller = new AbortController();
     abort.current?.abort(); abort.current = controller;
     setBusy(true); setError(''); setResult(null); setExportUrl('');
@@ -89,35 +90,36 @@ export default function RobloxPage() {
       }
       let speech: SpeechSegment[] = [];
       let keepVoice = work.voiceMode === 'keep';
-      if (hasKey && a.pcm16k && work.voiceMode !== 'generate') {
+      if (a.pcm16k && work.voiceMode !== 'generate') {
         try {
-          const heard = await detectAndTranscribe(key, a.pcm16k, a.durationSec, setStage, controller.signal);
-          if (heard.hasCommentary) { keepVoice = true; speech = heard.segments; notes.push(`Videoda sizning ovozingiz topildi — u saqlandi, sun’iy ovoz qo‘shilmadi (${heard.segments.length} ta gap subtitrga aylandi).`); }
-          else if (work.voiceMode === 'auto') notes.push('Videoda gapirish topilmadi — Gemini “o‘ynab gapirayotgan geymer” ovozini yaratdi.');
+          const heard = await detectAndTranscribe(a.pcm16k, a.durationSec, work.language, setStage, controller.signal);
+          if (heard.hasCommentary) { keepVoice = true; speech = heard.segments; notes.push(`Videoda sizning ovozingiz topildi — u saqlandi, sun’iy ovoz qo‘shilmadi (${heard.segments.length} ta subtitr).`); }
+          else if (work.voiceMode === 'auto') notes.push('Videoda gapirish topilmadi — Google AI Studio “o‘ynab gapirayotgan geymer” ovozi qo‘shildi.');
         } catch (e) {
           if (controller.signal.aborted) throw e;
           notes.push(`Ovozni tekshirib bo‘lmadi (${e instanceof Error ? e.message : 'xato'}).`);
           if (work.voiceMode === 'auto') keepVoice = true;
         }
-      } else if (!hasKey) {
-        keepVoice = true;
-        notes.push('Gemini kaliti yo‘q: asl ovoz saqlandi, subtitr va sun’iy sharh qo‘shilmadi. Kalitni Sozlamalarda kiriting (aistudio.google.com/apikey, bepul).');
       } else if (!a.pcm16k && work.voiceMode !== 'generate') {
         notes.push('Videoda ovoz yo‘lagi yo‘q — sharh ovozi yaratiladi.');
+      }
+      if (!keepVoice && !aiStudioBridgeReady()) {
+        keepVoice = true;
+        notes.push(`AI sharh ovozi uchun Chrome kengaytmasi v${AISTUDIO_BRIDGE_VERSION} kerak — hozircha asl ovoz qoldirildi.`);
       }
 
       let highlights: Highlight[] = [];
       let lines: Array<{ t: number; text: string }> = [];
-      if (hasKey) {
-        setStage(keepVoice ? 'AI eng qiziq lahzalarni topmoqda…' : 'AI geymer sharhini yozmoqda (kadrlarni ko‘rib)…');
-        try {
-          const c = await writeCommentary(key, { title: work.idea.title, game: work.idea.robloxGame, recordingPlan: recordingPlanOf(work.idea), language: work.language, durationSec: a.durationSec, frames: a.frames, ...(keepVoice ? { transcript: speech.length ? speech : [{ start: 0, end: 1, text: '(player talks)' }] } : {}) }, controller.signal);
-          highlights = c.highlights; lines = c.lines;
-        } catch (e) {
-          if (controller.signal.aborted) throw e;
-          if (!keepVoice) throw e;
-          notes.push(`AI lahzalarni topmadi (${e instanceof Error ? e.message : 'xato'}); zoomlar ovoz balandligiga qarab qo‘yildi.`);
-        }
+      setStage(keepVoice ? 'AI eng qiziq lahzalarni topmoqda…' : 'AI geymer sharhini yozmoqda (kadrlarni ko‘rib)…');
+      const loudMoments = a.energy.map((v, i) => [v, i * 0.5] as const).sort((x, y) => y[0] - x[0]).slice(0, 12).map(([, t]) => t).sort((x, y) => x - y);
+      try {
+        const c = await writeCommentary({ title: work.idea.title, game: work.idea.robloxGame, recordingPlan: recordingPlanOf(work.idea), language: work.language, durationSec: a.durationSec, frames: a.frames, loudMoments, ...(keepVoice ? { transcript: speech.length ? speech : [{ start: 0, end: 1, text: '(player talks)' }] } : {}) }, controller.signal);
+        highlights = c.highlights; lines = c.lines;
+        if (!c.sawFrames && !keepVoice) notes.push('AI kadrlarni ko‘ra olmadi — sharh mavzu rejasi va baland lahzalar bo‘yicha yozildi.');
+      } catch (e) {
+        if (controller.signal.aborted) throw e;
+        if (!keepVoice) throw e;
+        notes.push(`AI lahzalarni topmadi (${e instanceof Error ? e.message : 'xato'}); zoomlar ovoz balandligiga qarab qo‘yildi.`);
       }
 
       setStage('Montaj rejasi: bo‘sh joylar kesilmoqda, zoom va effektlar qo‘yilmoqda…');
@@ -127,26 +129,15 @@ export default function RobloxPage() {
       const voices: RobloxVoiceTrack[] = [];
       if (!keepVoice && lines.length) {
         const groups = groupCommentary(lines);
+        const audios = await aiStudioSpeak(groups.map((g, i) => ({ id: String(i), text: g.text })), {
+          voice: work.voice, style: 'gamer', signal: controller.signal,
+          onProgress: (msg) => setStage(`Google AI Studio ovozi: ${msg}`),
+        });
         const spoken: Array<{ t: number; durSec: number; text: string; src: string }> = [];
         for (const [i, g] of groups.entries()) {
-          if (controller.signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
-          setStage(`Google AI Studio ovozi: ${i + 1}/${groups.length}…`);
-          let tries = 0;
-          for (;;) {
-            try {
-              const r = await geminiSpeak(g.text, { key, voice: work.voice, style: GEMINI_STYLES.gamer, signal: controller.signal });
-              spoken.push({ t: g.t, durSec: wavDurationSec(r.merged), text: g.text, src: bytesToDataUrl(r.merged) });
-              break;
-            } catch (e) {
-              if (e instanceof GeminiTtsError && e.status === 429 && tries < 3) {
-                tries++;
-                setStage(`Google AI Studio limiti: ${30 * tries} soniya kutilmoqda (${i + 1}/${groups.length})…`);
-                await new Promise((r) => setTimeout(r, 30000 * tries));
-                continue;
-              }
-              throw e;
-            }
-          }
+          const au = audios.find((x) => x.id === String(i));
+          if (!au) continue;
+          spoken.push({ t: g.t, durSec: await audioDurationSec(au.bytes, au.mimeType), text: g.text, src: bytesToDataUrl(au.bytes, au.mimeType) });
         }
         const placed = placeCommentary(plan.clips, plan.totalSec, spoken);
         for (const p of placed) {
@@ -155,7 +146,7 @@ export default function RobloxPage() {
         }
         // Captions of the generated voice, already on the output timeline.
         plan.captions = captionChunks(placed.map((p) => ({ start: p.outStart, end: p.outStart + p.durSec, text: p.text }))).map((c) => ({ outStart: c.start, outEnd: c.end, text: c.text }));
-        notes.push(`${placed.length} ta sharh bo‘lagi Gemini ovozida (${work.voice}) qo‘shildi; o‘yin ovozi pasaytirildi.`);
+        notes.push(`${placed.length} ta sharh bo‘lagi Google AI Studio ovozida (${work.voice}) qo‘shildi; o‘yin ovozi pasaytirildi.`);
       }
       notes.unshift(`Asl video ${Math.round(a.durationSec)} s → montajdan keyin ${Math.round(plan.totalSec)} s (${Math.round(plan.removedSec)} s zerikarli joy kesildi), ${plan.zooms.length} ta zoom, ${plan.popups.length} ta yozuv, ${plan.shakes.length} ta silkinish.`);
       setResult({ plan, voices, keptVoice: keepVoice, note: notes });
@@ -227,7 +218,7 @@ export default function RobloxPage() {
   return <div className="mx-auto max-w-5xl space-y-6 pb-16">
     <header>
       <h1 className="flex items-center gap-2 text-2xl font-extrabold text-white"><Gamepad2 /> Roblox avto-montaj</h1>
-      <p className="mt-1 text-sm text-gray-400">Mavzu → siz o‘ynab yozasiz → sayt o‘zi kesadi, zoom/effekt/subtitr qo‘shadi va kerak bo‘lsa Google AI Studio ovozida sharh beradi. Hammasi brauzeringizda, bepul.</p>
+      <p className="mt-1 text-sm text-gray-400">Mavzu → siz o‘ynab yozasiz → sayt o‘zi kesadi, zoom/effekt/subtitr qo‘shadi va kerak bo‘lsa Google AI Studio ovozida sharh beradi. Hammasi brauzeringizda, bepul, API kalitsiz.</p>
       {works.length > 1 && <label className="mt-3 block max-w-md text-xs text-gray-300">Boshqa Roblox mavzusi<select className={field} value={work.id} disabled={busy} onChange={(e) => { const w = loadRobloxWork(e.target.value); if (w) { setWork(w); pickFile(null); } }}>{works.map((w) => <option key={w.id} value={w.id}>{w.idea.title}</option>)}</select></label>}
     </header>
 
@@ -257,13 +248,13 @@ export default function RobloxPage() {
         <label className="text-xs text-gray-300">Format<select className={field} value={work.aspect} disabled={busy} onChange={(e) => { update({ aspect: e.target.value as RobloxWork['aspect'] }); }}><option value="16:9">16:9 — oddiy YouTube video</option><option value="9:16">9:16 — Shorts (markazdan kesiladi)</option></select></label>
         <label className="text-xs text-gray-300">Ovoz<select className={field} value={work.voiceMode} disabled={busy} onChange={(e) => update({ voiceMode: e.target.value as RobloxWork['voiceMode'] })}><option value="auto">Avtomatik: videoda gapirgan bo‘lsam — saqlash, bo‘lmasa AI sharh</option><option value="keep">Faqat mening ovozim (AI sharh qo‘shmaslik)</option><option value="generate">Har doim AI geymer sharhi (Google AI Studio)</option></select></label>
         <label className="text-xs text-gray-300">Sharh tili<select className={field} value={work.language} disabled={busy} onChange={(e) => update({ language: e.target.value as RobloxWork['language'] })}><option value="en">English (Roblox YouTube’da eng ko‘p ko‘rish)</option><option value="uz">O‘zbekcha</option><option value="ru">Русский</option><option value="es">Español</option></select></label>
-        <label className="text-xs text-gray-300">Google AI Studio ovozi<div className="flex gap-2"><select className={field} value={work.voice} disabled={busy} onChange={(e) => update({ voice: e.target.value })}>{GEMINI_VOICES.map((v) => <option key={v.name} value={v.name}>{v.name} — {v.gender === 'Male' ? 'erkak' : 'ayol'}, {v.tone.toLowerCase()}</option>)}</select><button type="button" className="btn btn-secondary mt-1 shrink-0" disabled={busy || !hasKey} onClick={() => void previewVoice()} title="Ovozni eshitish"><Play size={14} /></button></div></label>
+        <label className="text-xs text-gray-300">Google AI Studio ovozi<div className="flex gap-2"><select className={field} value={work.voice} disabled={busy} onChange={(e) => update({ voice: e.target.value })}>{GEMINI_VOICES.map((v) => <option key={v.name} value={v.name}>{v.name} — {v.gender === 'Male' ? 'erkak' : 'ayol'}, {v.tone.toLowerCase()}</option>)}</select><button type="button" className="btn btn-secondary mt-1 shrink-0" disabled={busy || !bridge} onClick={() => void previewVoice()} title="Ovozni eshitish"><Play size={14} /></button></div></label>
       </div>
       <div className="flex flex-wrap gap-4 text-xs text-gray-300">
         <label className="flex items-center gap-2"><input type="checkbox" checked={showTitle} onChange={(e) => setShowTitle(e.target.checked)} /> Boshida sarlavha</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={showSubscribe} onChange={(e) => setShowSubscribe(e.target.checked)} /> Oxirida “Subscribe”</label>
       </div>
-      {!hasKey && <p className="text-xs text-amber-300">Google AI Studio (Gemini) kaliti kiritilmagan. Kalitsiz ham kesish/zoom ishlaydi, lekin ovozni aniqlash, subtitr va AI sharh uchun kalit kerak: <a className="underline" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> (bepul, karta shart emas) → <Link className="underline" href="/dashboard/settings">Sozlamalar</Link> → Gemini kaliti.</p>}
+      {!bridge && <p className="text-xs text-amber-300">AI geymer ovozi Google AI Studio saytida yaratiladi (API kalitsiz, Flow kabi Chrome kengaytmasi orqali). Buning uchun <a className="underline" href={CHROME_BRIDGE_ZIP} download>NurAuto Chrome kengaytmasi</a> v{AISTUDIO_BRIDGE_VERSION}+ kerak va Chrome’da aistudio.google.com ga Google hisobingiz bilan kirgan bo‘lishingiz kerak. Kengaytmasiz ham kesish, zoom, effekt va (ovozingiz bo‘lsa) subtitr ishlaydi.</p>}
       <div className="flex flex-wrap gap-3">
         <button type="button" className="btn btn-primary" disabled={!file || busy} onClick={() => void autoEdit()}>{busy ? <Loader2 className="animate-spin" size={16} /> : <Wand2 size={16} />} Avto-montaj qilish</button>
         {busy && <button type="button" className="btn btn-secondary" onClick={() => abort.current?.abort()}>Bekor qilish</button>}

@@ -61,3 +61,10 @@ Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limid
 - Bir rasmning galereya va suhbatdagi turli o‘lchamli nusxalari ko‘rinishi bo‘yicha (dHash) tanib olinadi va ikkinchi kadrga tushmaydi.
 - «Flow’dan qolgan rasmlarni olish» ham raqamni hisobga oladi.
 - Xatodan keyingi qayta so‘rov aynan yetishmayotgan raqamlarni sanaydi.
+
+## 1.8.0: Google AI Studio ovozi (API kalitsiz)
+
+- Sayt ovoz so‘raganda kengaytma `aistudio.google.com/generate-speech` ni ochadi (Flow kabi), uslub (style instructions) va matnni yozadi, ovozni (Puck, Charon, Kore…) tanlaydi, «Run» bosadi va tayyor audioni saytga qaytaradi. Gemini API kaliti kerak emas: Chrome’dagi Google hisobingiz va AI Studio bepul limiti ishlatiladi.
+- Oldin AI Studio’ga Google hisobingiz bilan bir marta kiring.
+- Limit xatosida 60/120/180 s kutib qayta urinadi; AI Studio sahifasi o‘zgarib element topilmasa, xatoda sahifadagi maydon va tugmalar ro‘yxati ko‘rsatiladi (shuni yuboring — tuzatamiz).
+- Ovoz faqat nurautoklentga.vercel.app (va localhost) dan so‘ralishi mumkin.
