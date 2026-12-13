@@ -23,6 +23,7 @@ const niches = [
   { id: 'war_stories', name: uz.research.nicheNames.war_stories, icon: '⚔️' },
   { id: 'vault_verse', name: '2D Animation', icon: '📜' },
   { id: 'entire_history', name: uz.research.nicheNames.entire_history, icon: '🌍' },
+  { id: 'roblox', name: uz.research.nicheNames.roblox, icon: '🎮' },
 ];
 
 const stagger = { hidden: {}, visible: { transition: { staggerChildren: 0.06 } } };

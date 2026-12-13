@@ -9,6 +9,7 @@ const NICHES: Record<string, string> = {
   history: 'Uncover History',
   vault_verse: '2D Animation',
   entire_history: 'Full History Documentaries',
+  roblox: 'Roblox Gaming',
 };
 
 // Historical name is accepted for previously stored research, but not displayed or sent as a niche label.

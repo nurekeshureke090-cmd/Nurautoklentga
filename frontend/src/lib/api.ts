@@ -1,5 +1,6 @@
 import { gatewayHeaders } from '@/lib/experiential';
 import { narrationOf } from '@/lib/synchronized-timeline';
+import { GEMINI_VOICES, GeminiTtsError, bytesToDataUrl, geminiKeys, geminiSpeak, geminiVoiceId, geminiVoiceName, isGeminiVoice, storedGeminiKey, type GeminiStyle } from '@/lib/gemini-tts';
 /**
  * API Client for NurAuto Backend
  * Handles all HTTP requests with security best practices
@@ -852,6 +853,53 @@ function prosody(value: number, unit: '%' | 'Hz'): string {
   return `${rounded >= 0 ? '+' : ''}${rounded}${unit}`;
 }
 
+// ===== Google AI Studio (Gemini) TTS =====
+// Gemini runs in the browser with the user's AI Studio key (see lib/gemini-tts.ts).
+// A "gemini-<Name>" voice always uses Gemini. Any other voice is upgraded to a
+// Gemini voice of the same gender when a key is saved; if Gemini fails (quota,
+// network) the old free engines (/api/tts) are used, except for gemini-* voices.
+
+const GEMINI_DEMO: Record<string, string> = {
+  uz: "Salom! Men Google AI Studio ovoziman. Ssenariyingizni tirik odamdek, tabiiy ohangda o'qib beraman.",
+  en: 'Hey! This is the Google AI Studio voice. I read your script like a real person, with natural pacing and emotion.',
+  ru: 'Привет! Это голос Google AI Studio. Я прочитаю ваш сценарий как живой человек, естественно и с эмоциями.',
+  es: '¡Hola! Esta es la voz de Google AI Studio. Leo tu guion como una persona real, con ritmo y emoción naturales.',
+};
+
+function withGeminiVoices(data: AudioLanguages): AudioLanguages {
+  const out = { ...data } as AudioLanguages;
+  for (const code of Object.keys(out) as Array<keyof AudioLanguages>) {
+    const lang = out[code];
+    if (!lang) continue;
+    const existing = new Set(lang.voices.map((v) => v.id));
+    const gemini = GEMINI_VOICES.filter((v) => !existing.has(geminiVoiceId(v.name))).map((v) => ({
+      id: geminiVoiceId(v.name),
+      name: `${v.name} · Google AI Studio`,
+      gender: v.gender,
+      description: `Gemini TTS, ${v.tone.toLowerCase()} — tirik odamdek tabiiy ovoz (AI Studio kaliti kerak, bepul)`,
+    }));
+    out[code] = { ...lang, voices: [...gemini, ...lang.voices] };
+  }
+  return out;
+}
+
+async function tryGeminiTts(text: string, voice: string, style: GeminiStyle | string = 'narrator'): Promise<{ audioUrl: string; chunkUrls: string[]; size: number; engine: string } | null> {
+  const key = storedGeminiKey();
+  const forced = isGeminiVoice(voice);
+  if (!geminiKeys(key).length) {
+    if (forced) throw new ApiError(400, 'Bu Google AI Studio ovozi. Sozlamalarda Gemini (AI Studio) API kalitini kiriting — aistudio.google.com/apikey, bepul.');
+    return null;
+  }
+  try {
+    const r = await geminiSpeak(text, { key, voice: geminiVoiceName(voice), style });
+    return { audioUrl: bytesToDataUrl(r.merged), chunkUrls: r.chunks.map((c) => bytesToDataUrl(c)), size: r.merged.length, engine: r.model };
+  } catch (e) {
+    if (forced) throw new ApiError(e instanceof GeminiTtsError && e.status ? e.status : 500, e instanceof Error ? e.message : 'Gemini TTS ishlamadi.');
+    console.warn('[gemini-tts] falling back to free engines:', e);
+    return null;
+  }
+}
+
 export const audioApi = {
   /** GET /api/tts — curated voices grouped by language (uz, en, ru, es) */
   async getLanguages(): Promise<AudioLanguages> {
@@ -860,13 +908,13 @@ export const audioApi = {
       if (res.ok) {
         const json = await res.json();
         if (json?.success && json?.data) {
-          return json.data as AudioLanguages;
+          return withGeminiVoices(json.data as AudioLanguages);
         }
       }
     } catch {
       // fallback below
     }
-    return demoAudioLanguages;
+    return withGeminiVoices(demoAudioLanguages);
   },
 
   /** GET /audio/voices — full Edge TTS voice catalogue */
@@ -890,6 +938,8 @@ export const audioApi = {
     text?: string,
     settings?: Partial<VoiceSettings>
   ): Promise<DemoAudio> {
+    const gemini = await tryGeminiTts((text?.trim() ? sanitizeInput(text) : '') || GEMINI_DEMO[language] || GEMINI_DEMO.en || "Hello!", voice);
+    if (gemini) return { filePath: `tts-demo-${voice}.wav`, audioUrl: gemini.audioUrl, size: gemini.size, chunks: 1, engine: gemini.engine };
     const res = await fetch('/api/tts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -933,6 +983,22 @@ export const audioApi = {
       const saved = options?.resumeParts?.find((p) => p.part === item.part && p.text === narration && p.voice === settings.voice && p.language === settings.language && p.audioUrl);
       if (saved) {
         parts.push(saved); totalSize += saved.size ?? 0; done += 1;
+        onProgress?.(done, eligible.length);
+        continue;
+      }
+
+      const gemini = await tryGeminiTts(narration, settings.voice);
+      if (gemini) {
+        const partData: VoiceoverResponse['parts'][number] = {
+          part: item.part, text: narration, voice: settings.voice, language: settings.language,
+          audioPath: `tts-part-${item.part}.wav`, audioUrl: gemini.audioUrl,
+          ...(gemini.chunkUrls.length > 1 ? { audioChunks: gemini.chunkUrls } : {}),
+          format: 'wav', size: gemini.size, chunks: gemini.chunkUrls.length, engine: gemini.engine,
+        };
+        parts.push(partData);
+        await options?.onPart?.(partData);
+        totalSize += partData.size ?? 0;
+        done += 1;
         onProgress?.(done, eligible.length);
         continue;
       }

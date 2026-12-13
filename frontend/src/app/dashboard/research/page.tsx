@@ -25,6 +25,7 @@ const nicheMeta: Record<string, { icon: string; color: string; gradient: string;
   war_stories: { icon: '⚔️', color: 'text-amber-300', gradient: 'from-amber-500/20 to-orange-600/20', border: 'border-amber-500/10' },
   vault_verse: { icon: '📜', color: 'text-amber-300', gradient: 'from-amber-500/20 to-yellow-600/20', border: 'border-amber-500/10' },
   entire_history: { icon: '🌍', color: 'text-sky-300', gradient: 'from-sky-500/20 to-blue-600/20', border: 'border-sky-500/10' },
+  roblox: { icon: '🎮', color: 'text-lime-300', gradient: 'from-lime-500/20 to-green-600/20', border: 'border-lime-500/10' },
   history: { icon: '🏛️', color: 'text-emerald-300', gradient: 'from-emerald-500/20 to-green-600/20', border: 'border-emerald-500/10' },
 };
 
