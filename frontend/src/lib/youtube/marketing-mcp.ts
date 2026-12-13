@@ -90,6 +90,8 @@ export async function getMcpNicheResearch(niche: string): Promise<ResearchResult
 
 export type CompetitorAnalysis = {
   niche: string; days: number; duration?: 'any' | 'medium' | 'long'; publishedAfter: string; publishedBefore: string;
+  /** Set when the server widened a window that held too few videos. */
+  requestedDays?: number;
   averageChannelViews: number;
   channels: Array<{id: string; name: string; videoCount: number; averageViews: number; videos: NonNullable<ResearchResult['videos']>}>;
   topVideos: NonNullable<ResearchResult['videos']>;

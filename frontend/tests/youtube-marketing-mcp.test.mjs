@@ -170,3 +170,35 @@ test('AI tutorial titles are rejected in every niche', async () => {
   assert.equal(isAiTutorialTitle('Project Gemini: The Missions That Took America to the Moon | Full Documentary'), false);
   assert.equal(isRelevantVideo({ title: 'The Entire History of the Ottoman Empire | Full Documentary' }, NICHES.entire_history), true);
 });
+
+test('entire_history finds big all-time channels and widens a too-small window instead of showing 2 videos', async () => {
+  const { widenWindow } = await import('../src/server/youtube-marketing/server.mjs');
+  const now = Date.now(); const ago = d => new Date(now - d * 86400000).toISOString(); const before = new Date(now).toISOString();
+  assert.equal(widenWindow([ago(1), ago(2)], 7, before), 365);
+  assert.equal(widenWindow(Array.from({length:12},(_,i)=>ago(20+i)), 7, before), 90);
+  assert.equal(widenWindow(Array.from({length:12},()=>ago(3)), 7, before), 7);
+  const calls=[]; const big='UC'+'b'.repeat(22);
+  const auth={request:async ({url,params})=>{
+    calls.push({url:String(url),params});
+    if(String(url).includes('/search')) {
+      if(!params.publishedAfter) return {data:{items:[{id:{videoId:'big1'},snippet:{channelId:big,title:'The ENTIRE History of China'}}]}};
+      return {data:{items:[{id:{videoId:'s1'},snippet:{channelId:'UC'+'s'.repeat(22),title:'The ENTIRE History of Ireland'}}]}};
+    }
+    if(String(url).includes('/playlistItems')) { const ch=`UC${params.playlistId.slice(2)}`; return {data:{items:Array.from({length:8},(_,i)=>({snippet:{title:`The History of Rome part ${i}`,channelTitle:'C'},contentDetails:{videoId:`${ch.slice(0,4)}-${i}`,videoPublishedAt:ago(i===0?2:10+i*3)}}))}}; }
+    if(String(url).includes('/channels')) return {data:{items:(Array.isArray(params.id)?params.id:params.id.split(',')).map(id=>({id,snippet:{title:id===big?'Historically':'Small'}}))}};
+    if(String(url).includes('/videos')) return {data:{items:(Array.isArray(params.id)?params.id:params.id.split(',')).map(id=>({id,snippet:{title:`The History of Rome ${id}`,channelId:id.startsWith('UCbb')?big:'UC'+'s'.repeat(22),channelTitle:'C',publishedAt:ago(id.endsWith('-0')?2:10+Number(id.split('-')[1])*3)},statistics:{viewCount:id.startsWith('UCbb')?'5000000':'3000'},contentDetails:{duration:'PT12M'}}))}};
+    throw new Error('unexpected URL '+url);
+  }};
+  const x=await connected(auth);
+  try {
+    const result=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'entire_history',days:7,duration:'medium'}});
+    assert.equal(result.isError,undefined,result.content[0].text);
+    const data=JSON.parse(result.content[0].text);
+    assert.equal(data.channels[0].name,'Historically');
+    assert.equal(data.requestedDays,7);
+    assert.ok(data.days>7);
+    assert.ok(data.research.videoCount>2);
+    const searches=calls.filter(c=>c.url.includes('/search'));
+    assert.equal(searches.filter(c=>!c.params.publishedAfter).length,1);
+  } finally {await x.close();}
+});
