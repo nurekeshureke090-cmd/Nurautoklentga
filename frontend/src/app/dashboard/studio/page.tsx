@@ -11,6 +11,9 @@ import StudioUpload from '@/components/studio/StudioUpload';
 import ExperientialSettings from '@/components/ai/ExperientialSettings';
 import StudioThumbnail from '@/components/studio/StudioThumbnail';
 import StudioFlowResume from '@/components/studio/StudioFlowResume';
+import StudioVeoIntro from '@/components/studio/StudioVeoIntro';
+import { placeIntroClips } from '@/lib/veo-intro';
+import { transcribeWords } from '@/lib/word-sync';
 import YouTubeMarketingMcp from '@/components/studio/YouTubeMarketingMcp';
 import RemotionPreview from '@/components/montage/RemotionPreview';
 import { useMp4Export } from '@/components/montage/useMp4Export';
@@ -225,7 +228,6 @@ export default function UnifiedStudioPage() {
   const startFlow = async () => {
     const initial = workRef.current;
     if (!initial?.prompts?.length || !initial.script || initial.flowStarted || busy || matching || operation.current || storageError) return;
-    if (!window.confirm(`Flow'ga ${initial.prompts.length} ta rasm so‘rovi yuboriladi. Flow sozlamalari va kvotasiga qarab xarajat bo‘lishi mumkin. Davom etilsinmi?`)) return;
     operation.current = true;
     setBusy('flow'); setError('');
     try {
@@ -308,8 +310,10 @@ export default function UnifiedStudioPage() {
     try {
       setProgress('Ovoz va rasmlar vaqti tekshirilmoqda…');
       await writes.current;
-      const result = await buildSynchronizedTimeline(current.script, current.voiceover, current.image, measureAudioDuration, audioFileUrl, imageFileUrl);
-      const withMotion = { ...result, frames: applyFilmLook(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), filmLookForNiche(current.niche, current.filmLook)) };
+      const language = current.voice.language;
+      const result = await buildSynchronizedTimeline(current.script, current.voiceover, current.image, measureAudioDuration, audioFileUrl, imageFileUrl,
+        current.wordSync === false ? undefined : (src) => transcribeWords(src, language), setProgress);
+      const withMotion = { ...result, frames: applyFilmLook(placeIntroClips(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), current.introClips ?? []), filmLookForNiche(current.niche, current.filmLook)) };
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
       const video = await mp4.start({ frames: withMotion.frames, audioTracks: withMotion.audio, fps: current.niche === 'vault_verse' ? 25 : 24, width: current.niche === 'vault_verse' ? 1920 : 1280, height: current.niche === 'vault_verse' ? 1080 : 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
@@ -433,6 +437,10 @@ export default function UnifiedStudioPage() {
       {(partialImage || (work.image && work.image.complete === false)) && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Olingan rasmlar: {(partialImage ?? work.image)!.totalImages}</h2><p className="text-xs text-amber-200">Natija to‘liq emas. Mavjud rasmlarni saqlab oling; Flow’ga qayta yuborilmaydi.</p><div className="grid max-h-72 grid-cols-2 gap-2 overflow-auto sm:grid-cols-4">{(partialImage ?? work.image)!.images.flatMap(p => (p.shots ?? []).map((src, i) => <a key={`${p.part}-${i}`} href={imageFileUrl(src)} download={`qism-${p.part}-rasm-${i+1}.png`}><img src={imageFileUrl(src)} alt={`${p.part}-qism`} className="aspect-video w-full rounded object-cover"/><span className="text-xs text-yellow-300">Yuklab olish</span></a>))}</div></section>}
       {work.image && work.image.complete !== false && <section className="space-y-4"><div className={`${section} space-y-2`}><p className="text-xs font-bold text-yellow-400">05 · MOSLASH VA VIDEO</p><p className="text-sm text-gray-300">AI rasm mazmunini ovoz matniga moslaydi. Natija taxminiy; tartib tasdiqlangach ixtiyoriy harakatni tanlab, videoni yig‘ing.</p></div><ImageOrderReview image={work.image} script={work.script ?? null} voiceoverOverride={work.voiceover ?? null} onBusyChange={setMatching} disabled={!!busy} onChange={(image) => { setTimeline(null); setPreviewPosition(null); if (mp4.url) setVideoOutdated(true); void update({ image, motionFrames: [], cinematicCards: [] }).catch(() => {}); }}/>
         {motionSlots && <StudioCinematicCards key={work.id} slots={motionSlots} selections={work.cinematicCards ?? []} motionFrames={selectedMotion} disabled={!!busy || matching || !!storageError} onChange={changeCards} onAutoSelect={autoCards}/>}
+        {motionSlots && work.script && work.voiceover && <StudioVeoIntro key={`veo-${work.id}`} title={work.script.title} clips={work.introClips ?? []} wordSync={work.wordSync !== false} disabled={!!busy || matching || !!storageError}
+          getFrames={async () => { const c = workRef.current!; return (await buildSynchronizedTimeline(c.script!, c.voiceover!, c.image!, measureAudioDuration, audioFileUrl, imageFileUrl)).frames; }}
+          onClips={(introClips) => { setTimeline(null); if (mp4.url) setVideoOutdated(true); void update({ introClips }).catch(() => setError('Veo kliplarini saqlab bo‘lmadi.')); }}
+          onWordSync={(wordSync) => { setTimeline(null); if (mp4.url) setVideoOutdated(true); void update({ wordSync }).catch(() => {}); }}/>}
         {motionSlots && <div className={`${section} space-y-4`}>
           <div><p className="text-xs font-bold text-yellow-400">06 · HUJJATLI KADR HARAKATI</p><h2 className="mt-1 text-lg font-bold text-white">Ayrim rasmlarga yengil aylanish</h2><p className="mt-1 text-sm text-gray-400">Obyekt markazda joylashgan rasmlarni tanlang. Rasmning markazi va xira foni turlicha siljiydi; bu taxminiy 2.5D effekt. Obyekt aniq ajratilmaydi, orqa tomoni yaratilmaydi va bu haqiqiy 180° 3D aylanish emas.</p></div>
           <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${filmOn ? 'border-yellow-400 bg-yellow-400/5' : 'border-white/10'}`}><input type="checkbox" className="mt-1" checked={filmOn} disabled={!!busy || matching || !!storageError} onChange={e => changeFilmLook(e.target.checked)}/><span><span className="block text-sm font-semibold text-white">Arxiv film VFX — barcha kadrlarga</span><span className="block text-xs text-gray-400">Har bir rasm Ken Burns (sekin surilish va yaqinlashish), sepiya, proyektor miltillashi, kadr titrashi, film donadorligi, chiziq va changlar, vinyetka bilan chiqadi; kadrlar bir-biriga eriydi (dissolve). O‘tishlar ovozdagi o‘z vaqtida boshlanadi.</span></span></label>

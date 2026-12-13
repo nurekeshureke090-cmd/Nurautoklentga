@@ -55,3 +55,12 @@ test('scene timeline preserves scene order, audio boundaries and checks text', a
   await assert.rejects(() => buildSceneTimeline(scenes, voiceover, ['i1', null, 'i3'], measure, resolve, resolve), /yetishmayapti/);
   await assert.rejects(() => buildSceneTimeline([{ ...scenes[0]!, voiceText: 'different' }, scenes[1]!], voiceover, ['i1', 'i2', 'i3'], measure, resolve, resolve), /mos emas/);
 });
+
+test('word-level sync puts each beat on the heard word; failed recognition keeps word-count timing', async () => {
+  const beatImage: ImageGenerationResponse = { ...image, images: [{ ...image.images[0]!, shotNarrations: ['spoken', 'one'] }, image.images[1]!] };
+  const heard = async (src: string) => src === 'a' ? [{ text: 'spoken', start: 0.2, end: 0.6 }, { text: 'one', start: 7.5, end: 8 }] : null;
+  const synced = await buildSynchronizedTimeline(script, voiceover, beatImage, measure, resolve, resolve, heard);
+  assert.deepEqual(synced.frames.map((f) => [f.startSec, f.durationSec]), [[0, 7.5], [7.5, 2.75], [10.25, 3.5]]);
+  const fallback = await buildSynchronizedTimeline(script, voiceover, beatImage, measure, resolve, resolve, async () => null);
+  assert.deepEqual(fallback.frames.map((f) => [f.startSec, f.durationSec]), [[0, 5.125], [5.125, 5.125], [10.25, 3.5]]);
+});

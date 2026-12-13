@@ -39,6 +39,8 @@ export interface MontageFrameItem {
   card?: CinematicCard;
   /** Optional whole-shot film treatment (Ken Burns, light warm grade, grain, scratches, vignette). */
   look?: FilmLook;
+  /** Video clips only: speed so the clip fills its slot (Veo intro). */
+  playbackRate?: number;
 }
 
 export interface MontageCompositionProps {
@@ -116,7 +118,7 @@ function FrameShot({
     >
       <AbsoluteFill style={film ? { transform: gateWeave(frame) } : undefined}>
       {videoSource && item.src ? (
-        <Video src={item.src} muted style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade }} />
+        <Video src={item.src} muted playbackRate={item.playbackRate ?? 1} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade }} />
       ) : item.src ? (
         sweep ? <>
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', filter: grade ? `blur(3px) ${grade}` : 'blur(3px)', transform: perspectiveBackground(frame, shotFrames) }} />
