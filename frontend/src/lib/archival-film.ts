@@ -1,6 +1,6 @@
 /**
- * "Archival film" documentary look (The Entire History style): Ken Burns
- * pan/zoom on stills, sepia grade, light flicker, film grain, dust and
+ * "Archival film" documentary look: Ken Burns pan/zoom on stills, a light
+ * warm grade that KEEPS the picture in full colour, light flicker, grain, dust and
  * scratches, vignette. Everything is a pure function of the frame number
  * (via @remotion/noise), so the preview and the MP4 export are identical.
  * Only CSS that @remotion/web-renderer supports is used (transform, filter,
@@ -32,11 +32,19 @@ export function kenBurns(frame: number, durationInFrames: number, index: number)
   return `translate(${(x + dx).toFixed(3)}%, ${(y + dy).toFixed(3)}%) scale(${s.toFixed(4)})`;
 }
 
-/** Sepia grade with a subtle projector brightness flicker. */
+/**
+ * Light warm grade with a subtle projector flicker. It must keep the image in
+ * full colour: the old sepia(0.5) + saturate(0.78) grade, stacked on Flow
+ * images that were already prompted "sepia", turned whole videos grey-brown,
+ * and grey frames get skipped in the feed.
+ */
 export function filmGrade(frame: number): string {
-  const flicker = 1 + noise2D('flicker', frame / 2.5, 0) * 0.07;
-  return `sepia(0.5) contrast(1.15) saturate(0.78) brightness(${flicker.toFixed(3)})`;
+  const flicker = 1 + noise2D('flicker', frame / 2.5, 0) * 0.03;
+  return `sepia(0.08) saturate(1.12) contrast(1.06) brightness(${flicker.toFixed(3)})`;
 }
+
+/** Grain strength: visible texture without washing the colours out. */
+export const GRAIN_OPACITY = 0.1;
 
 /** Projector gate weave: the whole picture jitters by a pixel or two. */
 export function gateWeave(frame: number): string {
@@ -98,7 +106,7 @@ export const GRAIN_SVG =
     '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>',
   );
 
-export const VIGNETTE = 'radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%)';
+export const VIGNETTE = 'radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 62%, rgba(0,0,0,0.32) 100%)';
 
 export function applyFilmLook<T extends object>(frames: T[], look: FilmLook | undefined): Array<T & { look?: FilmLook }> {
   return look ? frames.map((frame) => ({ ...frame, look })) : frames.map((frame) => ({ ...frame }));
