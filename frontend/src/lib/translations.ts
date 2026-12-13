@@ -199,6 +199,7 @@ export const uz = {
       war_stories: 'Urush hikoyalari',
       vault_verse: '2D Animation',
       entire_history: 'To‘liq tarix (hujjatli film)',
+      roblox: 'Roblox (o‘yin videolari)',
       history: 'Tarixni kashf eting',
     },
     languages: {
@@ -260,6 +261,7 @@ export const uz = {
       war_stories: 'Urush hikoyalari',
       vault_verse: '2D Animation',
       entire_history: 'To‘liq tarix (hujjatli film)',
+      roblox: 'Roblox (o‘yin videolari)',
       history: 'Tarixni kashf eting',
     },
   },

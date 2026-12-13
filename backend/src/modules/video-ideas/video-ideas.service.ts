@@ -98,6 +98,8 @@ export class VideoIdeaService {
         contentGapUsed: text(idea.contentGapUsed), risks: list(idea.risks), nextPossibleVideos: list(idea.nextPossibleVideos),
         inspiredByVideos: Array.isArray(idea.inspiredByVideos) ? idea.inspiredByVideos.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0).slice(0, 20) : [],
         patternUsed: text(idea.patternUsed), competitorWeakness: text(idea.competitorWeakness),
+        ...(text(idea.robloxGame, 120) ? { robloxGame: text(idea.robloxGame, 120) } : {}),
+        ...(list(idea.recordingPlan).length ? { recordingPlan: list(idea.recordingPlan).slice(0, 8) } : {}),
       });
     }
     return result;

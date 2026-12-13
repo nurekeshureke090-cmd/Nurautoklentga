@@ -1,4 +1,4 @@
-import { nicheLabel } from '../../research/niche-label.js';
+import { isRobloxNiche, nicheLabel } from '../../research/niche-label.js';
 import { type ResearchResult } from '../../research/research.types.js';
 import { type AIAnalysisResponse } from '../../ai/ai.types.js';
 
@@ -98,6 +98,14 @@ Audience Profile: ${analysis.audienceProfile.slice(0, 600)}
 ${research.niche === 'entire_history' ? `=== NICHE FORMAT ===
 This niche is won by illustrated 2D cartoon history explainers with colourful maps (Historically, Knowledgia, Fun History, History in Minutes). Proven title shapes: "The ENTIRE History of <empire/country/people>", "The History of <X> in <N> Minutes", "<X>: from <year> to <year>". Thumbnail: a cartoon character or colourful map plus huge bold text.
 
+` : ''}${isRobloxNiche(research.niche) ? `=== NICHE FORMAT: ROBLOX GAMEPLAY ===
+The creator will PLAY and SCREEN-RECORD this video himself, then the site edits it automatically (cuts, zooms, captions, live commentary). So every idea must be something one player can actually record in a normal Roblox session, no paid game passes, no exploits, no other famous YouTubers needed.
+Pick the specific Roblox game (experience) that is hot in the TOP PERFORMING VIDEOS list (highest views/day and outliers first), and a concrete challenge or angle in that game. Proven title shapes from Roblox channels: "Roblox but <twist>", "I Survived <N> Days in <game>", "<game> but I <challenge>", "I Became the <role> in <game>", "Beating <game> with <restriction>", "<N> Ways to <goal> in <game>", "I Tried <game>'s Hardest <mode>". Titles are short, ALL-CAPS on one key word, with a curiosity gap; thumbnails show the Roblox avatar with a big reaction face, one bright object, 1-3 words.
+Also fill these two extra fields for each idea:
+- "robloxGame": the exact game name as players search it.
+- "recordingPlan": 4-7 short steps telling the player exactly what to record in order (the hook moment first, then escalation, a fail/funny moment, the payoff), each step one sentence.
+Advertiser-friendly only: no gambling/robux scams, no scary gore, family-safe language (Roblox audience is young), so the video can be monetized.
+
 ` : ''}=== REQUIREMENTS ===
 Generate exactly 3 concise ideas. Use only a few words for each field and return valid complete JSON.
 For each idea propose a clear viewer promise, a distinct hook and thumbnail concept. Treat unsupported search volume, CTR, retention or views as unknown, not measured data.
@@ -133,7 +141,7 @@ Return valid JSON with this structure:
       "nextPossibleVideos": [],
       "inspiredByVideos": [],
       "patternUsed": "",
-      "competitorWeakness": ""
+      "competitorWeakness": ""${isRobloxNiche(research.niche) ? ',\n      "robloxGame": "",\n      "recordingPlan": []' : ''}
     }
   ]
 }`;
