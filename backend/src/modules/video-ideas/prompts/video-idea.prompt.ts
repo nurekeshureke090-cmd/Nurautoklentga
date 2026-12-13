@@ -2,6 +2,20 @@ import { nicheLabel } from '../../research/niche-label.js';
 import { type ResearchResult } from '../../research/research.types.js';
 import { type AIAnalysisResponse } from '../../ai/ai.types.js';
 
+/** Average views per day since publish (at least one day). */
+export function viewsPerDay(views: number, publishedAt: string, now = Date.now()): number {
+  const t = Date.parse(publishedAt);
+  if (!Number.isFinite(t)) return 0;
+  return Math.round(views / Math.max(1, (now - t) / 86_400_000));
+}
+
+/** "4.2x its channel average" when the channel average is known. */
+export function outlierLabel(video: { viewCount: number; channelId: string }, research: Pick<ResearchResult, 'competitors'>): string {
+  const avg = research.competitors?.find((c) => c.channelId === video.channelId)?.averageViews ?? 0;
+  if (!avg || avg <= 0) return 'channel average unknown';
+  return `${(video.viewCount / avg).toFixed(1)}x its channel average`;
+}
+
 export class VideoIdeaPromptBuilder {
   buildSystemPrompt(): string {
     return `You are the world's best YouTube Content Strategist.
@@ -31,6 +45,15 @@ TITLE GUIDELINES (titles decide whether impressions become views):
 - thumbnailText: 2-4 big words that ADD to the title (emotion, number, question), never repeat it
 - thumbnailConcept: one bright, full-colour focal subject (face with emotion or one striking object), never grey or dark
 
+VIEWS AND MONETIZATION (the channel's main goal is views that earn money):
+- Prefer OUTLIER topics: a video whose views are several times its channel's average proves demand beyond that channel's subscribers; topics many channels covered with average results are saturated
+- Prefer fast topics: high views per day since publish beat old lifetime totals
+- Evergreen beats news: a documentary that keeps getting search and suggested traffic for years earns more than a one-week trend
+- Long-form 10-20 minutes so mid-roll ads can run; say how the story sustains that length
+- Advertiser-friendly: no gore, graphic violence or shock wording in title/thumbnail (limited ads = little revenue)
+- Name the monetization angle (e.g. finance/economics/collapse/mystery angles attract higher-paying ads) only when it honestly fits the research
+- Plan a series: an idea that leads to 3+ follow-up videos keeps viewers on the channel
+
 Return ONLY valid JSON. Do not include any markdown, explanations, or additional text.`;
   }
 
@@ -40,7 +63,7 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
   ): string {
     const topVideos = research.videos
       .slice(0, 10)
-      .map((v, index) => `Video ${index + 1}: "${v.title.slice(0, 200)}" (${v.viewCount.toLocaleString()} lifetime views, published ${v.publishedAt})`)
+      .map((v, index) => `Video ${index + 1}: "${v.title.slice(0, 200)}" (${v.viewCount.toLocaleString()} lifetime views, ~${viewsPerDay(v.viewCount, v.publishedAt).toLocaleString()} views/day, ${outlierLabel(v, research)}, published ${v.publishedAt})`)
       .join('\n');
 
     const competitorSummary = research.competitors

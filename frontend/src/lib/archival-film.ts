@@ -33,6 +33,84 @@ export function kenBurns(frame: number, durationInFrames: number, index: number)
 }
 
 /**
+ * Camera beats: one image per narration beat, but the picture must visibly
+ * change every ~4 s (zoom in, zoom out, pan, tilt, punch-in on a detail) so a
+ * 12 s beat never reads as a still slideshow. Each beat starts with a short
+ * eased "punch" so the change lands like a cut without leaving the image.
+ */
+export const CAMERA_BEAT_SEC = 4;
+const PUNCH_FRAMES = 8;
+
+type Move = { from: readonly [number, number, number]; to: readonly [number, number, number] };
+const BEAT_MOVES: readonly Move[] = [
+  { from: [0, 0, 1.04], to: [0, 0, 1.16] }, // slow push in
+  { from: [0, 0, 1.22], to: [0, 0, 1.08] }, // pull out
+  { from: [4, 0, 1.15], to: [-4, 0, 1.15] }, // pan right to left
+  { from: [-3, 2, 1.32], to: [-1, 1, 1.38] }, // punch-in on a detail (upper left)
+  { from: [-4, 0, 1.15], to: [4, 0, 1.15] }, // pan left to right
+  { from: [0, 3.5, 1.16], to: [0, -3.5, 1.16] }, // tilt up
+  { from: [3, -2, 1.3], to: [1, -1, 1.4] }, // punch-in on a detail (lower right)
+];
+
+/** How many ~4 s camera beats a shot of `shotFrames` gets. */
+export function cameraBeatCount(shotFrames: number, fps: number, beatSec = CAMERA_BEAT_SEC): number {
+  return Math.max(1, Math.round(shotFrames / fps / beatSec));
+}
+
+/** Which camera beat `frame` is in, and the frame where that beat starts. */
+export function cameraBeatAt(frame: number, shotFrames: number, fps: number, beatSec = CAMERA_BEAT_SEC): { beat: number; start: number; length: number; count: number } {
+  const count = cameraBeatCount(shotFrames, fps, beatSec);
+  const length = Math.max(1, shotFrames / count);
+  const beat = Math.min(count - 1, Math.max(0, Math.floor(frame / length)));
+  return { beat, start: Math.round(beat * length), length: Math.round(length), count };
+}
+
+/**
+ * Transform for the image at `frame`: a different move on every ~4 s beat of
+ * the shot, with a quick eased punch (scale overshoot) at each beat change.
+ * Pure function of the frame, so preview and MP4 export match.
+ */
+export function cameraBeatMove(frame: number, shotFrames: number, fps: number, index: number): string {
+  const { beat, start, length } = cameraBeatAt(Math.min(frame, shotFrames - 1), shotFrames, fps);
+  const move: Move = BEAT_MOVES[(index * 3 + beat) % BEAT_MOVES.length] ?? { from: [0, 0, 1.1], to: [0, 0, 1.1] };
+  const local = frame - start;
+  const t = ease(clamp01(local / Math.max(1, length - 1)));
+  const lerp = (i: 0 | 1 | 2) => move.from[i] + (move.to[i] - move.from[i]) * t;
+  // Punch: the new beat starts 6 % tighter and settles in, like a snap zoom.
+  const punch = beat > 0 && local < PUNCH_FRAMES ? 0.06 * (1 - ease(local / PUNCH_FRAMES)) : 0;
+  const dx = noise2D('drift-x', index, frame / 90) * 0.3;
+  const dy = noise2D('drift-y', index, frame / 90) * 0.3;
+  return `translate(${(lerp(0) + dx).toFixed(3)}%, ${(lerp(1) + dy).toFixed(3)}%) scale(${(lerp(2) + punch).toFixed(4)})`;
+}
+
+/** Warm light pop on every other camera beat change inside a shot. */
+export function beatFlash(frame: number, shotFrames: number, fps: number): number {
+  const { beat, start } = cameraBeatAt(Math.min(frame, shotFrames - 1), shotFrames, fps);
+  const local = frame - start;
+  if (beat === 0 || beat % 2 === 1 || local > 5) return 0;
+  return 0.22 * (1 - local / 5);
+}
+
+/**
+ * Drifting embers / fire sparks over the whole picture (screen-blended
+ * orange dots rising and flickering). Deterministic per frame.
+ */
+export function embers(frame: number, count = 18): Array<{ left: number; top: number; size: number; opacity: number }> {
+  const out: Array<{ left: number; top: number; size: number; opacity: number }> = [];
+  for (let i = 0; i < count; i++) {
+    const speed = 0.06 + (noise2D('em-speed', i, 0) + 1) * 0.05; // % of height per frame
+    const offset = (noise2D('em-off', i, 3) + 1) * 60;
+    const top = 110 - ((frame * speed + offset) % 120);
+    const left = (((noise2D('em-x0', i, 1) + 1) * 50) + noise2D('em-sway', i, frame / 60) * 4 + 100) % 100;
+    const flicker = 0.55 + 0.45 * noise2D('em-fl', i, frame / 5);
+    out.push({ left, top, size: 2 + (noise2D('em-size', i, 9) + 1) * 2.2, opacity: Math.max(0, Math.min(1, flicker)) * 0.85 });
+  }
+  return out;
+}
+
+export const EMBER_GLOW = 'radial-gradient(circle, rgba(255,214,140,1) 0%, rgba(255,140,40,0.85) 35%, rgba(255,90,20,0) 72%)';
+
+/**
  * Light warm grade with a subtle projector flicker. It must keep the image in
  * full colour: the old sepia(0.5) + saturate(0.78) grade, stacked on Flow
  * images that were already prompted "sepia", turned whole videos grey-brown,
