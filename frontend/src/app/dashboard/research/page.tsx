@@ -22,6 +22,7 @@ const t = uz.research;
 const nicheMeta: Record<string, { icon: string; color: string; gradient: string; border: string }> = {
   horror: { icon: '👻', color: 'text-violet-300', gradient: 'from-violet-500/20 to-purple-600/20', border: 'border-violet-500/10' },
   horror_espanol: { icon: '💀', color: 'text-red-300', gradient: 'from-red-500/20 to-rose-600/20', border: 'border-red-500/10' },
+  alien_dance: { icon: '👽', color: 'text-lime-300', gradient: 'from-lime-500/20 to-fuchsia-600/20', border: 'border-lime-500/10' },
   war_stories: { icon: '⚔️', color: 'text-amber-300', gradient: 'from-amber-500/20 to-orange-600/20', border: 'border-amber-500/10' },
   vault_verse: { icon: '📜', color: 'text-amber-300', gradient: 'from-amber-500/20 to-yellow-600/20', border: 'border-amber-500/10' },
   entire_history: { icon: '🌍', color: 'text-sky-300', gradient: 'from-sky-500/20 to-blue-600/20', border: 'border-sky-500/10' },

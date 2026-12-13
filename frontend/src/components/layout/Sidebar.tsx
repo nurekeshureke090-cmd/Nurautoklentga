@@ -31,6 +31,7 @@ import {
   BarChart3,
   Radar,
   Sparkles,
+  PartyPopper,
 } from 'lucide-react';
 
 type CheckKey = 'youtube' | 'research' | 'analysis' | 'ideas' | 'script' | 'thumbnail' | 'voiceover' | 'image' | 'video' | 'upload';
@@ -83,6 +84,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
       items: [
         { href: '/dashboard', label: t.projects, icon: FolderKanban },
         { href: '/dashboard/studio', label: 'Yagona ish joyi', icon: Sparkles },
+        { href: '/dashboard/alien-dance', label: 'Alien Dance', icon: PartyPopper },
       ],
     },
     {

@@ -20,6 +20,7 @@ const t = uz.ideas;
 const niches = [
   { id: 'horror', name: uz.research.nicheNames.horror, icon: '👻' },
   { id: 'horror_espanol', name: uz.research.nicheNames.horror_espanol, icon: '💀' },
+  { id: 'alien_dance', name: uz.research.nicheNames.alien_dance, icon: '👽' },
   { id: 'war_stories', name: uz.research.nicheNames.war_stories, icon: '⚔️' },
   { id: 'vault_verse', name: '2D Animation', icon: '📜' },
   { id: 'entire_history', name: uz.research.nicheNames.entire_history, icon: '🌍' },
