@@ -9,6 +9,14 @@
 export const VEO_INTRO_SEC = 40;
 export const VEO_CLIP_SEC = 8;
 
+const REALISTIC_VEO = 'Cinematic documentary video shot, smooth slow camera movement, rich full natural colour, photorealistic';
+const CARTOON_VEO = '2D animated cartoon in the style of an educational history YouTube channel, bold black outlines, flat vibrant colours, expressive cartoon characters with comic exaggerated reactions, smooth camera glide';
+
+/** Veo look follows the niche's image style so the intro matches the rest of the video. */
+export function veoStyleForNiche(niche: string | undefined): string {
+  return niche === 'entire_history' ? CARTOON_VEO : REALISTIC_VEO;
+}
+
 export interface IntroClip { src: string; durationSec: number }
 
 type Frame = { startSec: number; durationSec: number; voiceText?: string; prompt?: string; num: number };
@@ -32,7 +40,7 @@ export function introClipCount(introSec: number): number {
  * One Veo prompt per intro clip, built from the narration and shot prompts
  * that play during that clip's slot, so the video matches what is said.
  */
-export function veoIntroPrompts<T extends Frame>(frames: T[], title?: string, target = VEO_INTRO_SEC): string[] {
+export function veoIntroPrompts<T extends Frame>(frames: T[], title?: string, target = VEO_INTRO_SEC, style = REALISTIC_VEO): string[] {
   const end = introEndSec(frames, target);
   const count = introClipCount(end);
   const slot = end / Math.max(1, count);
@@ -43,7 +51,7 @@ export function veoIntroPrompts<T extends Frame>(frames: T[], title?: string, ta
     const visual = inSlot.map((f) => (f.prompt || '').replace(/^#\d+\s*/, '').trim()).filter(Boolean)[0] ?? '';
     const said = inSlot.map((f) => (f.voiceText || '').trim()).filter(Boolean).join(' ').slice(0, 260);
     prompts.push([
-      `Cinematic documentary video shot, ${VEO_CLIP_SEC} seconds, 16:9, smooth slow camera movement, rich full natural colour, photorealistic, no text, no captions, no watermark.`,
+      `${style}, ${VEO_CLIP_SEC} seconds, 16:9, no text, no captions, no watermark.`,
       title ? `Film: "${title}".` : '',
       visual ? `Scene: ${visual}` : '',
       said ? `Narration at this moment: "${said}"` : '',

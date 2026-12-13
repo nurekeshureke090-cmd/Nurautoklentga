@@ -19,3 +19,13 @@ test('old untouched sepia defaults are upgraded; custom styles are kept', () => 
   assert.equal(upgradeLegacyFlowStyle('my own sepia style'), 'my own sepia style');
   assert.ok(isDefaultFlowStyle(OLD_SEPIA));
 });
+
+test('entire_history asks Flow for the cartoon history-channel look; old realistic default upgrades', () => {
+  const style = defaultFlowStyleForNiche('entire_history');
+  assert.match(style, /2D cartoon/);
+  assert.match(style, /map/);
+  assert.match(style, /never photorealistic/);
+  const oldRealistic = 'Epic history documentary visuals in FULL COLOUR: realistic painted scenes of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, rich saturated natural colours (crimson, gold, deep blue, warm skin tones, green landscapes), dramatic cinematic lighting with strong contrast, one clear subject per image, 16:9 landscape, never black-and-white, never sepia, never grey or washed out, no text, no letters, no watermark, no graphic gore. Show a map only when the line itself mentions a map.';
+  assert.equal(upgradeLegacyFlowStyle(oldRealistic), style);
+  assert.ok(isDefaultFlowStyle(oldRealistic));
+});

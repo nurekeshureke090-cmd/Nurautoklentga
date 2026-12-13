@@ -10,7 +10,7 @@ test('archival film look is deterministic per frame so preview and export match'
 });
 
 test('studio film look is on by default except for 2D animation, and the user switch wins', () => {
-  assert.equal(filmLookForNiche('entire_history'), 'archival-film');
+  assert.equal(filmLookForNiche('entire_history'), 'explainer');
   assert.equal(filmLookForNiche('history'), 'archival-film');
   assert.equal(filmLookForNiche('vault_verse'), undefined);
   assert.equal(filmLookForNiche('vault_verse', true), 'archival-film');
@@ -56,4 +56,20 @@ test('camera changes every ~4 s inside one image (different move + punch per bea
   assert.equal(e.length, 18);
   assert.deepEqual(e, embers(50));
   for (const p of e) assert.ok(p.opacity >= 0 && p.opacity <= 1);
+});
+
+test('entire_history uses the clean explainer look with date labels from the narration', async () => {
+  const { beatLabel, applyBeatLabels } = await import('../src/lib/archival-film');
+  assert.equal(filmLookForNiche('entire_history'), 'explainer');
+  assert.equal(beatLabel('Around the year 1177 BC, the world'), '1177 BC');
+  assert.equal(beatLabel('In 1982, divers found'), '1982');
+  assert.equal(beatLabel('in the 1400s'), '1400s');
+  assert.equal(beatLabel('the 3rd century BC'), '3rd CENTURY BC');
+  assert.equal(beatLabel('ten tons of copper'), undefined);
+  const out = applyBeatLabels([
+    { voiceText: 'By 1200 BC', look: 'explainer' as const },
+    { voiceText: 'still 1200 BC', look: 'explainer' as const },
+    { voiceText: 'In 1982', look: 'archival-film' as const },
+  ]);
+  assert.deepEqual(out.map((f) => (f as { label?: string }).label), ['1200 BC', undefined, undefined]);
 });

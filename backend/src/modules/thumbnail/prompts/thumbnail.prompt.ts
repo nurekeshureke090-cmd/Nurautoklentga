@@ -71,7 +71,8 @@ Audience Profile: ${analysis.audienceProfile}
 5. Leave clean empty space for the text on the side opposite the subject (rule of thirds).
 6. The image must show the exact person, place or object the title names, so the promise is obvious in one glance; no misleading imagery.
 7. Hidden detail at most one, never at the cost of clarity.
-
+${research.niche === 'entire_history' ? `8. HISTORY EXPLAINER STYLE (like Historically, Knowledgia, Fun History, History in Minutes): the image is a hand-drawn 2D CARTOON illustration, bold black outlines, flat vibrant colours, never photorealistic. Either one cartoon character with an exaggerated emotion in era clothing, or a colourful cartoon map of the region with one big arrow. Text: HUGE bold white or yellow all-caps words in a black box or with thick black outline (e.g. "THE ENTIRE HISTORY OF ...", or the place name and years), readable at 160 px.
+` : ''}
 Return valid JSON with this structure:
 {
   "thumbnail": {

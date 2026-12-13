@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Copy, Trash2, Video } from 'lucide-react';
-import { VEO_INTRO_SEC, veoIntroPrompts, type IntroClip } from '@/lib/veo-intro';
+import { VEO_INTRO_SEC, veoIntroPrompts, veoStyleForNiche, type IntroClip } from '@/lib/veo-intro';
 
 type Frame = { startSec: number; durationSec: number; voiceText?: string; prompt?: string; num: number };
 
@@ -30,9 +30,10 @@ function readClip(file: File): Promise<IntroClip> {
 }
 
 export default function StudioVeoIntro({
-  title, clips, wordSync, disabled, getFrames, onClips, onWordSync,
+  title, niche, clips, wordSync, disabled, getFrames, onClips, onWordSync,
 }: {
   title?: string;
+  niche?: string;
   clips: IntroClip[];
   wordSync: boolean;
   disabled?: boolean;
@@ -47,7 +48,7 @@ export default function StudioVeoIntro({
 
   const preparePrompts = async () => {
     setError(''); setWorking(true);
-    try { setPrompts(veoIntroPrompts(await getFrames(), title)); }
+    try { setPrompts(veoIntroPrompts(await getFrames(), title, undefined, veoStyleForNiche(niche))); }
     catch (e) { setError(e instanceof Error ? e.message : 'Promptlar tayyorlanmadi.'); }
     finally { setWorking(false); }
   };

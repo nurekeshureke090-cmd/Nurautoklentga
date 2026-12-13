@@ -26,7 +26,16 @@ const LEGACY_ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals: realistic
 /** Previous entire_history default: its "sepia archival-photo look" made every image grey-brown. */
 const SEPIA_ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals: realistic painted scenes of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, sepia archival-photo look, dramatic cinematic lighting, 16:9 landscape, no text, no letters, no watermark, no graphic gore. Show a map only when the line itself mentions a map.';
 
-const ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals in FULL COLOUR: realistic painted scenes of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, rich saturated natural colours (crimson, gold, deep blue, warm skin tones, green landscapes), dramatic cinematic lighting with strong contrast, one clear subject per image, 16:9 landscape, never black-and-white, never sepia, never grey or washed out, no text, no letters, no watermark, no graphic gore. Show a map only when the line itself mentions a map.';
+/** Previous entire_history default (photoreal painted): user said it does not look like history channels. */
+const REALISTIC_ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals in FULL COLOUR: realistic painted scenes of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, rich saturated natural colours (crimson, gold, deep blue, warm skin tones, green landscapes), dramatic cinematic lighting with strong contrast, one clear subject per image, 16:9 landscape, never black-and-white, never sepia, never grey or washed out, no text, no letters, no watermark, no graphic gore. Show a map only when the line itself mentions a map.';
+
+/**
+ * entire_history = illustrated explainer look of the big history channels
+ * (Historically, Knowledgia, Fun History, History in Minutes): hand-drawn 2D
+ * cartoon, bold outlines, flat vibrant colours, colourful maps for places.
+ * Flow must not draw text (AI lettering is garbled); the montage adds labels.
+ */
+export const ENTIRE_HISTORY_STYLE = 'Hand-drawn 2D cartoon illustration for an educational history YouTube channel, in full colour: bold clean black outlines, flat vibrant colours, soft cel shading, simple expressive cartoon characters with big eyes and exaggerated emotions in era-accurate clothes, detailed colourful background of the exact place and event in each numbered line. When a line names countries, regions, cities, borders, a journey or a war front, draw a colourful cartoon map of that area instead: bright flat country colours, small cartoon buildings, ships, soldiers or icons, bold arrows for movement. 16:9 landscape, never photorealistic, never sepia, never grey, no text, no letters, no labels, no captions, no watermark, no gore.';
 
 /** Previous vault_verse default: "muted sepia and slate-blue" read as grey on phones. */
 const MUTED_VAULT_VERSE_STYLE = 'Documentary 2D illustration, muted sepia and slate-blue palette, soft ink outlines, painterly texture, realistic proportions, calm expressions, historically plausible settings, 16:9, no text, no letters, no watermark, nothing graphic.';
@@ -36,6 +45,7 @@ const VAULT_VERSE_STYLE = 'Documentary 2D illustration in full colour, rich warm
 const LEGACY_STYLE_UPGRADES: Record<string, string> = {
   [LEGACY_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
   [SEPIA_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
+  [REALISTIC_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
   [MUTED_VAULT_VERSE_STYLE]: VAULT_VERSE_STYLE,
 };
 

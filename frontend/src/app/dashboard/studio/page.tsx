@@ -20,7 +20,7 @@ import { useMp4Export } from '@/components/montage/useMp4Export';
 import { imageOrderSlots } from '@/lib/image-order';
 import { applyCinematicCards, type CinematicCardSelection } from '@/lib/cinematic-card';
 import { applyDocumentaryMotion } from '@/lib/documentary-motion';
-import { applyFilmLook, filmLookForNiche } from '@/lib/archival-film';
+import { applyBeatLabels, applyFilmLook, filmLookForNiche } from '@/lib/archival-film';
 import { buildFlowMasterTemplate, cleanSceneDescription, defaultFlowStyleForNiche, flowHeaderForTitle, isDefaultFlowStyle, outdatedBridgeMessage, outdatedChromeBridge, pingExtension, upgradeLegacyFlowStyle, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
 import { mergeSuggestedCards, suggestCinematicCards } from '@/lib/auto-cinematic-cards';
 import { buildFlowResults } from '@/lib/flow-media-results';
@@ -313,7 +313,7 @@ export default function UnifiedStudioPage() {
       const language = current.voice.language;
       const result = await buildSynchronizedTimeline(current.script, current.voiceover, current.image, measureAudioDuration, audioFileUrl, imageFileUrl,
         current.wordSync === false ? undefined : (src) => transcribeWords(src, language), setProgress);
-      const withMotion = { ...result, frames: applyFilmLook(placeIntroClips(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), current.introClips ?? []), filmLookForNiche(current.niche, current.filmLook)) };
+      const withMotion = { ...result, frames: applyBeatLabels(applyFilmLook(placeIntroClips(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), current.introClips ?? []), filmLookForNiche(current.niche, current.filmLook))) };
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
       const video = await mp4.start({ frames: withMotion.frames, audioTracks: withMotion.audio, fps: current.niche === 'vault_verse' ? 25 : 24, width: current.niche === 'vault_verse' ? 1920 : 1280, height: current.niche === 'vault_verse' ? 1080 : 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
@@ -437,7 +437,7 @@ export default function UnifiedStudioPage() {
       {(partialImage || (work.image && work.image.complete === false)) && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Olingan rasmlar: {(partialImage ?? work.image)!.totalImages}</h2><p className="text-xs text-amber-200">Natija to‘liq emas. Mavjud rasmlarni saqlab oling; Flow’ga qayta yuborilmaydi.</p><div className="grid max-h-72 grid-cols-2 gap-2 overflow-auto sm:grid-cols-4">{(partialImage ?? work.image)!.images.flatMap(p => (p.shots ?? []).map((src, i) => <a key={`${p.part}-${i}`} href={imageFileUrl(src)} download={`qism-${p.part}-rasm-${i+1}.png`}><img src={imageFileUrl(src)} alt={`${p.part}-qism`} className="aspect-video w-full rounded object-cover"/><span className="text-xs text-yellow-300">Yuklab olish</span></a>))}</div></section>}
       {work.image && work.image.complete !== false && <section className="space-y-4"><div className={`${section} space-y-2`}><p className="text-xs font-bold text-yellow-400">05 · MOSLASH VA VIDEO</p><p className="text-sm text-gray-300">AI rasm mazmunini ovoz matniga moslaydi. Natija taxminiy; tartib tasdiqlangach ixtiyoriy harakatni tanlab, videoni yig‘ing.</p></div><ImageOrderReview image={work.image} script={work.script ?? null} voiceoverOverride={work.voiceover ?? null} onBusyChange={setMatching} disabled={!!busy} onChange={(image) => { setTimeline(null); setPreviewPosition(null); if (mp4.url) setVideoOutdated(true); void update({ image, motionFrames: [], cinematicCards: [] }).catch(() => {}); }}/>
         {motionSlots && <StudioCinematicCards key={work.id} slots={motionSlots} selections={work.cinematicCards ?? []} motionFrames={selectedMotion} disabled={!!busy || matching || !!storageError} onChange={changeCards} onAutoSelect={autoCards}/>}
-        {motionSlots && work.script && work.voiceover && <StudioVeoIntro key={`veo-${work.id}`} title={work.script.title} clips={work.introClips ?? []} wordSync={work.wordSync !== false} disabled={!!busy || matching || !!storageError}
+        {motionSlots && work.script && work.voiceover && <StudioVeoIntro key={`veo-${work.id}`} title={work.script.title} niche={work.niche} clips={work.introClips ?? []} wordSync={work.wordSync !== false} disabled={!!busy || matching || !!storageError}
           getFrames={async () => { const c = workRef.current!; return (await buildSynchronizedTimeline(c.script!, c.voiceover!, c.image!, measureAudioDuration, audioFileUrl, imageFileUrl)).frames; }}
           onClips={(introClips) => { setTimeline(null); if (mp4.url) setVideoOutdated(true); void update({ introClips }).catch(() => setError('Veo kliplarini saqlab bo‘lmadi.')); }}
           onWordSync={(wordSync) => { setTimeline(null); if (mp4.url) setVideoOutdated(true); void update({ wordSync }).catch(() => {}); }}/>}
@@ -455,7 +455,7 @@ export default function UnifiedStudioPage() {
               </label>;
             })}
           </div>
-          {sampleSlot && sampleNum && <div className="space-y-2"><p className="text-xs text-gray-300">#{sampleNum} kadr harakatini sinash (ovozsiz namuna)</p><RemotionPreview key={`${work.id}-${sampleNum}`} frames={[{ num: sampleNum, prompt: sampleSlot.prompt, src: imageFileUrl(sampleSlot.src), startSec: 0, durationSec: 3.5, sceneNum: sampleSlot.part, motion: 'perspective-sweep', ...(filmOn ? { look: 'archival-film' as const } : {}) }]} aspectRatio="16:9" subtitles={false}/></div>}
+          {sampleSlot && sampleNum && <div className="space-y-2"><p className="text-xs text-gray-300">#{sampleNum} kadr harakatini sinash (ovozsiz namuna)</p><RemotionPreview key={`${work.id}-${sampleNum}`} frames={[{ num: sampleNum, prompt: sampleSlot.prompt, src: imageFileUrl(sampleSlot.src), startSec: 0, durationSec: 3.5, sceneNum: sampleSlot.part, motion: 'perspective-sweep', ...(filmOn ? { look: filmLookForNiche(work.niche, work.filmLook) } : {}) }]} aspectRatio="16:9" subtitles={false}/></div>}
           <div className="flex flex-wrap gap-2"><button className="btn btn-secondary" disabled={!!busy || matching || !!storageError} onClick={() => void prepareTimeline('preview')}>Ovoz bilan oldindan ko‘rish</button><button className="btn btn-primary" disabled={!!busy || matching || !!storageError} onClick={() => void prepareTimeline('export')}>{mp4.url ? 'MP4 qayta yig‘ish' : 'Videoni yig‘ish'}</button></div>
         </div>}
         {mp4.state.stage === 'error' && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{mp4.state.message}</p>}

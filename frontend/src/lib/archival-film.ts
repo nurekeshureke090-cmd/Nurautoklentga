@@ -8,7 +8,8 @@
  */
 import { noise2D } from '@remotion/noise';
 
-export type FilmLook = 'archival-film';
+/** archival-film = old-film texture; explainer = clean cartoon history-channel look (no grain/scratches), with date labels. */
+export type FilmLook = 'archival-film' | 'explainer';
 
 const KEN_BURNS = [
   { from: [0, 0, 1.06], to: [-3, -1.5, 1.16] },
@@ -196,5 +197,31 @@ export function applyFilmLook<T extends object>(frames: T[], look: FilmLook | un
  */
 export function filmLookForNiche(niche: string | undefined, enabled?: boolean): FilmLook | undefined {
   const on = enabled ?? niche !== 'vault_verse';
-  return on ? 'archival-film' : undefined;
+  if (!on) return undefined;
+  return niche === 'entire_history' ? 'explainer' : 'archival-film';
+}
+
+/**
+ * On-screen date label for a beat, like history explainer channels show
+ * ("1177 BC", "1982", "1200s"). Only real years/centuries from the narration.
+ */
+export function beatLabel(text: string | undefined): string | undefined {
+  if (!text) return undefined;
+  const m = /\b(\d{3,4})(s)?\s*(BC|BCE|AD|CE)\b|\b(1[0-9]{3}|20[0-9]{2})(s)?\b|\b(\d{1,2})(?:st|nd|rd|th) century(?: (BC|BCE|AD|CE))?/i.exec(text);
+  if (!m) return undefined;
+  if (m[1]) return `${m[1]}${m[2] ?? ''} ${m[3]!.toUpperCase().replace('BCE', 'BC').replace('CE', 'AD')}`;
+  if (m[4]) return `${m[4]}${m[5] ?? ''}`;
+  return `${m[6]}${['', 'st', 'nd', 'rd'][Number(m[6]) % 10 > 3 || [11, 12, 13].includes(Number(m[6])) ? 0 : Number(m[6]) % 10] || 'th'} CENTURY${m[7] ? ` ${m[7].toUpperCase().replace('BCE', 'BC').replace('CE', 'AD')}` : ''}`;
+}
+
+/** Explainer look only: show a date label when a beat names a new year. */
+export function applyBeatLabels<T extends { voiceText?: string; look?: FilmLook }>(frames: T[]): Array<T & { label?: string }> {
+  let last: string | undefined;
+  return frames.map((frame) => {
+    if (frame.look !== 'explainer') return frame;
+    const label = beatLabel(frame.voiceText);
+    if (!label || label === last) return frame;
+    last = label;
+    return { ...frame, label };
+  });
 }
