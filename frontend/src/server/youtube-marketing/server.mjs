@@ -165,7 +165,10 @@ export const NICHES = Object.freeze({
   history: { name: 'Uncover History', language: 'en', queries: ['hidden history', 'history documentary'], requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'], excludedTerms: ['travel','tour','village','aliens','alien','ufo','ufos','paranormal','conspiracy'] },
   vault_verse: { name: '2D Animation', language: 'en', queries: ['money power history documentary', 'historical money power documentary'], requiredTerms: ['history','historical','money','wealth','power','empire','bank','fortune','rich','betrayal'] },
   // "full documentary" alone matched travel/village clickbait; anchor on history terms.
-  entire_history: { name: 'Full History Documentaries', language: 'en', queries: ['entire history of documentary', 'history documentary'], requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'], excludedTerms: ['travel','tour','car','cars','since 19','since 20','village','traditions','vlog','aliens','alien','ufo','ufos','paranormal','conspiracy'], duration: 'long' },
+  entire_history: { name: 'Full History Documentaries', language: 'en', queries: ['entire history of documentary', 'history documentary'],
+    // All-time popular search: finds the big channels (Historically, Knowledgia, Fun History,
+    // History in Minutes...) that upload rarely and are missed by a 7-day window.
+    evergreenQueries: ['the entire history of'], requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'], excludedTerms: ['travel','tour','car','cars','since 19','since 20','village','traditions','vlog','aliens','alien','ufo','ufos','paranormal','conspiracy'], duration: 'long' },
   horror: { name: 'Horror Stories', language: 'en', queries: ['horror stories', 'true horror stories'] },
   horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'] },
   war_stories: { name: 'War Stories', language: 'en', queries: ['war stories', 'battlefield stories'] },
@@ -200,6 +203,14 @@ async function researchNiche(auth, niche) {
 
 // Public YouTube Data API only. Results are a bounded, biased search sample,
 // never private channel analytics or views accumulated within the period.
+/** Smallest of the allowed windows (>= requested) holding at least `min` uploads. */
+export function widenWindow(publishedDates, days, before, min = 12) {
+  const end = Date.parse(before);
+  const count = d => publishedDates.filter(iso => { const t = Date.parse(iso || ''); return Number.isFinite(t) && t <= end && t >= end - d * 86400000; }).length;
+  for (const d of [7, 14, 30, 90, 365]) if (d >= days && count(d) >= min) return d;
+  return Math.max(days, 365);
+}
+
 async function researchCompetitorChannels(auth, niche, days, onProgress, duration = 'any') {
   const config = NICHES[niche];
   if (!config || ![7, 14, 30, 90, 365].includes(days) || !['any','medium','long'].includes(duration)) throw new Error('Invalid research arguments');
@@ -207,18 +218,27 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const now = new Date();
   const after = new Date(now.getTime() - days * 86400000).toISOString();
   const before = now.toISOString();
-  const discoveries = await Promise.all(config.queries.map(q => youtube.search.list({ part:['snippet'], q, type:['video'], videoDuration:duration, maxResults:50, order:'viewCount', safeSearch:'strict', relevanceLanguage:config.language, publishedAfter:after, publishedBefore:before })));
-  const ids = [];
-  for (const result of discoveries) for (const item of result.data.items || []) {
+  const search = (q, recent) => youtube.search.list({ part:['snippet'], q, type:['video'], videoDuration:duration, maxResults:50, order:'viewCount', safeSearch:'strict', relevanceLanguage:config.language, ...(recent ? {publishedAfter:after, publishedBefore:before} : {}) });
+  const [evergreen, discoveries] = await Promise.all([
+    Promise.all((config.evergreenQueries || []).map(q => search(q, false).catch(() => ({data:{items:[]}})))),
+    Promise.all(config.queries.map(q => search(q, true))),
+  ]);
+  const seed = results => { const out = []; for (const result of results) for (const item of result.data.items || []) {
     const channel = item.snippet?.channelId;
     // Only channels whose discovered video is on-topic seed the competitor list.
-    if (typeof channel === 'string' && channel && !ids.includes(channel) && isRelevantVideo(item.snippet, config)) ids.push(channel);
-  }
-  const channelIds = ids.slice(0,10);
+    if (typeof channel === 'string' && channel && !out.includes(channel) && isRelevantVideo(item.snippet, config)) out.push(channel);
+  } return out; };
+  // Big all-time channels first (up to 5), then channels active in the chosen window.
+  const bigChannels = seed(evergreen).slice(0, 5);
+  const ids = [...new Set([...bigChannels, ...seed(discoveries)])];
+  const channelIds = ids.slice(0, bigChannels.length ? 12 : 10);
   if (!channelIds.length) throw new Error('No channels found');
   // Quota: 2 discovery searches (100 each) + 1 unit per channel uploads list + 1 per 50 video stats.
   // Per-channel search.list (100 units x 10) used to exhaust the shared daily limit in one run.
-  const inWindow = iso => { const t = Date.parse(iso || ''); return Number.isFinite(t) && t >= Date.parse(after) && t <= Date.parse(before); };
+  // The window widens automatically (7 -> 30 -> 90 -> 365 days) when it holds too few
+  // videos: big history channels upload every few weeks, so 7 days showed only 2 tiny videos.
+  let windowAfter = after, effectiveDays = days;
+  const inWindow = iso => { const t = Date.parse(iso || ''); return Number.isFinite(t) && t >= Date.parse(windowAfter) && t <= Date.parse(before); };
   const [channelDetails, ...uploads] = await Promise.all([
     youtube.channels.list({part:['snippet','statistics'],id:channelIds}),
     ...channelIds.map(async channelId => {
@@ -226,13 +246,17 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
       const items = (result.data.items || []).flatMap(item => {
         const sn = item.snippet || {}, videoId = item.contentDetails?.videoId || sn.resourceId?.videoId;
         const publishedAt = item.contentDetails?.videoPublishedAt || sn.publishedAt;
-        if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string' || !inWindow(publishedAt) || !isRelevantVideo(sn, config)) return [];
+        if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string' || !isRelevantVideo(sn, config)) return [];
         return [{videoId, title:sn.title.slice(0,300), channelId, channelTitle:String(sn.channelTitle || sn.videoOwnerChannelTitle || '').slice(0,200), publishedAt:String(publishedAt).slice(0,40), thumbnail:String(sn.thumbnails?.medium?.url || '').slice(0,500)}];
-      }).slice(0,15);
-      if (onProgress) await onProgress({channelId, videos:items.slice(0,5), total:channelIds.length});
+      });
+      if (onProgress) await onProgress({channelId, videos:items.filter(v => inWindow(v.publishedAt)).slice(0,5), total:channelIds.length});
       return items;
     }),
   ]);
+  effectiveDays = widenWindow(uploads.flat().map(v => v.publishedAt), days, before);
+  windowAfter = new Date(Date.parse(before) - effectiveDays * 86400000).toISOString();
+  const inWindowUploads = uploads.map(list => list.filter(v => inWindow(v.publishedAt)).slice(0,15));
+  uploads.splice(0, uploads.length, ...inWindowUploads);
   const found = new Set(uploads.flat().map(v => v.videoId));
   const videoIds = [...found];
   if (!videoIds.length) throw new Error('No videos found');
@@ -259,8 +283,8 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const videos = channels.flatMap(c=>c.videos).sort((a,b)=>b.viewCount-a.viewCount);
   const avg = key => Math.round(videos.reduce((sum,v)=>sum+(Number.isFinite(v[key])?v[key]:0),0)/videos.length);
   const averageChannelViews = Math.round(channels.reduce((sum,c)=>sum+c.videos.reduce((n,v)=>n+v.viewCount,0)/c.videos.length,0)/channels.length);
-  const research = {niche:config.name,language:config.language,videoCount:videos.length,averageViews:avg('viewCount'),averageLikes:avg('likeCount'),averageComments:avg('commentCount'),keywords:[],titlePatterns:[],competitors:channels.map(c=>({channelId:c.id,channelName:c.name,latestVideos:[],mostViewedVideos:c.videos,averageViews:c.averageViews,totalVideos:c.videoCount,uploadFrequency:'unknown'})),videos,generatedAt:before,sampling:{days,publishedAfter:after,publishedBefore:before,channelCount:channels.length}};
-  return {niche, days, duration, publishedAfter:after, publishedBefore:before, channels, averageChannelViews, topVideos:videos.slice(0,10), research};
+  const research = {niche:config.name,language:config.language,videoCount:videos.length,averageViews:avg('viewCount'),averageLikes:avg('likeCount'),averageComments:avg('commentCount'),keywords:[],titlePatterns:[],competitors:channels.map(c=>({channelId:c.id,channelName:c.name,latestVideos:[],mostViewedVideos:c.videos,averageViews:c.averageViews,totalVideos:c.videoCount,uploadFrequency:'unknown'})),videos,generatedAt:before,sampling:{days:effectiveDays,publishedAfter:windowAfter,publishedBefore:before,channelCount:channels.length}};
+  return {niche, days:effectiveDays, ...(effectiveDays !== days ? {requestedDays:days} : {}), duration, publishedAfter:windowAfter, publishedBefore:before, channels, averageChannelViews, topVideos:videos.slice(0,10), research};
 }
 
 // A fresh public search for the suggested topic, separate from the seed sample.
