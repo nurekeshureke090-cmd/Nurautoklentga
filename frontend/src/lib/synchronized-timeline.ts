@@ -1,3 +1,4 @@
+import { beatStartsFromWords, type WordTime } from './word-sync';
 import type { ImageGenerationResponse, Script, ScriptPart, VoiceoverResponse } from '@/types';
 
 export interface SyncFrame { num: number; prompt: string; src: string; startSec: number; durationSec: number; sceneNum: number; voiceText: string }
@@ -18,6 +19,9 @@ export async function buildSynchronizedTimeline(
   script: Script, voiceover: VoiceoverResponse, image: ImageGenerationResponse,
   measureDuration: (url: string) => Promise<number>, resolveAudio: (url: string) => string,
   resolveImage: (url: string) => string,
+  /** Optional word-level timestamps for one audio file (Whisper); null = fall back to word-count timing. */
+  wordTimes?: (audioSrc: string) => Promise<WordTime[] | null>,
+  onProgress?: (message: string) => void,
 ): Promise<SyncTimeline> {
   if (!script.structure.length) throw new Error('Ssenariy qismlari yo‘q.');
   if (voiceover.sceneProjectId) throw new Error('Bu ovoz sahna rejasi uchun yaratilgan. Ssenariy ovozini yarating yoki Montajga o‘ting.');
@@ -45,11 +49,19 @@ export async function buildSynchronizedTimeline(
     if ((voice.chunks ?? 1) > 1 && !voice.audioChunks?.length) throw new Error('Eski ko‘p bo‘lakli ovozning aniq vaqti noma’lum. Avval ovozni yuklab oling, keyin qayta yarating.');
     const chunks = voice.audioChunks?.length ? voice.audioChunks : [voice.audioUrl];
     let duration = 0;
+    const heard: WordTime[] = [];
+    let heardOk = !!wordTimes && !!visual.shotNarrations?.length && shots.length > 1;
     for (const chunk of chunks) {
       const audioSrc = resolveAudio(chunk);
       const length = await measureDuration(audioSrc);
       if (!Number.isFinite(length) || length <= 0) throw new Error(`${part.part}-qism ovozining davomiyligini aniqlab bo‘lmadi.`);
       audio.push({ part: part.part, src: audioSrc, startSec: cursor + duration, durationSec: length });
+      if (heardOk && wordTimes) {
+        onProgress?.(`${part.part}-qism: so‘zlar vaqti aniqlanmoqda (Whisper)…`);
+        const words = await wordTimes(audioSrc);
+        if (words) heard.push(...words.map((w) => ({ ...w, start: w.start + duration, end: w.end + duration })));
+        else heardOk = false;
+      }
       duration += length;
     }
     const beats = visual.shotNarrations;
@@ -57,11 +69,16 @@ export async function buildSynchronizedTimeline(
     if (beats && (beats.length !== shots.length || beats.some(b => typeof b !== 'string' || !b.trim()) || clean(beats.join(' ')) !== clean(narrationOf(part)))) throw new Error(`${part.part}-qism kadr matnlari ssenariyga mos emas.`);
     const weights = beats?.map(b => b.trim().split(/\s+/).length) ?? shots.map(() => 1);
     const total = weights.reduce((a,b)=>a+b,0);
+    const wordStarts = heardOk && beats ? beatStartsFromWords(beats, heard, duration) : null;
     let offset = 0;
     shots.forEach((shot, index) => {
-      const start = cursor + duration * offset / total;
+      let start = cursor + duration * offset / total;
       offset += weights[index]!;
-      const end = cursor + duration * offset / total;
+      let end = cursor + duration * offset / total;
+      if (wordStarts) {
+        start = cursor + wordStarts[index]!;
+        end = cursor + (wordStarts[index + 1] ?? duration);
+      }
       frames.push({ num: frames.length + 1, prompt: visual.shotPrompts?.[index] || visual.imagePrompt, src: resolveImage(shot), startSec: start, durationSec: end - start, sceneNum: part.part, voiceText: beats?.[index] ?? narrationOf(part) });
     });
     cursor += duration;

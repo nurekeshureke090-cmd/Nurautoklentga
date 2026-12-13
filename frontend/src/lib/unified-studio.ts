@@ -28,6 +28,10 @@ export interface StudioWork {
   image?: ImageGenerationResponse;
   /** Archival film VFX on the montage; undefined = niche default (on except 2D animation). */
   filmLook?: boolean;
+  /** Word-level voice sync with in-browser Whisper; undefined = on. */
+  wordSync?: boolean;
+  /** Veo clips for the first ~40 s (data: URLs), in order. */
+  introClips?: Array<{ src: string; durationSec: number }>;
   thumbnail?: Thumbnail;
   thumbnailVersions?: Thumbnail[];
   thumbnailImageSource?: string;

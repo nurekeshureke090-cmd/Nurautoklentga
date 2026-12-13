@@ -95,7 +95,10 @@ Content Gaps: ${analysis.contentGaps.join(', ').slice(0, 600)}
 Recommended Direction: ${analysis.recommendedDirection.slice(0, 600)}
 Audience Profile: ${analysis.audienceProfile.slice(0, 600)}
 
-=== REQUIREMENTS ===
+${research.niche === 'entire_history' ? `=== NICHE FORMAT ===
+This niche is won by illustrated 2D cartoon history explainers with colourful maps (Historically, Knowledgia, Fun History, History in Minutes). Proven title shapes: "The ENTIRE History of <empire/country/people>", "The History of <X> in <N> Minutes", "<X>: from <year> to <year>". Thumbnail: a cartoon character or colourful map plus huge bold text.
+
+` : ''}=== REQUIREMENTS ===
 Generate exactly 3 concise ideas. Use only a few words for each field and return valid complete JSON.
 For each idea propose a clear viewer promise, a distinct hook and thumbnail concept. Treat unsupported search volume, CTR, retention or views as unknown, not measured data.
 Each idea must be:

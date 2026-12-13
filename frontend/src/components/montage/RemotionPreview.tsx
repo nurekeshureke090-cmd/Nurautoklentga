@@ -39,6 +39,10 @@ export interface MontageFrameItem {
   card?: CinematicCard;
   /** Optional whole-shot film treatment (Ken Burns, light warm grade, grain, scratches, vignette). */
   look?: FilmLook;
+  /** Big on-screen date label (explainer look), e.g. "1177 BC". */
+  label?: string;
+  /** Video clips only: speed so the clip fills its slot (Veo intro). */
+  playbackRate?: number;
 }
 
 export interface MontageCompositionProps {
@@ -60,6 +64,15 @@ export function aspectToSize(ratio: MontageCompositionProps['aspectRatio']): { w
   if (ratio === '1:1') return { width: 1080, height: 1080 };
   if (ratio === '4:5') return { width: 864, height: 1080 };
   return { width: 1280, height: 720 };
+}
+
+/** History-channel style date stamp: pops in, holds, slides out. */
+function DateLabel({ label }: { label: string }) {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+  const pop = spring({ frame, fps, config: { damping: 12, stiffness: 180 } });
+  const out = interpolate(frame, [Math.min(durationInFrames - 1, fps * 3.2), Math.min(durationInFrames, fps * 3.6)], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  return <div style={{ position: 'absolute', left: '4%', top: '6%', opacity: out, transform: `scale(${0.6 + pop * 0.4}) rotate(${(1 - pop) * -8}deg)`, transformOrigin: 'left top', background: '#111', color: '#fff', fontFamily: 'Impact, "Arial Black", ui-sans-serif, system-ui', fontWeight: 900, fontSize: 44, letterSpacing: 1, padding: '6px 18px', border: '4px solid #fff', boxShadow: '6px 6px 0 rgba(0,0,0,0.55)' }}>{label}</div>;
 }
 
 /** Bitta kadr (6 sekund) — asta zoom + yumshoq fade */
@@ -87,10 +100,13 @@ function FrameShot({
   const zoom = interpolate(frame, [0, durationInFrames], [1.04, 1.1], { extrapolateRight: 'clamp' });
   const videoSource = item.src?.startsWith('data:video/') || item.src?.includes('/storage/videos/');
   const sweep = item.motion === 'perspective-sweep' && item.src && !videoSource;
-  const film = item.look === 'archival-film';
+  const film = !!item.look;
+  // Old-film texture (grain, scratches, gate weave, embers) only for archival-film;
+  // the cartoon explainer look stays clean and bright.
+  const archival = item.look === 'archival-film';
   const burns = film && !sweep && !videoSource && !!item.src;
-  const grade = film ? filmGrade(frame) : undefined;
-  const grain = film ? grainOffset(frame) : null;
+  const grade = archival ? filmGrade(frame) : film ? 'saturate(1.08) contrast(1.04)' : undefined;
+  const grain = archival ? grainOffset(frame) : null;
   const shotFrames = frameRange(item.startSec, item.durationSec, fps).durationInFrames;
   const fade = Math.min(8, Math.max(0.25, durationInFrames / 3));
   // Film shots dissolve into each other (the previous shot keeps playing
@@ -114,9 +130,9 @@ function FrameShot({
         ...(sweep || burns ? { overflow: 'hidden' } : { transform: `scale(${zoom})` }),
       }}
     >
-      <AbsoluteFill style={film ? { transform: gateWeave(frame) } : undefined}>
+      <AbsoluteFill style={archival ? { transform: gateWeave(frame) } : undefined}>
       {videoSource && item.src ? (
-        <Video src={item.src} muted style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade }} />
+        <Video src={item.src} muted playbackRate={item.playbackRate ?? 1} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade }} />
       ) : item.src ? (
         sweep ? <>
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', filter: grade ? `blur(3px) ${grade}` : 'blur(3px)', transform: perspectiveBackground(frame, shotFrames) }} />
@@ -153,6 +169,9 @@ function FrameShot({
         {embers(frame).map((e, i) => <div key={`e${i}`} style={{ position: 'absolute', left: `${e.left}%`, top: `${e.top}%`, width: e.size * 3, height: e.size * 3, borderRadius: '50%', background: EMBER_GLOW, opacity: e.opacity, mixBlendMode: 'screen' }} />)}
         {flash > 0 && <AbsoluteFill style={{ backgroundColor: `rgba(255,236,200,${flash.toFixed(3)})` }} />}
       </AbsoluteFill>}
+
+      {item.label && <DateLabel label={item.label} />}
+      {!archival && film && flash > 0 && <AbsoluteFill style={{ pointerEvents: 'none', backgroundColor: `rgba(255,255,255,${(flash * 0.8).toFixed(3)})` }} />}
 
       {item.card && <div style={{
         position: 'absolute', top: '23%', width: '42%', aspectRatio: '16 / 9',
@@ -233,11 +252,11 @@ function FrameShot({
  */
 export function filmDissolve(frames: MontageFrameItem[], i: number, fps: number): { tail: number; fadeIn: number; fadeOut: number } {
   const item = frames[i];
-  if (item?.look !== 'archival-film') return { tail: 0, fadeIn: 0, fadeOut: 0 };
+  if (!item?.look) return { tail: 0, fadeIn: 0, fadeOut: 0 };
   const range = frameRange(item.startSec, item.durationSec, fps);
   const next = frames[i + 1];
   const nextRange = next ? frameRange(next.startSec, next.durationSec, fps) : null;
-  const touchesNext = !!next && !!nextRange && next.look === 'archival-film' && nextRange.from <= range.from + range.durationInFrames;
+  const touchesNext = !!next && !!nextRange && !!next.look && nextRange.from <= range.from + range.durationInFrames;
   const tail = touchesNext && nextRange ? Math.max(0, Math.min(FILM_DISSOLVE_FRAMES, Math.floor(nextRange.durationInFrames / 2)) - Math.max(0, nextRange.from - (range.from + range.durationInFrames))) : 0;
   // The very first shot starts at full brightness: a fade from black wastes
   // the opening second that decides whether a viewer stays.
