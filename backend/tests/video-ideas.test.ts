@@ -93,3 +93,16 @@ test('rate-limited free provider does not wait and repeat when retries are disab
     if (oldFallback === undefined) delete process.env.FREE_TEXT_FALLBACK; else process.env.FREE_TEXT_FALLBACK = oldFallback;
   }
 });
+
+test('idea prompt gives the AI views/day, outlier ratio and monetization rules', async () => {
+  const { VideoIdeaPromptBuilder, viewsPerDay, outlierLabel } = await import('../src/modules/video-ideas/prompts/video-idea.prompt.js');
+  const now = Date.parse('2026-12-13T00:00:00Z');
+  assert.equal(viewsPerDay(10_000, '2026-12-03T00:00:00Z', now), 1000);
+  assert.equal(viewsPerDay(500, 'not a date', now), 0);
+  assert.equal(outlierLabel({ viewCount: 420_000, channelId: 'c1' }, { competitors: [{ channelId: 'c1', averageViews: 100_000 } as never] }), '4.2x its channel average');
+  assert.equal(outlierLabel({ viewCount: 1, channelId: 'x' }, { competitors: [] }), 'channel average unknown');
+  const system = new VideoIdeaPromptBuilder().buildSystemPrompt();
+  assert.match(system, /OUTLIER/);
+  assert.match(system, /mid-roll/);
+  assert.match(system, /Advertiser-friendly/);
+});

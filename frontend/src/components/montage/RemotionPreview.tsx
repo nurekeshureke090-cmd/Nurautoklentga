@@ -15,7 +15,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
 import { cinematicCardMotion, type CinematicCard } from '@/lib/cinematic-card';
 import { perspectiveBackground, perspectiveSweep, type DocumentaryMotion } from '@/lib/documentary-motion';
-import { FILM_DISSOLVE_FRAMES, GRAIN_OPACITY, GRAIN_SVG, VIGNETTE, cutFlash, dissolveOpacity, dust, filmGrade, gateWeave, grainOffset, kenBurns, scratches, type FilmLook } from '@/lib/archival-film';
+import { EMBER_GLOW, FILM_DISSOLVE_FRAMES, GRAIN_OPACITY, GRAIN_SVG, VIGNETTE, beatFlash, cameraBeatMove, cutFlash, dissolveOpacity, dust, embers, filmGrade, gateWeave, grainOffset, scratches, type FilmLook } from '@/lib/archival-film';
 
 export interface MontageFrameItem {
   /** Global kadr raqami (#01, #02 ...) */
@@ -101,7 +101,7 @@ function FrameShot({
   });
   // Ken Burns runs over the whole visible time, dissolve tail included.
   const motionFrames = Math.max(shotFrames, durationInFrames);
-  const flash = film ? cutFlash(frame, index) : 0;
+  const flash = film ? Math.max(cutFlash(frame, index), burns ? beatFlash(frame, shotFrames, fps) : 0) : 0;
   const cardMotion = cinematicCardMotion(frame, shotFrames, fps);
   const textIn = spring({ frame, fps, config: { damping: 200 } });
   const badge = spring({ frame: frame - durationInFrames * 0.5, fps, config: { damping: 14 } });
@@ -121,7 +121,7 @@ function FrameShot({
         sweep ? <>
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', filter: grade ? `blur(3px) ${grade}` : 'blur(3px)', transform: perspectiveBackground(frame, shotFrames) }} />
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', transform: perspectiveSweep(frame, shotFrames), transformOrigin: 'center center', filter: grade, maskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)', WebkitMaskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)' }} />
-        </> : <Img src={item.src} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade, ...(burns ? { transform: kenBurns(frame, motionFrames, index), transformOrigin: 'center center' } : {}) }} />
+        </> : <Img src={item.src} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade, ...(burns ? { transform: cameraBeatMove(frame, motionFrames, fps, index), transformOrigin: 'center center' } : {}) }} />
       ) : (
         <AbsoluteFill
           style={{
@@ -150,6 +150,7 @@ function FrameShot({
         <Img src={GRAIN_SVG} style={{ position: 'absolute', left: '-10%', top: '-10%', width: '120%', height: '120%', objectFit: 'cover', opacity: GRAIN_OPACITY, mixBlendMode: 'overlay', transform: `translate(${grain.x}px, ${grain.y}px)` }} />
         {scratches(frame).map((s, i) => <div key={`s${i}`} style={{ position: 'absolute', top: 0, bottom: 0, left: `${s.left}%`, width: 1.5, background: `rgba(240,230,210,${s.opacity.toFixed(3)})` }} />)}
         {dust(frame).map((d, i) => <div key={`d${i}`} style={{ position: 'absolute', left: `${d.left}%`, top: `${d.top}%`, width: d.size, height: d.size, borderRadius: d.size, background: 'rgba(20,16,10,0.7)' }} />)}
+        {embers(frame).map((e, i) => <div key={`e${i}`} style={{ position: 'absolute', left: `${e.left}%`, top: `${e.top}%`, width: e.size * 3, height: e.size * 3, borderRadius: '50%', background: EMBER_GLOW, opacity: e.opacity, mixBlendMode: 'screen' }} />)}
         {flash > 0 && <AbsoluteFill style={{ backgroundColor: `rgba(255,236,200,${flash.toFixed(3)})` }} />}
       </AbsoluteFill>}
 

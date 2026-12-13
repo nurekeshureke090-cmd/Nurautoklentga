@@ -36,3 +36,24 @@ test('film grade keeps the picture in full colour (no heavy sepia, no desaturati
     assert.doesNotMatch(grade, /grayscale/);
   }
 });
+
+test('camera changes every ~4 s inside one image (different move + punch per beat)', async () => {
+  const { cameraBeatCount, cameraBeatAt, cameraBeatMove, beatFlash, embers } = await import('../src/lib/archival-film');
+  const fps = 30;
+  assert.equal(cameraBeatCount(12 * fps, fps), 3);
+  assert.equal(cameraBeatCount(2 * fps, fps), 1);
+  assert.equal(cameraBeatAt(0, 360, fps).beat, 0);
+  assert.equal(cameraBeatAt(125, 360, fps).beat, 1);
+  assert.equal(cameraBeatAt(359, 360, fps).beat, 2);
+  // Deterministic for preview/export parity.
+  assert.equal(cameraBeatMove(200, 360, fps, 4), cameraBeatMove(200, 360, fps, 4));
+  // The move at the end of beat 0 differs from the move at the start of beat 1.
+  assert.notEqual(cameraBeatMove(119, 360, fps, 0), cameraBeatMove(120, 360, fps, 0));
+  // Beat 2 change gets a warm flash, beat 0 never does.
+  assert.ok(beatFlash(240, 360, fps) > 0);
+  assert.equal(beatFlash(0, 360, fps), 0);
+  const e = embers(50);
+  assert.equal(e.length, 18);
+  assert.deepEqual(e, embers(50));
+  for (const p of e) assert.ok(p.opacity >= 0 && p.opacity <= 1);
+});
