@@ -43,8 +43,52 @@ export const GEMINI_STYLES = {
     'A real human YouTube narrator recording a voiceover: warm, natural and engaging, conversational pacing with natural pauses, subtle emotion that follows the story. Not robotic, not over-acted.',
   gamer:
     'A real teenage YouTuber talking live into his mic while playing Roblox: casual, energetic, spontaneous, reacting to what happens on screen, natural laughs and quick excited bursts, like talking to friends. Not a narrator, not robotic.',
+  documentary:
+    'A real human history documentary narrator, like the big "entire history of" YouTube channels: confident, clear and curious storytelling, varied rhythm, natural breaths and pauses before key dates and twists, light warmth and wonder. Sounds like a person, not a robot or a news anchor.',
+  horror:
+    'A real human horror storyteller recording late at night: low, calm, intimate voice that slowly builds suspense, natural pauses and breaths, quieter on the scary details, never theatrical or robotic.',
+  war:
+    'A real human war-story narrator: steady, serious and respectful, gripping pacing that speeds up in battle moments and slows down on the human cost, natural breaths and pauses. Not robotic, not over-acted.',
+  animation:
+    'A real human storyteller voicing a 2D animated YouTube video: lively, expressive and friendly, smiling voice with natural pacing and small pauses for jokes and reveals. Not robotic, not cartoonish.',
 } as const;
 export type GeminiStyle = keyof typeof GEMINI_STYLES;
+
+/** Which human speaking style each niche's voice uses on AI Studio. */
+export function geminiStyleForNiche(niche?: string | null): GeminiStyle {
+  switch (niche) {
+    case 'entire_history': case 'history': case 'Full History Documentaries': case 'Uncover History': return 'documentary';
+    case 'horror': case 'horror_espanol': case 'Horror Stories': case 'Horror Español': return 'horror';
+    case 'war_stories': case 'War Stories': return 'war';
+    case 'vault_verse': case '2D Animation': return 'animation';
+    case 'roblox': case 'Roblox Gaming': return 'gamer';
+    default: return 'narrator';
+  }
+}
+
+/**
+ * The slider values (speed / pitch / volume) can't be set on the AI Studio page,
+ * so they are added to the style as plain words the voice follows.
+ */
+export function styleWithDelivery(style: string, settings?: { rate?: number; pitch?: number; volume?: number }): string {
+  const extra: string[] = [];
+  const rate = settings?.rate ?? 0, pitch = settings?.pitch ?? 0, volume = settings?.volume ?? 0;
+  if (rate >= 25) extra.push('Speak noticeably faster than usual.');
+  else if (rate >= 8) extra.push('Speak a little faster than usual.');
+  else if (rate <= -25) extra.push('Speak noticeably slower than usual.');
+  else if (rate <= -8) extra.push('Speak a little slower than usual.');
+  if (pitch >= 15) extra.push('Use a slightly higher, brighter voice.');
+  else if (pitch <= -15) extra.push('Use a slightly deeper voice.');
+  if (volume >= 15) extra.push('Project the voice a bit more.');
+  else if (volume <= -15) extra.push('Keep the voice soft and close to the mic.');
+  return extra.length ? `${style} ${extra.join(' ')}` : style;
+}
+
+/** Default AI Studio voice for a niche (all are natural human-sounding voices). */
+export function defaultGeminiVoiceId(niche?: string | null): string {
+  const style = geminiStyleForNiche(niche);
+  return geminiVoiceId(style === 'gamer' ? 'Puck' : style === 'animation' ? 'Achird' : style === 'horror' ? 'Algenib' : 'Charon');
+}
 
 export function isGeminiVoice(voiceId: string): boolean {
   return voiceId.startsWith(GEMINI_VOICE_PREFIX);

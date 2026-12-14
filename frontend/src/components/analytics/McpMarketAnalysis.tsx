@@ -11,6 +11,7 @@ import { streamCompetitorResearch, validateTopicVideos, composioYouTube, connect
 import MarketVideoGrid from './MarketVideoGrid';
 import { groundedIdea, lifetimeViewsPerDay, matchingTopicVideos, topicEvidenceMetrics } from '@/lib/grounded-idea';
 import type { AIAnalysisResponse, ResearchResult, VideoIdea } from '@/types';
+import { defaultGeminiVoiceId } from '@/lib/gemini-tts';
 
 const niches = [{ id:'entire_history', name:'To‘liq tarix (hujjatli film)' },{ id:'vault_verse', name:'2D Animation' },{ id:'war_stories', name:'Urush hikoyalari' },{ id:'horror', name:'Qo‘rqinchli hikoyalar' },{ id:'horror_espanol', name:'Ispancha qo‘rqinchli hikoyalar' },{ id:'roblox', name:'Roblox (o‘yin videolari)' }];
 type Duration = 'any' | 'medium' | 'long';
@@ -114,7 +115,7 @@ export default function McpMarketAnalysis() {
         router.push(`/dashboard/roblox?work=${encodeURIComponent(rw.id)}`);
         return;
       }
-      const voice={language:'en' as const,voice:'en-US-AriaNeural',rate:0,pitch:0,volume:0};
+      const voice={language:'en' as const,voice:defaultGeminiVoiceId(data.niche),rate:0,pitch:0,volume:0};
       const work=studioWorkFromMarket(crypto.randomUUID(),voice,defaultFlowStyleForNiche(data.niche),data.niche,data.market.research,data.analysis,data.idea,{days:data.days,publishedAfter:data.market.publishedAfter,publishedBefore:data.market.publishedBefore,channelCount:data.market.channels.length,averageChannelViews:data.market.averageChannelViews,topicQuery:data.candidate?.title.slice(0,120),topicVideos:data.topicVideos});
       await saveStudioWork(work);
       router.push(`/dashboard/studio?work=${encodeURIComponent(work.id)}`);
