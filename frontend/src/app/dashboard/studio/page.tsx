@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Film, FolderPlus, Loader2, Sparkles } from 'lucide-react';
-import { aiApi, audioApi, audioFileUrl, imageApi, imageFileUrl, scriptApi, videoIdeasApi } from '@/lib/api';
+import { aiApi, audioApi, audioFileUrl, imageApi, imageFileUrl, scriptApi, toAiStudioVoiceId, videoIdeasApi } from '@/lib/api';
+import { defaultGeminiVoiceId, geminiStyleForNiche } from '@/lib/gemini-tts';
+import { aiStudioBridgeMessage, aiStudioBridgeReady } from '@/lib/aistudio-tts';
 import { usePipeline } from '@/context/PipelineContext';
 import ImageOrderReview from '@/components/dashboard/ImageOrderReview';
 import StudioCinematicCards from '@/components/studio/StudioCinematicCards';
@@ -32,7 +34,7 @@ import MarketVideoGrid from '@/components/analytics/MarketVideoGrid';
 import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioResearchProvider, resolveStudioWorkId, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
 import type { AudioLanguageCode, AudioLanguages, VideoIdea, VoiceSettings, VoiceoverPart } from '@/types';
 
-const defaultVoice: VoiceSettings = { language: 'en', voice: 'en-US-AriaNeural', rate: 0, pitch: 0, volume: 0 };
+const defaultVoice: VoiceSettings = { language: 'en', voice: defaultGeminiVoiceId('entire_history'), rate: 0, pitch: 0, volume: 0 };
 const niches = [
   { id: 'entire_history', label: 'To‘liq tarix (hujjatli film)' }, { id: 'vault_verse', label: '2D Animation' }, { id: 'horror', label: 'Qo‘rqinchli hikoyalar' },
   { id: 'horror_espanol', label: 'Ispancha qo‘rqinchli hikoyalar' }, { id: 'war_stories', label: 'Urush hikoyalari' },
@@ -184,9 +186,14 @@ export default function UnifiedStudioPage() {
       if (!current.voiceover) {
         const script = current.script!;
         stage = 'Ovoz yaratish';
-        setProgress('Ovoz yaratilmoqda…');
-        const voiceover = await audioApi.generateVoiceover(script, current.voice, (done, total) => setProgress(`Ovoz: ${done}/${total} qism`), {
+        setProgress('Google AI Studio ochilmoqda (Chrome kengaytmasi)…');
+        await pingExtension(2500);
+        if (!aiStudioBridgeReady()) throw new Error(aiStudioBridgeMessage());
+        const voice = { ...current.voice, voice: toAiStudioVoiceId(current.voice.voice) };
+        const voiceover = await audioApi.generateVoiceover(script, voice, (done, total) => setProgress(`Google AI Studio ovozi: ${done}/${total} qism`), {
           resumeParts: current.audioParts,
+          style: geminiStyleForNiche(current.niche),
+          onStatus: (msg) => { if (msg) setProgress(msg); },
           onPart: (part: VoiceoverPart) => {
             const saved = workRef.current?.audioParts ?? [];
             return update({ audioParts: [...saved.filter((p) => p.part !== part.part), part] });
@@ -399,8 +406,8 @@ export default function UnifiedStudioPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-xs text-gray-300">Nisha<select className={field} value={work.niche} disabled={!!busy || !!work.research || !!work.script} onChange={(e) => { const niche = e.target.value; void update({ niche, ...(niche === 'vault_verse' && work.durationMinutes === 5 ? { durationMinutes: 10 } : {}), ...(niche === 'vault_verse' && work.secondsPerShot === 3.5 ? { secondsPerShot: 7 } : {}), ...(isDefaultFlowStyle(work.style) && !work.prompts && !work.image && !work.flowStarted ? { style: defaultFlowStyleForNiche(niche) } : {}) }); }}>{niches.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}</select></label>
           <label className="text-xs text-gray-300">Maqsadli davomiylik (daqiqa)<input className={field} type="number" min="1" max="20" step="1" disabled={!!busy || !!work.script} value={work.durationMinutes} onChange={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 20) void update({ durationMinutes: n }); }}/></label>
-          <label className="text-xs text-gray-300">Ssenariy va ovoz tili<select className={field} disabled={!!busy || (!!work.script && !imported) || work.audioParts.length > 0} value={work.voice.language} onChange={(e) => { const language = e.target.value as AudioLanguageCode; void update({ voice: { ...work.voice, language, voice: languages?.[language]?.voices[0]?.id ?? '' } }); }}>{(['en','uz','ru','es'] as const).map((l) => <option key={l} value={l}>{languages?.[l]?.name ?? l.toUpperCase()}</option>)}</select></label>
-          <label className="text-xs text-gray-300">Ovoz<select className={field} disabled={!!busy || work.audioParts.length > 0} value={work.voice.voice} onChange={(e) => void update({ voice: { ...work.voice, voice: e.target.value } })}>{currentVoices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}{!currentVoices.some(v => v.id === work.voice.voice) && <option value={work.voice.voice}>{work.voice.voice}</option>}</select></label>
+          <label className="text-xs text-gray-300">Ssenariy va ovoz tili<select className={field} disabled={!!busy || (!!work.script && !imported) || work.audioParts.length > 0} value={work.voice.language} onChange={(e) => { const language = e.target.value as AudioLanguageCode; void update({ voice: { ...work.voice, language, voice: toAiStudioVoiceId(work.voice.voice) } }); }}>{(['en','uz','ru','es'] as const).map((l) => <option key={l} value={l}>{languages?.[l]?.name ?? l.toUpperCase()}</option>)}</select></label>
+          <label className="text-xs text-gray-300">Ovoz (Google AI Studio, Chrome kengaytmasi orqali)<select className={field} disabled={!!busy || work.audioParts.length > 0} value={toAiStudioVoiceId(work.voice.voice)} onChange={(e) => void update({ voice: { ...work.voice, voice: e.target.value } })}>{currentVoices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
         </div>
         {work.niche === 'vault_verse' && <div className="space-y-3 rounded-lg border border-yellow-400/20 bg-yellow-400/5 p-3 text-sm text-gray-300"><p className="font-semibold text-yellow-200">2D Animation · 2D hujjatli tarix</p><p className="text-xs">Odatda 8–12 daqiqa, 110–125 so‘z/daqiqa. Kadrlar rivoyat bo‘laklaridan rejalashtiriladi; so‘zlarning aniq vaqt belgilari hozircha olinmaydi. Eksport 1080p/25 fps (brauzer qo‘llab-quvvatlasa).</p>
           <label className="block text-xs">Asosiy tezis (ixtiyoriy)<input className={field} maxLength={500} value={work.vaultThesis ?? ''} disabled={!!busy || !!work.script} onChange={e=>void update({vaultThesis:e.target.value})} placeholder="Masalan: bu tasodif emas, tanlov edi"/></label>

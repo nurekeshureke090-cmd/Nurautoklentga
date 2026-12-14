@@ -393,7 +393,7 @@ export const uz = {
     nextStep: 'Ovoz tayyor',
     nextStepDesc: 'Har bir qism uchun kinematografik kadr yarating',
     visualStudio: 'Vizual studiya',
-    demoNote: 'Namunalar Edge TTS orqali real vaqtda yaratiladi',
+    demoNote: 'Barcha ovozlar Google AI Studio saytida (Chrome kengaytmasi orqali, kalitsiz) yaratiladi',
     settingsSummary: 'Sozlamalar',
   },
 

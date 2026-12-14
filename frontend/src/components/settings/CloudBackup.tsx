@@ -48,7 +48,7 @@ export default function CloudBackup() {
     let count=0;
     for(const record of snapshot.works){
       if(typeof record.id!=='string' || ids.has(record.id)) continue;
-      const initial=newStudioWork(record.id,{language:'en',voice:'en-US-AriaNeural',rate:0,pitch:0,volume:0},'');
+      const initial=newStudioWork(record.id,{language:'en',voice:'gemini-Charon',rate:0,pitch:0,volume:0},'');
       const restored={...initial,...record,id:record.id,media:[],audioParts:[],image:undefined,voiceover:undefined} as StudioWork;
       if(await restoreStudioWorkIfMissing(restored)) count++;ids.add(record.id);
     }

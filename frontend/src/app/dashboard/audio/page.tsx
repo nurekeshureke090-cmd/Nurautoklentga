@@ -20,6 +20,10 @@ import {
   Waves,
 } from 'lucide-react';
 import { audioApi, audioFileUrl, jobsApi, waitForJob } from '@/lib/api';
+import { geminiStyleForNiche, defaultGeminiVoiceId } from '@/lib/gemini-tts';
+import { aiStudioBridgeMessage, aiStudioBridgeReady } from '@/lib/aistudio-tts';
+import { pingExtension } from '@/lib/flow-extension';
+import { researchNicheId } from '@/lib/research-niche';
 import type { VoiceoverResponse } from '@/types';
 import type {
   AudioLanguageCode,
@@ -43,7 +47,7 @@ const CYAN = ACCENTS.cyan;
 const EASE = [0.22, 1, 0.36, 1] as [number, number, number, number];
 
 const DEFAULT_SETTINGS: VoiceSettings = {
-  voice: 'uz-UZ-MadinaNeural',
+  voice: defaultGeminiVoiceId(),
   language: 'uz',
   rate: 0,
   volume: 0,
@@ -144,7 +148,8 @@ function ProsodySlider({
 }
 
 export default function AudioPage() {
-  const { script: pipelineScript, voiceover, setVoiceover } = usePipeline();
+  const { script: pipelineScript, voiceover, setVoiceover, research } = usePipeline();
+  const speechStyle = geminiStyleForNiche(research?.niche ? researchNicheId(research.niche) : null);
   const [sceneScript, setSceneScript] = useState<Script | null>(null);
   const [sceneProjectId, setSceneProjectId] = useState('');
   const [useSceneScript, setUseSceneScript] = useState(false);
@@ -249,23 +254,13 @@ export default function AudioPage() {
       if (!url) {
         setPreviewLoading(voice.id);
         try {
-          const demo = await audioApi.generateDemo(voice.id, settings.language, previewText, settings);
+          await pingExtension(2500);
+          if (!aiStudioBridgeReady()) throw new Error(aiStudioBridgeMessage());
+          const demo = await audioApi.generateDemo(voice.id, settings.language, previewText, settings, speechStyle);
           const generatedUrl = audioFileUrl(demo.audioUrl);
           setPreviews((prev) => ({ ...prev, [cacheKey]: generatedUrl }));
           url = generatedUrl;
         } catch (err) {
-          // Fallback to Web Speech API if browser supports it
-          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
-            const utter = new SpeechSynthesisUtterance(
-              previewText.trim() || "Salom! Bu NurAuto studiyasining bepul ovoz generatori."
-            );
-            utter.lang = settings.language === 'uz' ? 'uz-UZ' : settings.language === 'ru' ? 'ru-RU' : settings.language === 'es' ? 'es-ES' : 'en-US';
-            utter.onend = () => setPlayingVoice(null);
-            setPlayingVoice(voice.id);
-            window.speechSynthesis.speak(utter);
-            return;
-          }
           toast.error(err instanceof Error ? err.message : uz.errors.demoFailed);
           return;
         } finally {
@@ -279,8 +274,9 @@ export default function AudioPage() {
       if (!audio) return;
       audio.src = url;
       audio.currentTime = 0;
-      audio.playbackRate = Math.max(0.5, Math.min(2.0, 1 + settings.rate / 100));
-      audio.volume = Math.max(0.1, Math.min(1.0, 1 + settings.volume / 100));
+      // Speed / pitch / volume are already in the AI Studio style instruction.
+      audio.playbackRate = 1;
+      audio.volume = 1;
       setPlayingVoice(voice.id);
       try {
         await audio.play();
@@ -288,10 +284,10 @@ export default function AudioPage() {
         setPlayingVoice(null);
       }
     },
-    [playingVoice, previewText, previews, settings]
+    [playingVoice, previewText, previews, settings, speechStyle]
   );
 
-  // ── Voiceover generation (Free Multi-Engine TTS via /api/tts) ──
+  // ── Voiceover generation (Google AI Studio website via the Chrome extension) ──
   const handleGenerate = useCallback(async () => {
     if (!script) {
       setError(t.noScript);
@@ -303,13 +299,15 @@ export default function AudioPage() {
     }
     setGenerating(true);
     setError('');
-    const toastId = toast.loading(`${t.generating}...`);
+    const toastId = toast.loading('Google AI Studio ochilmoqda…');
     try {
+      await pingExtension(2500);
+      if (!aiStudioBridgeReady()) throw new Error(aiStudioBridgeMessage());
       const result = await audioApi.generateVoiceover(script, settings, (done, total) => {
         if (total > 0) {
-          toast.loading(`${t.generating} (${done}/${total})`, { id: toastId });
+          toast.loading(`Google AI Studio ovozi (${done}/${total})`, { id: toastId });
         }
-      });
+      }, { style: speechStyle, onStatus: (msg) => { if (msg) toast.loading(msg, { id: toastId }); } });
       setVoiceover(useSceneScript || !pipelineScript ? { ...result, sceneProjectId } : result);
       toast.success(`${result.totalParts} ${t.partsCount} · ${formatSize(result.totalSize)}`, { id: toastId });
     } catch (err) {
@@ -319,7 +317,7 @@ export default function AudioPage() {
     } finally {
       setGenerating(false);
     }
-  }, [script, settings, setVoiceover, useSceneScript, sceneProjectId, pipelineScript]);
+  }, [script, settings, setVoiceover, useSceneScript, sceneProjectId, pipelineScript, speechStyle]);
 
   // ── Downloads ──
   const downloadPart = useCallback((part: VoiceoverPart) => {
