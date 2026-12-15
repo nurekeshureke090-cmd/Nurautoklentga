@@ -1,8 +1,24 @@
 import { researchNicheLabel } from './research-niche';
 import type { AIAnalysis, AIAnalysisResponse, ResearchResult } from '@/types';
 
-/** Browser fallback only when server-side anonymous Pollinations has failed. */
+const RATE_LIMITED = 'Pollinations bepul limiti band.';
+
+/** Browser fallback only when server-side anonymous Pollinations has failed. Waits out one short rate limit by itself. */
 export async function generateBrowserAnalysis(research: ResearchResult, signal?: AbortSignal): Promise<AIAnalysisResponse> {
+  try {
+    return await generateOnce(research, signal);
+  } catch (error) {
+    const wait = (error as { retryAfter?: number })?.retryAfter;
+    if (!(error instanceof Error) || !error.message.startsWith(RATE_LIMITED) || !wait || wait > 45 || signal?.aborted) throw error;
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(resolve, wait * 1000 + 500);
+      signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Bekor qilindi', 'AbortError')); }, { once: true });
+    });
+    return generateOnce(research, signal);
+  }
+}
+
+async function generateOnce(research: ResearchResult, signal?: AbortSignal): Promise<AIAnalysisResponse> {
   const videos = (research.videos ?? []).slice(0, 50).map(v => `${String(v.title).slice(0, 120)} (${v.viewCount} lifetime views; published ${v.publishedAt})`).join('\n');
   if (!videos) throw new Error('Tadqiqotda video topilmadi.');
   const scope = research.source === 'channel' ? 'These are only the user’s public channel videos. Do not claim competitor, audience retention or market trend analysis.' : research.sampling ? 'This is a biased search sample of public videos from up to 10 channels published in a selected period. Views are lifetime counts, not views earned in that period. Do not generalize to all YouTube or invent private analytics.' : 'Use only the evidence below. Do not invent retention, CTR, trends or audience demographics.';
@@ -20,7 +36,9 @@ export async function generateBrowserAnalysis(research: ResearchResult, signal?:
     });
     if (response.status === 402 || response.status === 429) {
       const retry = Number(response.headers.get('Retry-After'));
-      throw new Error(`Pollinations bepul limiti band. ${Number.isFinite(retry) && retry > 0 ? `${Math.ceil(retry)} soniyadan` : 'Birozdan'} so‘ng qayta urinib ko‘ring.`);
+      const err = new Error(`${RATE_LIMITED} ${Number.isFinite(retry) && retry > 0 ? `${Math.ceil(retry)} soniyadan` : 'Birozdan'} so‘ng qayta urinib ko‘ring.`) as Error & { retryAfter?: number };
+      err.retryAfter = Number.isFinite(retry) && retry > 0 ? Math.ceil(retry) : 20;
+      throw err;
     }
     if (!response.ok) throw new Error('Pollinations tahlil xizmati ishlamayapti. Keyinroq qayta urinib ko‘ring.');
     const payload = await response.json().catch(() => null) as { choices?: Array<{ message?: { content?: string } }> } | null;

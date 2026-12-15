@@ -19,6 +19,9 @@ export const NICHE_CONFIGS: NicheConfigs = {
       'haunted',
       'paranormal'
     ],
+    requiredInTitle: true,
+    requiredTerms: ['horror', 'horrors', 'horrifying', 'scary', 'scariest', 'creepy', 'creepiest', 'creepypasta', 'creepypastas', 'haunted', 'haunting', 'hauntings', 'ghost', 'ghosts', 'paranormal', 'terrifying', 'terror', 'nightmare', 'nightmares', 'demon', 'demons', 'demonic', 'possessed', 'possession', 'exorcism', 'cursed', 'curse', 'spooky', 'eerie', 'disturbing', 'sinister', 'monster', 'monsters', 'skinwalker', 'skinwalkers', 'wendigo', 'cryptid', 'cryptids', 'chilling', 'unexplained', 'supernatural', 'poltergeist', 'spirit', 'spirits', 'witch', 'witches', 'stalker', 'stalked', 'urban legend', 'urban legends', 'backrooms', 'analog horror', 'dark web', '3am', '3 am', 'graveyard', 'cemetery', 'evil', 'killer', 'scared', 'fear', 'bhoot', 'chudail', 'hunted', 'entity', 'entities'],
+    excludedTerms: ['village girls', 'village girl', 'diy', 'recipe', 'cooking'],
     competitorChannels: [
       'UCnM02drQP-dF7WMgtJHR4Xw', // Mr. Nightmare (hozirgi videodan)
       'UCCe6naZ5Gen2aWmS2-4V00w', // Maroon Files (hozirgi videodan)
@@ -38,6 +41,9 @@ export const NICHE_CONFIGS: NicheConfigs = {
       'paranormal',
       'leyendas'
     ],
+    requiredInTitle: true,
+    requiredTerms: ['terror', 'terrorífico', 'terrorifica', 'terrorífica', 'terrorifico', 'miedo', 'horror', 'paranormal', 'fantasma', 'fantasmas', 'demonio', 'demonios', 'embrujada', 'embrujado', 'embrujo', 'leyenda', 'leyendas', 'aterrador', 'aterradora', 'escalofriante', 'escalofriantes', 'maldito', 'maldita', 'malditos', 'creepypasta', 'creepypastas', 'susto', 'sustos', 'espeluznante', 'espeluznantes', 'bruja', 'brujas', 'brujería', 'brujeria', 'espíritu', 'espiritu', 'espíritus', 'poseído', 'poseida', 'poseída', 'exorcismo', 'aparición', 'aparicion', 'apariciones', 'siniestro', 'siniestra', 'pesadilla', 'pesadillas', 'diablo', 'duende', 'duendes', 'nahual', 'llorona', 'sobrenatural', 'perturbador', 'perturbadora', 'tenebroso', 'tenebrosa', 'ouija', 'cementerio', 'panteón', 'panteon', 'criatura', 'criaturas', 'skinwalker'],
+    excludedTerms: ['receta', 'cocina', 'diy'],
     competitorChannels: [
       'UC0gIhFvTxAv6Fj5X7B4cB0A', // Dross
       'UC9W_RLFfLpFvF7N_7ZfzL5Q', // El Rincon de los Sueños
