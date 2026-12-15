@@ -33,6 +33,7 @@ import {
   Sparkles,
   PartyPopper,
   Gamepad2,
+  Ghost,
 } from 'lucide-react';
 
 type CheckKey = 'youtube' | 'research' | 'analysis' | 'ideas' | 'script' | 'thumbnail' | 'voiceover' | 'image' | 'video' | 'upload';
@@ -87,6 +88,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
         { href: '/dashboard/studio', label: 'Yagona ish joyi', icon: Sparkles },
         { href: '/dashboard/alien-dance', label: 'Alien Dance', icon: PartyPopper },
         { href: '/dashboard/roblox', label: 'Roblox avto-montaj', icon: Gamepad2 },
+        { href: '/dashboard/horror', label: "Qo'rqinchli 2D studiya", icon: Ghost },
       ],
     },
     {

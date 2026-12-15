@@ -1,0 +1,51 @@
+// Voice amplitude -> mouth openness (0..1) per video frame.
+
+export interface VoiceAnalysis { duration: number; mouth: Float32Array }
+
+export async function analyzeVoice(bytes: Uint8Array | ArrayBuffer, fps = 30): Promise<VoiceAnalysis> {
+  const copy = bytes instanceof Uint8Array ? bytes.slice().buffer : bytes.slice(0);
+  const AC: typeof AudioContext | undefined =
+    typeof AudioContext !== 'undefined' ? AudioContext
+      : (globalThis as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AC) throw new Error('Brauzer audio dekodlashni qo‘llab-quvvatlamaydi');
+  const ac = new AC();
+  let buf: AudioBuffer;
+  try {
+    buf = await ac.decodeAudioData(copy as ArrayBuffer);
+  } finally {
+    void ac.close();
+  }
+  return { duration: buf.duration, mouth: mouthFromSamples(buf.getChannelData(0), buf.sampleRate, fps) };
+}
+
+/** Pure DSP part (testable without WebAudio). */
+export function mouthFromSamples(data: Float32Array, sampleRate: number, fps = 30): Float32Array {
+  const frames = Math.max(1, Math.ceil((data.length / sampleRate) * fps));
+  const step = sampleRate / fps;
+  const rms = new Float32Array(frames);
+  let peak = 1e-6;
+  for (let f = 0; f < frames; f += 1) {
+    const a = Math.floor(f * step), b = Math.min(data.length, Math.floor((f + 1) * step));
+    let s = 0;
+    for (let i = a; i < b; i += 1) s += data[i]! * data[i]!;
+    const v = b > a ? Math.sqrt(s / (b - a)) : 0;
+    rms[f] = v;
+    if (v > peak) peak = v;
+  }
+  const out = new Float32Array(frames);
+  const gate = 0.1;
+  let prev = 0;
+  for (let f = 0; f < frames; f += 1) {
+    const n = Math.min(1, (rms[f]! / peak) * 1.35);
+    const gated = n < gate ? 0 : Math.min(1, (n - gate) / (1 - gate));
+    prev = prev + (gated - prev) * (gated > prev ? 0.7 : 0.4); // fast attack, slower release
+    out[f] = prev < 0.04 ? 0 : prev;
+  }
+  return out;
+}
+
+export function mouthAt(mouth: Float32Array | null, frame: number): number {
+  if (!mouth || mouth.length === 0) return 0;
+  const i = Math.max(0, Math.min(mouth.length - 1, Math.floor(frame)));
+  return mouth[i] ?? 0;
+}
