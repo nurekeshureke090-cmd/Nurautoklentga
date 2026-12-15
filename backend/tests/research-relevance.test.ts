@@ -42,3 +42,20 @@ test('AI "how I made it" tutorials are rejected, real documentaries stay', () =>
     'The History of Artificial Intelligence | Full Documentary',
   ]) assert.equal(isRelevantVideo(video('y', title, 0), config), true, title);
 });
+
+test('horror niche keeps only titles with a scary word', () => {
+  const config = NICHE_CONFIGS.horror;
+  for (const [title, description] of [
+    ['The Old Mud House Was About to Collapse, So the Friends Built a Unique Tree House', 'scary stories horror ghost'],
+    ["5 Brave Sisters' Giant Fish Ship | Saving the Mankers During the Flood!", 'story'],
+    ['4 Village Girls Saved an Injured Mermaid & Built a Giant Magical Glass Aquarium', ''],
+  ]) assert.equal(isRelevantVideo({ title, description }, config), false, title);
+  for (const title of [
+    'Indian Schools & Ghost Stories | FT. Types Of Ghosts',
+    'Trip To Kuldara Village With Reo | Most Haunted Village Of India',
+    'Serbian Dancing Lady Season 3 | Horror Story',
+    '3 TRUE Scary Home Alone Stories',
+  ]) assert.equal(isRelevantVideo({ title, description: '' }, config), true, title);
+  assert.equal(isRelevantVideo({ title: 'Historias de terror reales en el bosque', description: '' }, NICHE_CONFIGS.horror_espanol), true);
+  assert.equal(isRelevantVideo({ title: 'Receta fácil de pastel', description: 'historias de terror' }, NICHE_CONFIGS.horror_espanol), false);
+});
