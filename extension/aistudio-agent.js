@@ -1,5 +1,5 @@
 /**
- * NurAuto — Google AI Studio "Generate speech" agenti (v1.8.0).
+ * NurAuto — Google AI Studio "Generate speech" agenti (v1.9.0).
  *
  * aistudio.google.com/generate-speech sahifasida ishlaydi, xuddi Flow agentidek:
  * uslub (style instructions) va matnni yozadi, ovozni tanlaydi, "Run" bosadi,

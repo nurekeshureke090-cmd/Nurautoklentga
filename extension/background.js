@@ -1,5 +1,5 @@
 /**
- * NurAuto Flow Bridge — orkestrator (v1.8.0).
+ * NurAuto Flow Bridge — orkestrator (v1.9.0).
  *
  * Barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
  * yuboradi, 20 talik limitdan so'ng avtomatik "Next (8 tadan davom et)" yuborib,
@@ -833,6 +833,161 @@ async function runTtsJob(jobId, items, voice, style, emit, returnTabId) {
   }
 }
 
+// ---------- Pavo AI video (v1.9.0): mijozga ko'rinmas, minimallashgan oynada ----------
+const PAVO_URL = 'https://app.pavo-ai.work/';
+const PAVO_MATCH = ['https://app.pavo-ai.work/*', 'https://*.pavo-ai.work/*'];
+const PAVO_MAX_ATTEMPTS = 3;
+const PAVO_POLL_MS = 5000;
+
+async function pingPavo(tabId) {
+  for (let i = 0; i < 8; i++) {
+    const res = await chrome.tabs.sendMessage(tabId, { type: 'PAVO_PING' }).catch(() => null);
+    if (res?.ok) return res;
+    if (i === 2) await chrome.scripting.executeScript({ target: { tabId }, files: ['pavo-agent.js'] }).catch(() => null);
+    await sleep(1200);
+  }
+  return null;
+}
+
+/** Reuse a Pavo tab if there is one (never activated); otherwise open a minimized, unfocused window. */
+async function ensurePavoHiddenTab() {
+  const existing = (await chrome.tabs.query({ url: PAVO_MATCH })).filter((t) => t.id !== undefined);
+  let tabId;
+  let createdWindowId;
+  if (existing.length) {
+    tabId = existing[0].id;
+  } else {
+    let win;
+    try {
+      win = await chrome.windows.create({ url: PAVO_URL, focused: false, state: 'minimized' });
+    } catch {
+      win = await chrome.windows.create({ url: PAVO_URL, focused: false, type: 'normal', left: -2000, top: 0, width: 800, height: 600 });
+      await chrome.windows.update(win.id, { state: 'minimized' }).catch(() => null);
+    }
+    createdWindowId = win.id;
+    tabId = win.tabs?.[0]?.id;
+    if (tabId === undefined) tabId = (await chrome.tabs.query({ windowId: win.id }))[0]?.id;
+  }
+  if (tabId === undefined) throw new Error('Pavo AI oynasi ochilmadi.');
+  await chrome.tabs.update(tabId, { autoDiscardable: false, muted: true }).catch(() => null);
+  await waitForTabReady(tabId, 60000);
+  return { tabId, createdWindowId };
+}
+
+/** The ONLY moment Pavo becomes visible: the user has to sign in. */
+async function showPavoLogin(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    await chrome.windows.update(tab.windowId, { state: 'normal', focused: true });
+    await chrome.tabs.update(tabId, { active: true });
+  } catch {}
+}
+
+async function fetchPavoVideo(tabId, url, blob) {
+  if (!blob) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.length >= 20000 && buf.length <= 60 * 1024 * 1024) {
+        let bin = '';
+        for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+        return { base64: btoa(bin), mimeType: res.headers.get('content-type')?.startsWith('video/') ? res.headers.get('content-type') : 'video/mp4' };
+      }
+    } catch {}
+  }
+  const res = await chrome.tabs.sendMessage(tabId, { type: 'PAVO_FETCH', url });
+  if (!res?.base64) throw new Error(res?.error || 'Video yuklab olinmadi.');
+  return { base64: res.base64, mimeType: res.mimeType || 'video/mp4' };
+}
+
+async function runPavoJob(jobId, items, opts, emit) {
+  const state = { cancelled: false };
+  jobs.set(jobId, state);
+  const timeoutMs = Math.min(900000, Math.max(60000, Number(opts?.itemTimeoutMs) || 420000));
+  const total = items.length;
+  let okCount = 0, failedCount = 0, createdWindowId, loginShown = false;
+  emit({ type: 'PAVO_ACCEPTED', total });
+  try {
+    emit({ type: 'PAVO_PROGRESS', done: 0, total, attempt: 0, message: 'Pavo AI fonda ochilmoqda…' });
+    const hidden = await ensurePavoHiddenTab();
+    const tabId = hidden.tabId;
+    createdWindowId = hidden.createdWindowId;
+    const loginStop = async () => {
+      loginShown = true;
+      await showPavoLogin(tabId);
+      emit({ type: 'PAVO_ERROR', login: true, error: 'Pavo AI’ga bir marta kiring (ochilgan oynada), so‘ng qayta bosing.' });
+    };
+    let ping = await pingPavo(tabId);
+    if (!ping) throw new Error('Pavo AI sahifasiga ulanib bo‘lmadi. app.pavo-ai.work ochilishini tekshiring.');
+    if (ping.login) { await loginStop(); return; }
+
+    for (let i = 0; i < total; i++) {
+      const item = items[i];
+      let lastError = 'Noma’lum xato';
+      let success = false;
+      for (let attempt = 1; attempt <= PAVO_MAX_ATTEMPTS; attempt++) {
+        if (state.cancelled) { emit({ type: 'PAVO_ERROR', error: 'Bekor qilindi.' }); return; }
+        let quota = false;
+        await chrome.tabs.sendMessage(tabId, { type: 'PAVO_RESET' }).catch(() => null);
+        const sub = await chrome.tabs.sendMessage(tabId, { type: 'PAVO_SUBMIT', prompt: item.prompt, aspect: opts.aspect }).catch((e) => ({ error: e?.message || 'Pavo tabi javob bermadi' }));
+        if (sub?.login) { await loginStop(); return; }
+        if (!sub?.ok) {
+          lastError = sub?.error || 'Pavo promptni qabul qilmadi.';
+        } else {
+          emit({ type: 'PAVO_PROGRESS', done: i, total, attempt, message: `Pavo AI fonda video yaratmoqda: ${i + 1}/${total}${attempt > 1 ? ` (${attempt}-urinish)` : ''}…` });
+          const startedAt = Date.now();
+          let lastEmit = startedAt;
+          let found = null;
+          lastError = `Pavo ${Math.round(timeoutMs / 1000)} soniyada video bermadi.`;
+          while (Date.now() - startedAt < timeoutMs) {
+            await sleep(PAVO_POLL_MS);
+            if (state.cancelled) { emit({ type: 'PAVO_ERROR', error: 'Bekor qilindi.' }); return; }
+            const st = await chrome.tabs.sendMessage(tabId, { type: 'PAVO_STATUS' }).catch(() => null);
+            if (!st) { lastError = 'Pavo tabi javob bermadi.'; break; }
+            if (st.state === 'done') { found = st; break; }
+            if (st.state === 'error') {
+              if (st.login) { await loginStop(); return; }
+              lastError = `Pavo xatosi: ${st.error}`; quota = !!st.quota; break;
+            }
+            if (st.state === 'idle') { lastError = 'Pavo holati yo‘qoldi (sahifa yangilandi).'; break; }
+            if (Date.now() - lastEmit >= 30000) {
+              lastEmit = Date.now();
+              emit({ type: 'PAVO_PROGRESS', done: i, total, attempt, message: `Pavo AI fonda video yaratmoqda: ${i + 1}/${total} (${Math.round((Date.now() - startedAt) / 1000)} s)…` });
+            }
+          }
+          if (found) {
+            try {
+              const video = await fetchPavoVideo(tabId, found.url, !!found.blob);
+              emit({ type: 'PAVO_ITEM', id: item.id, base64: video.base64, mimeType: video.mimeType });
+              okCount++; success = true;
+              break;
+            } catch (e) {
+              lastError = `Video o‘qilmadi: ${e?.message || e}`;
+            }
+          }
+        }
+        if (attempt < PAVO_MAX_ATTEMPTS) {
+          const waitMs = quota ? 60000 * attempt : 15000 * attempt;
+          emit({ type: 'PAVO_PROGRESS', done: i, total, attempt, message: `Pavo #${i + 1} bajarilmadi (${lastError}). ${Math.round(waitMs / 1000)} s dan keyin qayta uriniladi (${attempt + 1}/${PAVO_MAX_ATTEMPTS})…` });
+          await chrome.tabs.reload(tabId).catch(() => null);
+          await waitForTabReady(tabId, 60000);
+          const p = await pingPavo(tabId);
+          if (p?.login) { await loginStop(); return; }
+          await sleep(waitMs);
+        }
+      }
+      if (!success) { failedCount++; emit({ type: 'PAVO_ITEM_FAILED', id: item.id, error: lastError }); }
+    }
+    emit({ type: 'PAVO_DONE', ok: okCount, failed: failedCount, total });
+  } catch (err) {
+    emit({ type: 'PAVO_ERROR', error: err?.message || String(err) });
+  } finally {
+    jobs.delete(jobId);
+    if (createdWindowId !== undefined && !loginShown) chrome.windows.remove(createdWindowId).catch(() => null);
+  }
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'nurauto') return;
 
@@ -850,12 +1005,24 @@ chrome.runtime.onConnect.addListener((port) => {
 
     if (msg?.type === 'TTS_START') {
       const { jobId, items, voice, style } = msg;
-      if (typeof jobId !== 'string' || !/^tts-[a-zA-Z0-9-]{1,100}$/.test(jobId) || !trustedSiteSender(port)) return;
+      if (typeof jobId !== 'string' || !/^tts-[a-zA-Z0-9-]{1,100}$/.test(jobId)) return;
       const emit = (payload) => { try { port.postMessage({ ...payload, jobId }); } catch {} };
+      if (!trustedSiteSender(port)) { emit({ type: 'TTS_ERROR', error: 'Bu sayt AI Studio ko‘prigidan foydalana olmaydi.' }); return; }
       if (!Array.isArray(items) || !items.length || items.length > 300 || items.some((i) => typeof i?.id !== 'string' || i.id.length > 100 || typeof i.text !== 'string' || !i.text.trim() || i.text.length > 6000)) { emit({ type: 'TTS_ERROR', error: 'Ovoz matnlari noto‘g‘ri.' }); return; }
       const safeVoice = AISTUDIO_VOICES.includes(voice) ? voice : '';
       const safeStyle = typeof style === 'string' ? style.slice(0, 600) : '';
       await runTtsJob(jobId, items, safeVoice, safeStyle, emit, port.sender?.tab?.id);
+      return;
+    }
+
+    if (msg?.type === 'PAVO_START') {
+      const { jobId, items, aspect, itemTimeoutMs } = msg;
+      if (typeof jobId !== 'string' || !/^pavo-[a-zA-Z0-9-]{1,100}$/.test(jobId)) return;
+      const emit = (payload) => { try { port.postMessage({ ...payload, jobId }); } catch {} };
+      if (!trustedSiteSender(port)) { emit({ type: 'PAVO_ERROR', error: 'Bu sayt Pavo ko‘prigidan foydalana olmaydi.' }); return; }
+      if (!Array.isArray(items) || !items.length || items.length > 40 || items.some((i) => typeof i?.id !== 'string' || i.id.length > 100 || typeof i.prompt !== 'string' || !i.prompt.trim() || i.prompt.length > 2000)) { emit({ type: 'PAVO_ERROR', error: 'Pavo promptlari noto‘g‘ri.' }); return; }
+      const safeAspect = ['16:9', '9:16', '1:1'].includes(aspect) ? aspect : '16:9';
+      await runPavoJob(jobId, items.map((i) => ({ id: i.id, prompt: i.prompt })), { aspect: safeAspect, itemTimeoutMs }, emit);
       return;
     }
 

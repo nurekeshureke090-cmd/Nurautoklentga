@@ -43,8 +43,8 @@ function load(speak: (msg: any) => any) {
   return { run, spoken, activated };
 }
 
-test('manifest 1.8.0 injects the AI Studio agent', () => {
-  assert.equal(MANIFEST.version, '1.8.0');
+test('manifest injects the AI Studio agent', () => {
+  assert.ok(MANIFEST.version >= '1.8.0');
   assert.ok(MANIFEST.host_permissions.includes('https://aistudio.google.com/*'));
   assert.ok(MANIFEST.content_scripts.some((c: any) => c.matches.includes('https://aistudio.google.com/*') && c.js.includes('aistudio-agent.js')));
 });
@@ -61,7 +61,8 @@ test('speaks every item in order with the chosen voice and style, then returns t
 
 test('untrusted sites cannot use the AI Studio account; unknown voices are dropped', async () => {
   const b = load(() => ({ ok: true, base64: 'UklGRg==' }));
-  assert.deepEqual(await b.run('https://evil.vercel.app/', { type: 'TTS_START', jobId: 'tts-2', voice: 'Puck', items: [{ id: '0', text: 'hi' }] }), []);
+  const denied = await b.run('https://evil.vercel.app/', { type: 'TTS_START', jobId: 'tts-2', voice: 'Puck', items: [{ id: '0', text: 'hi' }] });
+  assert.deepEqual(denied.map((m) => m.type), ['TTS_ERROR']);
   assert.equal(b.spoken.length, 0);
   await b.run('http://localhost:3000/dashboard/audio', { type: 'TTS_START', jobId: 'tts-3', voice: '<script>', items: [{ id: '0', text: 'hi' }] });
   assert.equal(b.spoken[0].voice, '');

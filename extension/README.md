@@ -68,3 +68,11 @@ Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limid
 - Oldin AI Studio’ga Google hisobingiz bilan bir marta kiring.
 - Limit xatosida 60/120/180 s kutib qayta urinadi; AI Studio sahifasi o‘zgarib element topilmasa, xatoda sahifadagi maydon va tugmalar ro‘yxati ko‘rsatiladi (shuni yuboring — tuzatamiz).
 - Ovoz faqat nurautoklentga.vercel.app (va localhost) dan so‘ralishi mumkin.
+
+## 1.9.0: Pavo AI bepul video (fonda, ko‘rinmas)
+
+- Sayt Veo intro uchun «Bepul yaratish (Pavo AI, fonda)» ni bosganda kengaytma `app.pavo-ai.work` ni **minimallashgan oynada** ochadi (hech qachon faol tab sifatida ko‘rsatilmaydi), promptni yozadi, «Generate» bosadi va tayyor videoni saytga qaytaradi.
+- Pavo AI’ga oldin bir marta o‘z hisobingiz bilan kiring. Kirish kerak bo‘lsa, faqat o‘sha paytda oyna ochiladi; kirgach «Bepul yaratish» ni qayta bosing.
+- Har bir klip uchun 3 martagacha urinadi (sahifani yangilab, limit xatosida 60/120 s kutib). Hammasi bajarilgach oyna yopiladi.
+- Pavo yarata olmagan klip uchun sayt Flow Veo zaxirasini taklif qiladi (Flow har safar ruxsat so‘raydi).
+- Pavo sahifasi o‘zgarsa, element topilmagan xatoda sahifadagi maydon va tugmalar ro‘yxati ko‘rsatiladi.

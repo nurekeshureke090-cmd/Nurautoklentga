@@ -58,7 +58,7 @@ export default function FlowExtensionCard({ status, version, onRecheck, accent }
         <div className="flex items-center gap-2.5 min-w-0">
           <Sparkles size={15} style={{ color: accent }} className="shrink-0" />
           <p className="text-[13px] font-medium text-white">
-            Flow Bridge kengaytmasi sozlamalari (Chrome v1.8.0 — Flow rasmlari + Google AI Studio ovozi)
+            Flow Bridge kengaytmasi sozlamalari (Chrome v1.9.0 — Flow rasmlari + Google AI Studio ovozi + Pavo AI video)
           </p>
         </div>
 
