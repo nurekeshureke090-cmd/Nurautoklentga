@@ -51,6 +51,16 @@ export const NICHE_CONFIGS: NicheConfigs = {
     minViews: 50000,
     maxResults: 50,
   },
+  alien_dance: {
+    id: 'alien_dance', name: 'Alien Dance (Kids)', language: 'en',
+    // Kids' dancing-alien videos; the site animates Flow pose stills on the beat (no video model).
+    searchKeywords: ['alien dance', 'dancing aliens', 'alien dance song for kids', 'green alien dance'],
+    requiredTerms: ['alien', 'aliens', 'dame tu cosita'],
+    excludedTerms: ['ufo sighting', 'abduction', 'conspiracy', 'area 51', 'documentary', 'horror', 'scary', 'real footage', 'tutorial', 'how to make'],
+    competitorChannels: [],
+    minViews: 50000,
+    maxResults: 50,
+  },
   war_stories: {
     id: 'war_stories',
     name: 'War Stories',

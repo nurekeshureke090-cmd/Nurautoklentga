@@ -180,6 +180,10 @@ export const NICHES = Object.freeze({
   horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'], requiredInTitle: true,
     requiredTerms: ['terror','terrorífico','terrorifica','terrorífica','terrorifico','miedo','horror','paranormal','fantasma','fantasmas','demonio','demonios','embrujada','embrujado','embrujo','leyenda','leyendas','aterrador','aterradora','escalofriante','escalofriantes','maldito','maldita','malditos','creepypasta','creepypastas','susto','sustos','espeluznante','espeluznantes','bruja','brujas','brujería','brujeria','espíritu','espiritu','espíritus','poseído','poseida','poseída','exorcismo','aparición','aparicion','apariciones','siniestro','siniestra','pesadilla','pesadillas','diablo','duende','duendes','nahual','llorona','sobrenatural','perturbador','perturbadora','tenebroso','tenebrosa','ouija','cementerio','panteón','panteon','criatura','criaturas','skinwalker'],
     excludedTerms: ['receta','cocina','diy'] },
+  // Kids' dancing-alien videos (pose stills swapped on the beat). Evergreen search finds the big all-time channels.
+  alien_dance: { name: 'Alien Dance (Kids)', language: 'en', queries: ['alien dance', 'dancing aliens'], evergreenQueries: ['alien dance song for kids'],
+    requiredTerms: ['alien','aliens','dame tu cosita'],
+    excludedTerms: ['ufo sighting','abduction','conspiracy','area 51','documentary','horror','scary','real footage','tutorial','how to make'] },
   war_stories: { name: 'War Stories', language: 'en', queries: ['war stories', 'battlefield stories'] },
 });
 async function researchNiche(auth, niche) {

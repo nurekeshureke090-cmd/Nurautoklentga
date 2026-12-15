@@ -31,6 +31,7 @@ import {
   BarChart3,
   Radar,
   Sparkles,
+  PartyPopper,
   Gamepad2,
 } from 'lucide-react';
 
@@ -84,6 +85,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
       items: [
         { href: '/dashboard', label: t.projects, icon: FolderKanban },
         { href: '/dashboard/studio', label: 'Yagona ish joyi', icon: Sparkles },
+        { href: '/dashboard/alien-dance', label: 'Alien Dance', icon: PartyPopper },
         { href: '/dashboard/roblox', label: 'Roblox avto-montaj', icon: Gamepad2 },
       ],
     },
