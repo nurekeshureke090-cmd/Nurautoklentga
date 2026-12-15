@@ -31,17 +31,48 @@ test('shot planning measures all encoded chunks and rejects stale or incomplete 
   await assert.rejects(() => scriptWithMeasuredAudio(script, { ...voice, parts: [{ ...part(1), chunks: 2 }, part(2)] }, x => x, async () => 1), /bo‘laklari/);
 });
 
-test('TTS resumes saved part and waits for durable save before requesting the next part', async () => {
-  const original = globalThis.fetch; let calls = 0; let saved = false;
-  globalThis.fetch = async (_url, init) => {
-    calls++;
-    assert.equal(JSON.parse(String(init?.body)).part, 2);
-    return Response.json({ success: true, data: part(2) });
+/** Fake page + NurAuto extension (v1.8.0) that answers TTS_START like AI Studio would. */
+function fakeAiStudio(onJob: (msg: any) => void) {
+  const listeners = new Set<(e: any) => void>();
+  const win: any = {
+    location: { origin: 'https://site.test' },
+    addEventListener: (_t: string, f: any) => listeners.add(f),
+    removeEventListener: (_t: string, f: any) => listeners.delete(f),
+    postMessage: (data: any) => {
+      if (data?.source !== 'nurauto' || data.type !== 'TTS_START') return;
+      onJob(data);
+      const send = (m: any) => setTimeout(() => listeners.forEach((f) => f({ source: win, data: { source: 'nurauto-ext', jobId: data.jobId, ...m } })), 0);
+      data.items.forEach((it: any) => send({ type: 'TTS_ITEM', id: it.id, base64: 'UklGRiQAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQAAAAA=', mimeType: 'audio/wav' }));
+      send({ type: 'TTS_DONE' });
+    },
   };
+  const doc: any = { querySelector: (sel: string) => (sel.includes('nurauto-flow-extension') ? { getAttribute: () => '1.8.0' } : null) };
+  (globalThis as any).window = win; (globalThis as any).document = doc;
+  return async () => { await new Promise((r) => setTimeout(r, 20)); delete (globalThis as any).window; delete (globalThis as any).document; };
+}
+
+test('voiceover always goes to Google AI Studio in one job, resumes saved parts and waits for durable saves', async () => {
+  const jobs: any[] = []; let saved = 0;
+  const restore = fakeAiStudio((job) => jobs.push(job));
+  const resumed = { ...part(1), engine: 'google-ai-studio' };
   try {
-    const result = await audioApi.generateVoiceover(script, settings, undefined, { resumeParts: [part(1)], onPart: async () => { await Promise.resolve(); saved = true; } });
-    assert.equal(calls, 1); assert.equal(saved, true); assert.deepEqual(result.parts.map(p => p.part), [1, 2]);
-    await assert.rejects(() => audioApi.generateVoiceover(script, settings, undefined, { resumeParts: [part(1)], onPart: async () => { throw new Error('storage failed'); } }), /storage failed/);
+    const result = await audioApi.generateVoiceover(script, settings, undefined, { resumeParts: [resumed], style: 'documentary', onPart: async () => { await Promise.resolve(); saved++; } });
+    assert.equal(jobs.length, 1);
+    assert.deepEqual(jobs[0].items.map((i: any) => i.text), ['Last words']);
+    assert.match(jobs[0].style, /documentary narrator/);
+    assert.equal(saved, 1);
+    assert.deepEqual(result.parts.map(p => p.part), [1, 2]);
+    assert.equal(result.parts[1]?.engine, 'google-ai-studio');
+    await assert.rejects(() => audioApi.generateVoiceover(script, settings, undefined, { resumeParts: [resumed], onPart: async () => { throw new Error('storage failed'); } }), /storage failed/);
+  } finally { await restore(); }
+});
+
+test('voiceover never falls back to another TTS engine when the extension is missing', async () => {
+  const original = globalThis.fetch; let calls = 0;
+  globalThis.fetch = (async () => { calls++; return Response.json({}); }) as typeof fetch;
+  try {
+    await assert.rejects(() => audioApi.generateVoiceover(script, { ...settings, voice: 'en-US-AriaNeural' }), /AI Studio/);
+    assert.equal(calls, 0);
   } finally { globalThis.fetch = original; }
 });
 

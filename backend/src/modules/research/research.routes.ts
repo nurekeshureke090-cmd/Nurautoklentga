@@ -63,7 +63,7 @@ router.get('/niches', authenticate, researchController.getNiches);
  *             properties:
  *               niche:
  *                 type: string
- *                 enum: [horror, horror_espanol, alien_dance, war_stories, history, vault_verse, entire_history]
+ *                 enum: [horror, horror_espanol, war_stories, history, vault_verse, entire_history, roblox, alien_dance]
  *                 description: Niche ID to analyze
  *     responses:
  *       200:

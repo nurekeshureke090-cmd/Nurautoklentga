@@ -32,6 +32,7 @@ import {
   Radar,
   Sparkles,
   PartyPopper,
+  Gamepad2,
 } from 'lucide-react';
 
 type CheckKey = 'youtube' | 'research' | 'analysis' | 'ideas' | 'script' | 'thumbnail' | 'voiceover' | 'image' | 'video' | 'upload';
@@ -85,6 +86,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
         { href: '/dashboard', label: t.projects, icon: FolderKanban },
         { href: '/dashboard/studio', label: 'Yagona ish joyi', icon: Sparkles },
         { href: '/dashboard/alien-dance', label: 'Alien Dance', icon: PartyPopper },
+        { href: '/dashboard/roblox', label: 'Roblox avto-montaj', icon: Gamepad2 },
       ],
     },
     {

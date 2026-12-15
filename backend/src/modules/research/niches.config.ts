@@ -86,6 +86,16 @@ export const NICHE_CONFIGS: NicheConfigs = {
     minViews: 50000,
     maxResults: 50,
   },
+  roblox: {
+    id: 'roblox', name: 'Roblox Gaming', language: 'en',
+    // Gameplay channels: the user plays and records the suggested game himself.
+    searchKeywords: ['roblox', 'roblox funny moments', 'roblox but', 'roblox new game'],
+    requiredTerms: ['roblox', 'obby', 'brainrot', 'bloxburg', 'brookhaven', 'blox fruits', 'adopt me', 'doors', 'bedwars', 'pls donate', 'grow a garden', '99 nights', 'dress to impress', 'murder mystery', 'tower of hell', 'arsenal', 'jailbreak'],
+    excludedTerms: ['robux generator', 'free robux', 'hack', 'exploit', 'script executor', 'condo'],
+    competitorChannels: [],
+    minViews: 50000,
+    maxResults: 50,
+  },
   history: {
     // Hidden from pickers (user asked to keep only entire_history); kept for old saved projects.
     hidden: true,

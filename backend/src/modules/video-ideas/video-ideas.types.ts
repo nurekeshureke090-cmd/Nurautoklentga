@@ -28,6 +28,9 @@ export interface VideoIdea {
   inspiredByVideos: number[];
   patternUsed: string;
   competitorWeakness: string;
+  /** Roblox niche only: the game to play and what to record. */
+  robloxGame?: string;
+  recordingPlan?: string[];
 }
 
 export interface ScoredIdea extends VideoIdea {

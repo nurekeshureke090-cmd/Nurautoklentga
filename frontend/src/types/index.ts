@@ -205,6 +205,9 @@ export interface VideoIdea {
   risks: string[];
   nextPossibleVideos: string[];
   inspiredByVideos?: number[];
+  /** Roblox niche only: the game to play and what to record, in order. */
+  robloxGame?: string;
+  recordingPlan?: string[];
 }
 
 export interface ScoredIdea extends VideoIdea {
@@ -322,6 +325,7 @@ export interface DemoAudio {
   audioUrl: string;
   size: number;
   chunks: number;
+  engine?: string;
 }
 
 /** One synthesised script part (response of POST /audio/generate) */
@@ -338,6 +342,8 @@ export interface VoiceoverPart {
   format: string;
   size: number;
   chunks?: number;
+  /** Which TTS produced it (e.g. "gemini-3.8-flash-tts", "edge-neural"). */
+  engine?: string;
 }
 
 export interface VoiceoverResponse {

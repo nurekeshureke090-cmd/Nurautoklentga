@@ -1,5 +1,7 @@
 import { gatewayHeaders } from '@/lib/experiential';
 import { narrationOf } from '@/lib/synchronized-timeline';
+import { GEMINI_STYLES, GEMINI_VOICES, bytesToDataUrl, concatWav, geminiVoiceId, geminiVoiceName, isWav, splitForGemini, styleWithDelivery, type GeminiStyle } from '@/lib/gemini-tts';
+import { aiStudioBridgeMessage, aiStudioBridgeReady, aiStudioSpeak } from '@/lib/aistudio-tts';
 /**
  * API Client for NurAuto Backend
  * Handles all HTTP requests with security best practices
@@ -40,7 +42,6 @@ import type {
   Thumbnail,
   AudioLanguages,
   AudioLanguageCode,
-  EdgeVoice,
   DemoAudio,
   VoiceoverResponse,
   VoiceSettings,
@@ -845,130 +846,170 @@ export const thumbnailApi = {
 };
 
 // ===== Audio (voiceover) API =====
+// EVERY voice on the site (Studio, Ovoz sahifasi, Roblox, every niche) is made on
+// Google AI Studio (aistudio.google.com/generate-speech) by the Chrome extension,
+// the same way Flow images are made: no API key and no other TTS engine.
+// Old saved Edge voice ids are mapped to an AI Studio voice of the same gender.
 
-/** Numeric slider value → Edge TTS hint (e.g. `+12%`, `-20Hz`) */
-function prosody(value: number, unit: '%' | 'Hz'): string {
-  const rounded = Math.round(value);
-  return `${rounded >= 0 ? '+' : ''}${rounded}${unit}`;
+const GEMINI_DEMO: Record<string, string> = {
+  uz: "Salom! Men Google AI Studio ovoziman. Ssenariyingizni tirik odamdek, tabiiy ohangda o'qib beraman.",
+  en: 'Hey! This is the Google AI Studio voice. I read your script like a real person, with natural pacing and emotion.',
+  ru: 'Привет! Это голос Google AI Studio. Я прочитаю ваш сценарий как живой человек, естественно и с эмоциями.',
+  es: '¡Hola! Esta es la voz de Google AI Studio. Leo tu guion como una persona real, con ritmo y emoción naturales.',
+};
+
+/** Only AI Studio voices, in every language (Gemini voices speak all of them). */
+export function aiStudioLanguages(base: AudioLanguages = demoAudioLanguages): AudioLanguages {
+  const out = {} as AudioLanguages;
+  for (const code of Object.keys(base) as Array<keyof AudioLanguages>) {
+    const lang = base[code];
+    if (!lang) continue;
+    out[code] = {
+      ...lang,
+      voices: GEMINI_VOICES.map((v) => ({
+        id: geminiVoiceId(v.name),
+        name: `${v.name} · Google AI Studio`,
+        gender: v.gender,
+        description: `Google AI Studio, ${v.tone.toLowerCase()} — tirik odamdek tabiiy ovoz (Chrome kengaytmasi orqali, kalitsiz)`,
+      })),
+    };
+  }
+  return out;
+}
+
+/** Map any saved voice id (old Edge ids too) to an AI Studio voice id. */
+export function toAiStudioVoiceId(voice: string): string {
+  return geminiVoiceId(geminiVoiceName(voice));
+}
+
+function requireAiStudio(): void {
+  if (!aiStudioBridgeReady()) throw new ApiError(400, aiStudioBridgeMessage());
+}
+
+type SpeechStyle = GeminiStyle | string;
+
+function resolveStyle(style: SpeechStyle | undefined, settings?: Partial<VoiceSettings>): string {
+  const base = (GEMINI_STYLES as Record<string, string>)[style ?? 'narrator'] ?? style ?? GEMINI_STYLES.narrator;
+  return styleWithDelivery(base, settings);
+}
+
+function joinAudio(chunks: Uint8Array[], mime: string): { audioUrl: string; chunkUrls: string[]; size: number } {
+  const merged = chunks.length === 1 ? chunks[0]! : chunks.every(isWav) ? concatWav(chunks) : null;
+  const chunkUrls = chunks.map((c) => bytesToDataUrl(c, mime));
+  return { audioUrl: merged ? bytesToDataUrl(merged, mime) : chunkUrls[0]!, chunkUrls, size: chunks.reduce((n, c) => n + c.length, 0) };
 }
 
 export const audioApi = {
-  /** GET /api/tts — curated voices grouped by language (uz, en, ru, es) */
+  /** AI Studio voices grouped by language (uz, en, ru, es). */
   async getLanguages(): Promise<AudioLanguages> {
-    try {
-      const res = await fetch('/api/tts', { method: 'GET' });
-      if (res.ok) {
-        const json = await res.json();
-        if (json?.success && json?.data) {
-          return json.data as AudioLanguages;
-        }
-      }
-    } catch {
-      // fallback below
-    }
-    return demoAudioLanguages;
+    return aiStudioLanguages();
   },
 
-  /** GET /audio/voices — full Edge TTS voice catalogue */
-  async listVoices(filters?: {
-    language?: string;
-    locale?: string;
-    gender?: 'Male' | 'Female';
-  }): Promise<EdgeVoice[]> {
-    const params = new URLSearchParams();
-    if (filters?.language) params.set('language', filters.language);
-    if (filters?.locale) params.set('locale', filters.locale);
-    if (filters?.gender) params.set('gender', filters.gender);
-    const query = params.toString();
-    return apiFetch(`/audio/voices${query ? `?${query}` : ''}`, {}, PROXY_BASE);
-  },
-
-  /** POST /api/tts (action='demo') — short sample of a single voice */
+  /** Short sample of one AI Studio voice. */
   async generateDemo(
     voice: string,
     language: AudioLanguageCode = 'uz',
     text?: string,
-    settings?: Partial<VoiceSettings>
+    settings?: Partial<VoiceSettings>,
+    style?: SpeechStyle,
   ): Promise<DemoAudio> {
-    const res = await fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'demo',
-        voice,
-        language,
-        ...(text?.trim() ? { text: sanitizeInput(text) } : {}),
-        ...(settings?.rate !== undefined ? { rate: prosody(settings.rate, '%') } : {}),
-        ...(settings?.volume !== undefined ? { volume: prosody(settings.volume, '%') } : {}),
-        ...(settings?.pitch !== undefined ? { pitch: prosody(settings.pitch, 'Hz') } : {}),
-      }),
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.success) {
-      throw new ApiError(res.status, json?.message ?? uz.errors.demoFailed);
+    requireAiStudio();
+    const sample = (text?.trim() ? sanitizeInput(text) : '') || GEMINI_DEMO[language] || GEMINI_DEMO.en || 'Hello!';
+    try {
+      const [a] = await aiStudioSpeak([{ id: 'demo', text: sample }], { voice: geminiVoiceName(voice), style: resolveStyle(style, settings) });
+      if (!a) throw new Error('AI Studio ovoz qaytarmadi.');
+      const mime = a.mimeType || 'audio/wav';
+      return { filePath: `tts-demo-${voice}.wav`, audioUrl: bytesToDataUrl(a.bytes, mime), size: a.bytes.length, chunks: 1, engine: 'google-ai-studio' };
+    } catch (e) {
+      throw new ApiError(500, e instanceof Error ? e.message : 'Google AI Studio ovozi ishlamadi.');
     }
-    return json.data as DemoAudio;
   },
 
-  /** POST /api/tts (action='part') — synthesize one script part with multi-engine Free TTS */
+  /**
+   * Whole script voiceover on AI Studio in ONE extension job (the AI Studio tab
+   * opens once and reads every part in order). Each finished part is handed to
+   * onPart right away, so a stopped job can resume from the saved parts.
+   */
   async generateVoiceover(
     script: Script,
     settings: VoiceSettings,
     onProgress?: (done: number, total: number) => void,
-    options?: { resumeParts?: VoiceoverResponse['parts']; onPart?: (part: VoiceoverResponse['parts'][number]) => void | Promise<void> }
+    options?: {
+      resumeParts?: VoiceoverResponse['parts'];
+      onPart?: (part: VoiceoverResponse['parts'][number]) => void | Promise<void>;
+      /** Niche speaking style (see geminiStyleForNiche); default = human YouTube narrator. */
+      style?: SpeechStyle;
+      onStatus?: (message: string) => void;
+    }
   ): Promise<VoiceoverResponse> {
-    const structure = script.structure ?? [];
-    const eligible = structure.filter((p) => {
-      return narrationOf(p).length > 0;
-    });
+    const eligible = (script.structure ?? []).filter((p) => narrationOf(p).length > 0);
+    const voiceName = geminiVoiceName(settings.voice);
+    const voiceId = geminiVoiceId(voiceName);
+    const style = resolveStyle(options?.style, settings);
 
-    const parts: VoiceoverResponse['parts'] = [];
-    let totalSize = 0;
-    let done = 0;
-
-    onProgress?.(0, eligible.length);
-
+    const byPart = new Map<number, VoiceoverResponse['parts'][number]>();
+    const todo: Array<{ part: number; text: string; pieces: string[] }> = [];
     for (const item of eligible) {
       const narration = narrationOf(item);
-      const saved = options?.resumeParts?.find((p) => p.part === item.part && p.text === narration && p.voice === settings.voice && p.language === settings.language && p.audioUrl);
-      if (saved) {
-        parts.push(saved); totalSize += saved.size ?? 0; done += 1;
-        onProgress?.(done, eligible.length);
-        continue;
-      }
-
-      const res = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'part',
-          part: item.part,
-          text: narration,
-          voice: settings.voice,
-          language: settings.language,
-          rate: prosody(settings.rate, '%'),
-          volume: prosody(settings.volume, '%'),
-          pitch: prosody(settings.pitch, 'Hz'),
-        }),
-      });
-
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success || !json?.data) {
-        throw new ApiError(res.status, json?.message ?? uz.errors.audioFailed);
-      }
-
-      const partData = json.data as VoiceoverResponse['parts'][number];
-      parts.push(partData);
-      await options?.onPart?.(partData);
-      totalSize += partData.size ?? 0;
-      done += 1;
-      onProgress?.(done, eligible.length);
+      const saved = options?.resumeParts?.find((p) => p.part === item.part && p.text === narration && (p.voice === settings.voice || p.voice === voiceId) && p.language === settings.language && p.audioUrl && p.engine === 'google-ai-studio');
+      if (saved) byPart.set(item.part, saved);
+      else todo.push({ part: item.part, text: narration, pieces: splitForGemini(narration) });
     }
 
+    onProgress?.(byPart.size, eligible.length);
+
+    if (todo.length) {
+      requireAiStudio();
+      const items = todo.flatMap((t) => t.pieces.map((text, i) => ({ id: `${t.part}-${i}`, text })));
+      const got = new Map<string, { bytes: Uint8Array; mimeType: string }>();
+      let chain: Promise<void> = Promise.resolve();
+      let saveError: unknown = null;
+      const stop = new AbortController();
+      const finishPart = (t: (typeof todo)[number]) => {
+        const audios = t.pieces.map((_, i) => got.get(`${t.part}-${i}`));
+        if (audios.some((a) => !a) || byPart.has(t.part)) return;
+        const mime = audios[0]!.mimeType || 'audio/wav';
+        const joined = joinAudio(audios.map((a) => a!.bytes), mime);
+        const partData: VoiceoverResponse['parts'][number] = {
+          part: t.part, text: t.text, voice: voiceId, language: settings.language,
+          audioPath: `tts-part-${t.part}.wav`, audioUrl: joined.audioUrl,
+          ...(joined.chunkUrls.length > 1 ? { audioChunks: joined.chunkUrls } : {}),
+          format: 'wav', size: joined.size, chunks: joined.chunkUrls.length, engine: 'google-ai-studio',
+        };
+        byPart.set(t.part, partData);
+        onProgress?.(byPart.size, eligible.length);
+        chain = chain.then(() => options?.onPart?.(partData)).then(() => undefined);
+        // A failed save stops AI Studio at once; the error is rethrown below.
+        chain.catch((e) => { if (!saveError) { saveError = e; stop.abort(); } });
+      };
+      try {
+        await aiStudioSpeak(items, {
+          voice: voiceName,
+          style,
+          signal: stop.signal,
+          onProgress: (msg) => options?.onStatus?.(msg),
+          onItem: (a) => {
+            got.set(a.id, { bytes: a.bytes, mimeType: a.mimeType });
+            const t = todo.find((x) => a.id.startsWith(`${x.part}-`) && x.pieces.some((_, i) => `${x.part}-${i}` === a.id));
+            if (t) finishPart(t);
+          },
+        });
+      } catch (e) {
+        await chain.catch(() => {});
+        if (saveError) throw saveError;
+        throw new ApiError(500, e instanceof Error ? e.message : 'Google AI Studio ovozi ishlamadi.');
+      }
+      await chain.catch(() => {});
+      if (saveError) throw saveError;
+      const missing = todo.filter((t) => !byPart.has(t.part));
+      if (missing.length) throw new ApiError(500, `AI Studio ${missing.map((t) => t.part).join(', ')}-qism ovozini qaytarmadi. Qayta bosing: tayyor qismlar saqlangan.`);
+    }
+
+    const parts = eligible.map((p) => byPart.get(p.part)!).filter(Boolean);
     return {
       parts,
       totalParts: parts.length,
-      totalSize,
+      totalSize: parts.reduce((n, p) => n + (p.size ?? 0), 0),
       language: settings.language,
       generatedAt: new Date().toISOString(),
     };

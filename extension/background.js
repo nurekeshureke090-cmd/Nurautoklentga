@@ -1,5 +1,5 @@
 /**
- * NurAuto Flow Bridge — orkestrator (v1.7.0).
+ * NurAuto Flow Bridge — orkestrator (v1.8.0).
  *
  * Barcha promptlarni bitta xabarda ("20 tasini birdaniga generatsiya qil va davom et")
  * yuboradi, 20 talik limitdan so'ng avtomatik "Next (8 tadan davom et)" yuborib,
@@ -760,6 +760,79 @@ function trustedRecoverySender(port) {
   } catch { return false; }
 }
 
+// ---------- Google AI Studio "Generate speech" (v1.8.0) ----------
+const AISTUDIO_URL = 'https://aistudio.google.com/generate-speech';
+const AISTUDIO_VOICES = ['Zephyr','Puck','Charon','Kore','Fenrir','Leda','Orus','Aoede','Callirrhoe','Autonoe','Enceladus','Iapetus','Umbriel','Algieba','Despina','Erinome','Algenib','Rasalgethi','Laomedeia','Achernar','Alnilam','Schedar','Gacrux','Pulcherrima','Achird','Zubenelgenubi','Vindemiatrix','Sadachbia','Sadaltager','Sulafat'];
+
+function trustedSiteSender(port) {
+  try {
+    const url = new URL(port.sender?.url || '');
+    if (url.username || url.password) return false;
+    if (url.protocol === 'http:' && url.hostname === 'localhost') return true;
+    return url.protocol === 'https:' && /^nurautoklentga(-[a-z0-9-]+)?\.vercel\.app$/.test(url.hostname) && (!url.port || url.port === '443');
+  } catch { return false; }
+}
+
+async function pingAiStudio(tabId) {
+  for (let i = 0; i < 8; i++) {
+    const res = await chrome.tabs.sendMessage(tabId, { type: 'AISTUDIO_PING' }).catch(() => null);
+    if (res?.ok) return true;
+    if (i === 2) await chrome.scripting.executeScript({ target: { tabId }, files: ['aistudio-agent.js'] }).catch(() => null);
+    await sleep(1200);
+  }
+  return false;
+}
+
+async function ensureAiStudioTab() {
+  const tabs = (await chrome.tabs.query({ url: ['https://aistudio.google.com/*'] })).filter((t) => t.id !== undefined);
+  let tab = tabs.find((t) => (t.url || '').includes('/generate-speech')) || tabs[0];
+  if (!tab) {
+    tab = await chrome.tabs.create({ url: AISTUDIO_URL, active: true });
+    await waitForTabReady(tab.id, 60000);
+  } else {
+    await chrome.tabs.update(tab.id, { active: true, ...((tab.url || '').includes('/generate-speech') ? {} : { url: AISTUDIO_URL }) });
+    await waitForTabReady(tab.id, 60000);
+  }
+  if (!(await pingAiStudio(tab.id))) throw new Error('AI Studio sahifasiga ulanib bo‘lmadi. aistudio.google.com/generate-speech ni oching va Google hisobingiz bilan kiring.');
+  return tab;
+}
+
+async function runTtsJob(jobId, items, voice, style, emit, returnTabId) {
+  const state = { cancelled: false };
+  jobs.set(jobId, state);
+  try {
+    emit({ type: 'TTS_PROGRESS', done: 0, total: items.length, message: 'Google AI Studio ochilmoqda…' });
+    const tab = await ensureAiStudioTab();
+    let done = 0;
+    for (const item of items) {
+      if (state.cancelled) break;
+      let tries = 0;
+      for (;;) {
+        emit({ type: 'TTS_PROGRESS', done, total: items.length, message: `AI Studio ovoz yaratmoqda: ${done + 1}/${items.length}…` });
+        const res = await chrome.tabs.sendMessage(tab.id, { type: 'AISTUDIO_SPEAK', text: item.text, style, voice }).catch((e) => ({ ok: false, error: e?.message || 'AI Studio tabi javob bermadi' }));
+        if (res?.ok && res.base64) {
+          emit({ type: 'TTS_ITEM', id: item.id, base64: res.base64, mimeType: res.mimeType || 'audio/wav', voiceSelected: res.voiceSelected !== false });
+          break;
+        }
+        if (res?.quota && tries < 3 && !state.cancelled) {
+          tries++;
+          emit({ type: 'TTS_PROGRESS', done, total: items.length, message: `AI Studio limiti: ${60 * tries} soniya kutilmoqda…` });
+          await sleep(60000 * tries);
+          continue;
+        }
+        throw new Error(res?.error || 'AI Studio ovoz bermadi.');
+      }
+      done++;
+    }
+    emit({ type: 'TTS_DONE', done, total: items.length, cancelled: state.cancelled });
+  } catch (err) {
+    emit({ type: 'TTS_ERROR', error: err?.message || String(err) });
+  } finally {
+    jobs.delete(jobId);
+    if (returnTabId !== undefined) chrome.tabs.update(returnTabId, { active: true }).catch(() => null);
+  }
+}
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'nurauto') return;
 
@@ -772,6 +845,17 @@ chrome.runtime.onConnect.addListener((port) => {
     if (msg?.type === 'CANCEL') {
       const state = jobs.get(msg.jobId);
       if (state) state.cancelled = true;
+      return;
+    }
+
+    if (msg?.type === 'TTS_START') {
+      const { jobId, items, voice, style } = msg;
+      if (typeof jobId !== 'string' || !/^tts-[a-zA-Z0-9-]{1,100}$/.test(jobId) || !trustedSiteSender(port)) return;
+      const emit = (payload) => { try { port.postMessage({ ...payload, jobId }); } catch {} };
+      if (!Array.isArray(items) || !items.length || items.length > 300 || items.some((i) => typeof i?.id !== 'string' || i.id.length > 100 || typeof i.text !== 'string' || !i.text.trim() || i.text.length > 6000)) { emit({ type: 'TTS_ERROR', error: 'Ovoz matnlari noto‘g‘ri.' }); return; }
+      const safeVoice = AISTUDIO_VOICES.includes(voice) ? voice : '';
+      const safeStyle = typeof style === 'string' ? style.slice(0, 600) : '';
+      await runTtsJob(jobId, items, safeVoice, safeStyle, emit, port.sender?.tab?.id);
       return;
     }
 

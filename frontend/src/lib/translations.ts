@@ -200,6 +200,7 @@ export const uz = {
       war_stories: 'Urush hikoyalari',
       vault_verse: '2D Animation',
       entire_history: 'To‘liq tarix (hujjatli film)',
+      roblox: 'Roblox (o‘yin videolari)',
       history: 'Tarixni kashf eting',
     },
     languages: {
@@ -262,6 +263,7 @@ export const uz = {
       war_stories: 'Urush hikoyalari',
       vault_verse: '2D Animation',
       entire_history: 'To‘liq tarix (hujjatli film)',
+      roblox: 'Roblox (o‘yin videolari)',
       history: 'Tarixni kashf eting',
     },
   },
@@ -393,7 +395,7 @@ export const uz = {
     nextStep: 'Ovoz tayyor',
     nextStepDesc: 'Har bir qism uchun kinematografik kadr yarating',
     visualStudio: 'Vizual studiya',
-    demoNote: 'Namunalar Edge TTS orqali real vaqtda yaratiladi',
+    demoNote: 'Barcha ovozlar Google AI Studio saytida (Chrome kengaytmasi orqali, kalitsiz) yaratiladi',
     settingsSummary: 'Sozlamalar',
   },
 

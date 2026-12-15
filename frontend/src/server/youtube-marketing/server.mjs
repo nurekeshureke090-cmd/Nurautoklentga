@@ -169,6 +169,10 @@ export const NICHES = Object.freeze({
     // All-time popular search: finds the big channels (Historically, Knowledgia, Fun History,
     // History in Minutes...) that upload rarely and are missed by a 7-day window.
     evergreenQueries: ['the entire history of'], requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'], excludedTerms: ['travel','tour','car','cars','since 19','since 20','village','traditions','vlog','aliens','alien','ufo','ufos','paranormal','conspiracy'], duration: 'long' },
+  // Roblox gameplay: evergreen "roblox but" finds the big all-time channels; recent searches show what is trending now.
+  roblox: { name: 'Roblox Gaming', language: 'en', queries: ['roblox', 'roblox new game'], evergreenQueries: ['roblox but'],
+    requiredTerms: ['roblox','obby','brainrot','bloxburg','brookhaven','blox fruits','adopt me','doors','bedwars','pls donate','grow a garden','99 nights','dress to impress','murder mystery','tower of hell','arsenal','jailbreak'],
+    excludedTerms: ['robux generator','free robux','hack','exploit','script executor','condo'] },
   horror: { name: 'Horror Stories', language: 'en', queries: ['horror stories', 'true horror stories'] },
   horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'] },
   // Kids' dancing-alien videos (pose stills swapped on the beat). Evergreen search finds the big all-time channels.
