@@ -175,6 +175,10 @@ export const NICHES = Object.freeze({
     excludedTerms: ['robux generator','free robux','hack','exploit','script executor','condo'] },
   horror: { name: 'Horror Stories', language: 'en', queries: ['horror stories', 'true horror stories'] },
   horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'] },
+  // Kids' dancing-alien videos (pose stills swapped on the beat). Evergreen search finds the big all-time channels.
+  alien_dance: { name: 'Alien Dance (Kids)', language: 'en', queries: ['alien dance', 'dancing aliens'], evergreenQueries: ['alien dance song for kids'],
+    requiredTerms: ['alien','aliens','dame tu cosita'],
+    excludedTerms: ['ufo sighting','abduction','conspiracy','area 51','documentary','horror','scary','real footage','tutorial','how to make'] },
   war_stories: { name: 'War Stories', language: 'en', queries: ['war stories', 'battlefield stories'] },
 });
 async function researchNiche(auth, niche) {

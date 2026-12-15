@@ -5,6 +5,7 @@ import type { ResearchResult } from '@/types';
 const NICHES: Record<string, string> = {
   horror: 'Horror Stories',
   horror_espanol: 'Horror Español',
+  alien_dance: 'Alien Dance (Kids)',
   war_stories: 'War Stories',
   history: 'Uncover History',
   vault_verse: '2D Animation',
