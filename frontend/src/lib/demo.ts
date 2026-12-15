@@ -62,6 +62,7 @@ export const demoVideos: YouTubeVideo[] = [
 export const demoNiches: Niche[] = [
   { id: 'horror', name: 'Horror Stories', language: 'en' },
   { id: 'horror_espanol', name: 'Horror Español', language: 'es' },
+  { id: 'alien_dance', name: 'Alien Dance (Kids)', language: 'en' },
   { id: 'war_stories', name: 'War Stories', language: 'en' },
   { id: 'history', name: 'Uncover History', language: 'en' },
   { id: 'vault_verse', name: '2D Animation', language: 'en' },

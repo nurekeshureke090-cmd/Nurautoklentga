@@ -57,7 +57,7 @@ function hasTerm(haystack: string, term: string): boolean {
 /** True when a video plausibly belongs to the niche: right script, no clickbait, on-topic. */
 export function isRelevantVideo(
   video: Pick<YouTubeVideo, "title" | "description">,
-  config: Pick<NicheConfig, "language" | "requiredTerms" | "excludedTerms">,
+  config: Pick<NicheConfig, "language" | "requiredTerms" | "excludedTerms" | "requiredInTitle">,
 ): boolean {
   const title = video.title ?? "";
   const text = lower(`${title} ${video.description ?? ""}`);
@@ -68,7 +68,9 @@ export function isRelevantVideo(
     if (hasTerm(titleLower, term)) return false;
   }
   const required = config.requiredTerms ?? [];
-  if (required.length && !required.some((term) => hasTerm(text, term))) return false;
+  // requiredInTitle: the niche word must be in the title (descriptions are full of tag spam).
+  const haystack = config.requiredInTitle ? titleLower : text;
+  if (required.length && !required.some((term) => hasTerm(haystack, term))) return false;
   return true;
 }
 

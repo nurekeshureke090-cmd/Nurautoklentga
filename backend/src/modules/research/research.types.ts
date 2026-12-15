@@ -13,6 +13,8 @@ export interface NicheConfig {
   requiredTerms?: string[];
   /** Title words that mark a video as off-niche clickbait. */
   excludedTerms?: string[];
+  /** Match requiredTerms against the title only (not the description). */
+  requiredInTitle?: boolean;
   /** YouTube videoDuration filter; long documentaries use 'long' (over 20 min). */
   videoDuration?: 'any' | 'medium' | 'long';
   /** Not offered in niche pickers; still accepted for old saved projects. */

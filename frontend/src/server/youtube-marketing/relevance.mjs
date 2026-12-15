@@ -57,5 +57,7 @@ export function isRelevantVideo(video, config) {
   if (isAiTutorialTitle(title)) return false;
   for (const term of [...GLOBAL_EXCLUDED, ...(config.excludedTerms ?? [])]) if (hasTerm(titleLower, term)) return false;
   const required = config.requiredTerms ?? [];
-  return !required.length || required.some(term => hasTerm(text, term));
+  // requiredInTitle: the niche word must be in the title (descriptions are full of tag spam).
+  const haystack = config.requiredInTitle ? titleLower : text;
+  return !required.length || required.some(term => hasTerm(haystack, term));
 }

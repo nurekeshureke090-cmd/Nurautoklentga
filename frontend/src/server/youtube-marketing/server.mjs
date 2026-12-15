@@ -173,8 +173,17 @@ export const NICHES = Object.freeze({
   roblox: { name: 'Roblox Gaming', language: 'en', queries: ['roblox', 'roblox new game'], evergreenQueries: ['roblox but'],
     requiredTerms: ['roblox','obby','brainrot','bloxburg','brookhaven','blox fruits','adopt me','doors','bedwars','pls donate','grow a garden','99 nights','dress to impress','murder mystery','tower of hell','arsenal','jailbreak'],
     excludedTerms: ['robux generator','free robux','hack','exploit','script executor','condo'] },
-  horror: { name: 'Horror Stories', language: 'en', queries: ['horror stories', 'true horror stories'] },
-  horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'] },
+  // Horror: the scary word must be in the TITLE. Before, village-craft clickbait ("5 sisters built a giant fish ship") got in.
+  horror: { name: 'Horror Stories', language: 'en', queries: ['horror stories', 'true horror stories'], requiredInTitle: true,
+    requiredTerms: ['horror','horrors','horrifying','scary','scariest','creepy','creepiest','creepypasta','creepypastas','haunted','haunting','hauntings','ghost','ghosts','paranormal','terrifying','terror','nightmare','nightmares','demon','demons','demonic','possessed','possession','exorcism','cursed','curse','spooky','eerie','disturbing','sinister','monster','monsters','skinwalker','skinwalkers','wendigo','cryptid','cryptids','chilling','unexplained','supernatural','poltergeist','spirit','spirits','witch','witches','stalker','stalked','urban legend','urban legends','backrooms','analog horror','dark web','3am','3 am','graveyard','cemetery','evil','killer','scared','fear','bhoot','chudail','hunted','entity','entities'],
+    excludedTerms: ['village girls','village girl','diy','recipe','cooking'] },
+  horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'], requiredInTitle: true,
+    requiredTerms: ['terror','terrorífico','terrorifica','terrorífica','terrorifico','miedo','horror','paranormal','fantasma','fantasmas','demonio','demonios','embrujada','embrujado','embrujo','leyenda','leyendas','aterrador','aterradora','escalofriante','escalofriantes','maldito','maldita','malditos','creepypasta','creepypastas','susto','sustos','espeluznante','espeluznantes','bruja','brujas','brujería','brujeria','espíritu','espiritu','espíritus','poseído','poseida','poseída','exorcismo','aparición','aparicion','apariciones','siniestro','siniestra','pesadilla','pesadillas','diablo','duende','duendes','nahual','llorona','sobrenatural','perturbador','perturbadora','tenebroso','tenebrosa','ouija','cementerio','panteón','panteon','criatura','criaturas','skinwalker'],
+    excludedTerms: ['receta','cocina','diy'] },
+  // Kids' dancing-alien videos (pose stills swapped on the beat). Evergreen search finds the big all-time channels.
+  alien_dance: { name: 'Alien Dance (Kids)', language: 'en', queries: ['alien dance', 'dancing aliens'], evergreenQueries: ['alien dance song for kids'],
+    requiredTerms: ['alien','aliens','dame tu cosita'],
+    excludedTerms: ['ufo sighting','abduction','conspiracy','area 51','documentary','horror','scary','real footage','tutorial','how to make'] },
   war_stories: { name: 'War Stories', language: 'en', queries: ['war stories', 'battlefield stories'] },
 });
 async function researchNiche(auth, niche) {

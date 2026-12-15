@@ -196,6 +196,7 @@ export const uz = {
     nicheNames: {
       horror: 'Qo\'rqinchli hikoyalar',
       horror_espanol: 'Qo\'rqinchli (Ispancha)',
+      alien_dance: 'Alien Dance (bolalar)',
       war_stories: 'Urush hikoyalari',
       vault_verse: '2D Animation',
       entire_history: 'To‘liq tarix (hujjatli film)',
@@ -258,6 +259,7 @@ export const uz = {
     nicheNames: {
       horror: 'Qo\'rqinchli hikoyalar',
       horror_espanol: 'Qo\'rqinchli (Ispancha)',
+      alien_dance: 'Alien Dance (bolalar)',
       war_stories: 'Urush hikoyalari',
       vault_verse: '2D Animation',
       entire_history: 'To‘liq tarix (hujjatli film)',
