@@ -215,7 +215,7 @@ export default function AutoPilotPage() {
         frames: timeline.frames, audioTracks: timeline.audio, fps: 30,
         aspectRatio: '16:9', width: 1920, height: 1080, title: script.title, subtitles: true,
       });
-      if (!rendered?.blob) throw new Error(browserExport.state.message || 'Remotion MP4 renderini yakunlay olmadi.');
+      if (!rendered?.blob) throw new Error('Remotion MP4 renderini yakunlay olmadi. Brauzer imkoniyatlari yoki xotirani tekshiring.');
       await inspectMp4(rendered.blob, timeline.durationSec);
       const videoUrl = URL.createObjectURL(rendered.blob);
       setVideo({
