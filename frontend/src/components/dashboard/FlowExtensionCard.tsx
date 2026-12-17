@@ -89,7 +89,7 @@ export default function FlowExtensionCard({ status, version, onRecheck, accent }
               download
               className="btn btn-secondary btn-sm justify-center"
             >
-              <Download size={13} /> Chrome / Mises uchun (.zip)
+              <Download size={13} /> Chrome / Mises uchun v1.11.0 (.zip)
             </a>
           </div>
           <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-tertiary)]">
