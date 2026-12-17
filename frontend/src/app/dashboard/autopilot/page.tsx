@@ -293,6 +293,7 @@ export default function AutoPilotPage() {
   };
   const remove = (id: string) => send({ type: 'AUTOPILOT_DELETE', requestId: makeId(), id });
   const retry = (id: string) => { setError(''); setNotice('Qayta ishga tushirish so‘rovi yuborildi…'); send({ type: 'AUTOPILOT_RETRY', scheduleId: id }); };
+  const retry = (id: string) => { setError(''); setNotice('Qayta ishga tushirish so‘rovi yuborildi…'); send({ type: 'AUTOPILOT_RETRY', scheduleId: id }); };
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -368,7 +369,10 @@ export default function AutoPilotPage() {
             </div>
             <div className="flex items-center gap-2">
               {run?.status === 'failed' && <button onClick={()=>retry(item.id)} className="btn btn-secondary btn-sm">Qayta ishga tushirish</button>}
+              <div className="flex items-center gap-2">
+              {run?.status === 'failed' && <button onClick={()=>retry(item.id)} className="btn btn-secondary btn-sm">Qayta ishga tushirish</button>}
               <button onClick={()=>remove(item.id)} className="btn btn-ghost btn-sm text-red-300"><Trash2 size={14}/> O‘chirish</button>
+            </div>
             </div>
           </div>;
         })}
