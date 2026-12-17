@@ -145,7 +145,7 @@ export default function ResearchPage() {
             ) : (
               <p className="text-[13px] text-amber-300">AI xulosasi olinmadi: {channelAiError || 'keyinroq qayta urinib ko‘ring.'}</p>
             )}
-            <p className="text-[11px] text-[var(--text-tertiary)]">Natija faqat shu kanal videolariga asoslangan; raqobatchilar va umumiy bozor bu yerda tekshirilmagan.</p>
+            <p className="text-[11px] text-[var(--text-tertiary)]">Kanalning oxirgi videolari va YouTube qidiruvidan topilgan o‘xshash ommaviy videolar solishtirildi. Ko‘rishlar — umumiy (lifetime) hisoblagich.</p>
           </div>
         )}
 
