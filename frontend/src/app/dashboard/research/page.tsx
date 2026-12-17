@@ -113,7 +113,7 @@ export default function ResearchPage() {
           step="02"
           color={cyan}
           title={<span className="capitalize">{nicheName}</span>}
-          desc={result.source === 'channel' ? 'Kanalingizning oxirgi ochiq videolari asosida' : result.language ? `🌐 ${result.language.toUpperCase()}` : undefined}
+          desc={result.source === 'channel' ? 'Kanal videolari va o‘xshash YouTube videolari asosida' : result.language ? `🌐 ${result.language.toUpperCase()}` : undefined}
           actions={
             <button onClick={() => setResult(null)} className="btn btn-ghost btn-sm">
               <ArrowLeft size={14} /> {t.newResearch}
