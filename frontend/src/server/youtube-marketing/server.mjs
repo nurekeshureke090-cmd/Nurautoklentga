@@ -262,7 +262,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
         if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string' || !isRelevantVideo(sn, config)) return [];
         return [{videoId, title:sn.title.slice(0,300), channelId, channelTitle:String(sn.channelTitle || sn.videoOwnerChannelTitle || '').slice(0,200), publishedAt:String(publishedAt).slice(0,40), thumbnail:String(sn.thumbnails?.medium?.url || '').slice(0,500)}];
       });
-      if (onProgress) await onProgress({channelId, videos:items.filter(v => inWindow(v.publishedAt)).slice(0,5), total:channelIds.length});
+      if (onProgress) await onProgress({channelId, videos:items.filter(v => inWindow(v.publishedAt)).slice(0,15), total:channelIds.length});
       return items;
     }),
   ]);
@@ -287,7 +287,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   for (let i=0; i<channelIds.length; i++) {
     const id=channelIds[i];
     const list = uploads[i].map(x => videoMap.get(x.videoId)).filter(v => v && v.channelId === id);
-    const unique = [...new Map(list.map(v => [v.videoId,v])).values()].sort((a,b) => b.viewCount-a.viewCount).slice(0,5);
+    const unique = [...new Map(list.map(v => [v.videoId,v])).values()].sort((a,b) => b.viewCount-a.viewCount).slice(0,15);
     if (!unique.length) continue;
     const channel = (channelDetails.data.items || []).find(x => x.id === id);
     channels.push({id, name:channel?.snippet?.title || unique[0].channelTitle, videoCount:unique.length, averageViews:Math.round(unique.reduce((sum,v)=>sum+v.viewCount,0)/unique.length), videos:unique});
