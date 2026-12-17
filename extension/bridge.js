@@ -33,6 +33,12 @@
     return port;
   }
 
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg?.type === 'AUTOPILOT_DUE') {
+      window.postMessage({ source: EXT, ...msg }, window.location.origin);
+    }
+  });
+
   window.addEventListener('message', (event) => {
     if (event.source !== window) return;
     const msg = event.data;
