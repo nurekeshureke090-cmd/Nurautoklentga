@@ -112,6 +112,7 @@ export interface ResearchResult {
   source?: 'channel';
   channelName?: string;
   channelId?: string;
+  channelVideos?: Array<{ videoId: string; title: string; description: string; publishedAt: string; channelId: string; channelTitle: string; viewCount: number; likeCount: number; commentCount: number; duration: string; thumbnail: string }>;
   videos?: Array<{ videoId: string; title: string; description: string; publishedAt: string; channelId: string; channelTitle: string; viewCount: number; likeCount: number; commentCount: number; duration: string; thumbnail: string }>;
   language: string;
   videoCount: number;
