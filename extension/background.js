@@ -1106,7 +1106,9 @@ chrome.runtime.onConnect.addListener((port) => {
           voice: typeof raw.voice === 'string' ? raw.voice.slice(0, 80) : '',
           autoUpload: raw.autoUpload !== false,
         };
-        const entry = { id, title: title || 'YouTube video', runAt, repeat, enabled: true, settings, appOrigin: senderUrl.origin, updatedAt: Date.now() };
+        const channelId = typeof input.channelId === 'string' ? input.channelId.slice(0, 100) : '';
+        if (!channelId) { emit({ type: 'AUTOPILOT_ERROR', error: 'Jadval uchun YouTube kanal tanlanmagan.' }); return; }
+        const entry = { id, title: title || 'YouTube video', runAt, repeat, enabled: true, channelId, settings, appOrigin: senderUrl.origin, updatedAt: Date.now() };
         const nextItems = [...items.filter(s => s.id !== id), entry].slice(-50);
         await saveAutoPilotSchedules(nextItems);
         await scheduleAutoPilot(entry);
