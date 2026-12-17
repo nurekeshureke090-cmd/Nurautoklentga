@@ -111,6 +111,12 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
       ],
     },
     {
+      title: 'Avtomatlashtirish',
+      items: [
+        { href: '/dashboard/autopilot', label: 'AutoPilot', icon: Sparkles },
+      ],
+    },
+    {
       title: 'Tadqiqot',
       items: [
         { href: '/dashboard/youtube', label: 'YouTube', icon: Video, checkKey: 'youtube' },
