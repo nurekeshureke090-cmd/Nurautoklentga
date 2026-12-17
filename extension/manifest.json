@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "NurAuto Flow Bridge",
-  "version": "1.9.0",
-  "description": "NurAuto: Google Flow'ga promptlarni yuborib rasmlarni qaytaradi, Google AI Studio'da tabiiy ovoz va Pavo AI'da bepul video (fonda, ko‘rinmas oynada) yaratib saytga qaytaradi.",
+  "version": "1.10.0",
+  "description": "NurAuto: Flow, AI Studio va AutoPilot local scheduler.",
   "permissions": [
     "tabs",
     "storage",
-    "scripting"
+    "scripting",
+    "alarms"
   ],
   "host_permissions": [
     "https://aistudio.google.com/*",
