@@ -272,7 +272,7 @@ export async function fetchMyChannel(token: string): Promise<OAuthChannelInfo> {
 export async function fetchMyVideos(
   token: string,
   channelId: string,
-  max = 6,
+  max = 50,
 ): Promise<
   Array<{
     id: string;
@@ -286,9 +286,10 @@ export async function fetchMyVideos(
     duration: string;
   }>
 > {
+  const safeMax = Math.max(1, Math.min(50, Math.floor(max) || 50));
   const search = await authedGet<{ items: Array<{ id?: { videoId?: string } }> }>(
     '/search',
-    { part: 'id', channelId, order: 'date', type: 'video', maxResults: String(max) },
+    { part: 'id', channelId, order: 'date', type: 'video', maxResults: String(safeMax) },
     token,
   );
   const ids = search.items.map((i) => i.id?.videoId).filter((v): v is string => Boolean(v));
