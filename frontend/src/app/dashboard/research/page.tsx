@@ -175,7 +175,7 @@ export default function ResearchPage() {
                 </a>
               ))}
             </div>
-            <p className="text-[11px] text-[var(--text-tertiary)]">Eng ko‘p ko‘rilgan 3 ta o‘xshash videoning ochiq subtitrlari mavjud bo‘lsa, matni AI tahliliga qo‘shiladi.</p>
+            <p className="text-[11px] text-[var(--text-tertiary)]">Oxirgi 2 ta kanal videosi va eng ko‘p ko‘rilgan 3 ta o‘xshash videoning ochiq subtitrlari mavjud bo‘lsa, matni AI tahliliga qo‘shiladi.</p>
           </div>
         )}
 
