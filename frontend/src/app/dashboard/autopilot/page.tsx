@@ -23,7 +23,7 @@ type ExtMessage = { source: string; type: string; requestId?: string; version?: 
 const PAGE_SOURCE = 'nurauto';
 const makeId = () => `ap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
 const formatDate = (n: number) => new Date(n).toLocaleString();
-const DEFAULT_SETTINGS: Settings = { durationMinutes: 10, language: 'uz', shotsPerPart: 3, privacyStatus: 'private', voice: defaultGeminiVoiceId(), autoUpload: true };
+const DEFAULT_SETTINGS: Settings = { durationMinutes: 10, language: 'uz', shotsPerPart: 3, privacyStatus: 'private', voice: '', autoUpload: true };
 
 async function inspectMp4(blob: Blob, expectedDuration: number): Promise<void> {
   if (blob.type && blob.type !== 'video/mp4') throw new Error('Eksport natijasi MP4 formatida emas.');
@@ -155,7 +155,7 @@ export default function AutoPilotPage() {
 
       progress('audio', 'Google AI Studio’da ovoz yaratilmoqda…');
       const voiceover = await audioApi.generateVoiceover(script, {
-        voice: cfg.voice || DEFAULT_SETTINGS.voice, language: cfg.language, rate: 0, volume: 0, pitch: 0,
+        voice: cfg.voice || defaultGeminiVoiceId(researchNicheId(research.niche)), language: cfg.language, rate: 0, volume: 0, pitch: 0,
       }, (done, total) => progress('audio', `AI Studio ovozi: ${done}/${total} qism tayyor.`), {
         style: geminiStyleForNiche(researchNicheId(research.niche)),
         onStatus: message => progress('audio', message || 'AI Studio ovoz tayyorlamoqda…'),
