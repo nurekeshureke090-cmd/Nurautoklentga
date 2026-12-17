@@ -24,7 +24,7 @@ export function buildChannelResearch(channel: { channelId: string; channelName: 
     }
   }
   const keywords = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 20)
-    .map(([keyword, count]) => ({ keyword, count, percentage: Math.round(count * 100 / total) }));
+    .map(([keyword, count]) => ({ keyword, count, percentage: total > 0 ? Math.round(count * 100 / total) : 0 }));
   const avg = (key: 'viewCount' | 'likeCount' | 'commentCount') => Math.round(useful.reduce((sum, v) => sum + (Number.isFinite(v[key]) ? Math.max(0, v[key]) : 0), 0) / useful.length);
   return {
     niche: `Kanalimdagi nisha — ${channel.channelName}`,
