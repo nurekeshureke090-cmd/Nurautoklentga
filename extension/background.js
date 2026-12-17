@@ -1032,10 +1032,16 @@ async function deliverAutoPilotWake(schedule) {
   const targetUrl = origin + '/dashboard/autopilot?scheduled=' + encodeURIComponent(schedule.id);
   const match = new URL(origin);
   const tabs = await chrome.tabs.query({ url: [`${match.protocol}//${match.host}/dashboard/*`] });
+  const activeBefore = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  const previousTabId = activeBefore[0]?.id;
   let tab = tabs.find(t => (t.url || '').includes('/dashboard/autopilot'));
   if (!tab) tab = await chrome.tabs.create({ url: targetUrl, active: false });
   else await chrome.tabs.update(tab.id, { url: targetUrl, active: false });
   if (tab.id !== undefined) {
+    const runData = await chrome.storage.local.get(AUTOPILOT_RUNS_KEY);
+    const runs = runData[AUTOPILOT_RUNS_KEY] || {};
+    runs[schedule.id] = { ...(runs[schedule.id] || {}), ...(previousTabId !== undefined && previousTabId !== tab.id ? { previousTabId } : {}), autoPilotTabId: tab.id, updatedAt: Date.now() };
+    await chrome.storage.local.set({ [AUTOPILOT_RUNS_KEY]: runs });
     // Bridge content script forwards this event to the dashboard after it loads.
     setTimeout(() => chrome.tabs.sendMessage(tab.id, { type: 'AUTOPILOT_DUE', schedule }).catch(() => null), 2500);
   }
@@ -1117,6 +1123,39 @@ chrome.runtime.onConnect.addListener((port) => {
       } catch (error) {
         emit({ type: 'AUTOPILOT_ERROR', error: error?.message || 'Jadval saqlanmadi.' });
       }
+      return;
+    }
+
+    if (msg?.type === 'AUTOPILOT_FOCUS' || msg?.type === 'AUTOPILOT_RESTORE_FOCUS') {
+      if (!trustedSiteSender(port)) return;
+      const scheduleId = typeof msg.scheduleId === 'string' ? msg.scheduleId : '';
+      const tabId = port.sender?.tab?.id;
+      if (!scheduleId || tabId === undefined) return;
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      if (!tab) return;
+      if (msg.type === 'AUTOPILOT_FOCUS') {
+        try {
+          await chrome.windows.update(tab.windowId, { focused: true });
+          await chrome.tabs.update(tabId, { active: true });
+        } catch {}
+        return;
+      }
+      const activeTabs = await chrome.tabs.query({ active: true, windowId: tab.windowId });
+      if (activeTabs[0]?.id !== tabId) return; // Don't steal focus if the user switched tabs.
+      const data = await chrome.storage.local.get(AUTOPILOT_RUNS_KEY);
+      const runs = data[AUTOPILOT_RUNS_KEY] || {};
+      const previousTabId = runs[scheduleId]?.previousTabId;
+      if (Number.isInteger(previousTabId) && previousTabId !== tabId) {
+        const previousTab = await chrome.tabs.get(previousTabId).catch(() => null);
+        if (previousTab) {
+          try {
+            await chrome.windows.update(previousTab.windowId, { focused: true });
+            await chrome.tabs.update(previousTabId, { active: true });
+          } catch {}
+        }
+      }
+      delete runs[scheduleId].previousTabId;
+      await chrome.storage.local.set({ [AUTOPILOT_RUNS_KEY]: runs });
       return;
     }
 
