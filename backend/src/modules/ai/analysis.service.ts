@@ -170,7 +170,7 @@ Do not include any markdown, explanations, or additional text. Only valid JSON.`
 
     const competitorSummary = research.competitors
       .map((c) => 
-        `Channel: ${c.channelName}\n  - Avg Views: ${c.averageViews}\n  - Upload Frequency: ${c.uploadFrequency}\n  - ${research.sampling ? 'Sampled videos' : 'Total Videos'}: ${c.totalVideos}`
+        `Channel: ${c.channelName}\n  - Avg Views: ${c.averageViews}\n  - Upload Frequency: ${c.uploadFrequency}\n  - ${research.sampling || research.source === 'channel' ? 'Sampled videos' : 'Total Videos'}: ${c.totalVideos}`
       )
       .join('\n\n');
 
