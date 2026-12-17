@@ -10,7 +10,7 @@ import { runFlow, pingExtension, DEFAULT_FLOW_HEADER, DEFAULT_FLOW_BATCH_RULE, f
 import { assembleFlowMasterPrompt } from '@/lib/flow-template-preset';
 import { buildFlowResults } from '@/lib/flow-media-results';
 import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature } from '@/lib/synchronized-timeline';
-import { defaultGeminiVoiceId } from '@/lib/gemini-tts';
+import { defaultGeminiVoiceId, geminiStyleForNiche } from '@/lib/gemini-tts';
 import { researchNicheId } from '@/lib/research-niche';
 import type { AudioLanguageCode, PrivacyStatus, Script, Thumbnail, VideoUploadResponse } from '@/types';
 
@@ -153,7 +153,7 @@ export default function AutoPilotPage() {
       const voiceover = await audioApi.generateVoiceover(script, {
         voice: cfg.voice || DEFAULT_SETTINGS.voice, language: cfg.language, rate: 0, volume: 0, pitch: 0,
       }, (done, total) => progress('audio', `AI Studio ovozi: ${done}/${total} qism tayyor.`), {
-        style: 'narrator',
+        style: geminiStyleForNiche(researchNicheId(research.niche)),
         onStatus: message => progress('audio', message || 'AI Studio ovoz tayyorlamoqda…'),
       });
       setVoiceover(voiceover);
