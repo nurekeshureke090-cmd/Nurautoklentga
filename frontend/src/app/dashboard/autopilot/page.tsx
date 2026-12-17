@@ -112,6 +112,7 @@ export default function AutoPilotPage() {
     setNotice('');
     const cfg = { ...DEFAULT_SETTINGS, ...(schedule.settings || {}) };
     const progress = (phase: string, message: string) => updateRun(schedule.id, 'running', phase, message);
+    let restoreFocus = false;
     try {
       progress('preflight', 'YouTube kanali, OAuth ruxsati va Chrome worker tekshirilmoqda…');
       const uploadChannel = await youtubeApi.getChannel();
@@ -207,6 +208,9 @@ export default function AutoPilotPage() {
       }
 
       progress('render', 'Remotion orqali 1080p MP4 montaj qilinmoqda…');
+      restoreFocus = true;
+      send({ type: 'AUTOPILOT_FOCUS', scheduleId: schedule.id });
+      await new Promise(resolve => window.setTimeout(resolve, 800));
       const rendered = await exportVideo({
         frames: timeline.frames, audioTracks: timeline.audio, fps: 30,
         aspectRatio: '16:9', width: 1920, height: 1080, title: script.title, subtitles: true,
@@ -246,6 +250,7 @@ export default function AutoPilotPage() {
       updateRun(schedule.id, status, currentPhase || 'failed', message);
       setError(message);
     } finally {
+      if (restoreFocus) send({ type: 'AUTOPILOT_RESTORE_FOCUS', scheduleId: schedule.id });
       runningRef.current.delete(schedule.id);
       setActiveSchedule(null);
     }
