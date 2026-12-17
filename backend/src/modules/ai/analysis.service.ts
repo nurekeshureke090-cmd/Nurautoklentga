@@ -102,7 +102,7 @@ export class AnalysisService {
 
   private buildFreePrompt(research: ResearchResult): string {
     const videos = research.videos.slice(0, 100).map(v => `${v.title.slice(0, 120)} (${v.viewCount} lifetime views; ${v.channelTitle}; published ${v.publishedAt})`).join('\n');
-    const ownVideos = (research.channelVideos ?? []).slice(0, 50).map(v => `${v.title.slice(0, 120)} (${v.viewCount} views; published ${v.publishedAt})`).join('\\n');
+    const ownVideos = (research.channelVideos ?? []).slice(0, 50).map(v => `${v.title.slice(0, 120)} (${v.viewCount} views; published ${v.publishedAt})`).join('\n');
     const transcriptEvidence = (research.videoTranscripts ?? []).slice(0, 3).map(t => `Video: ${t.title} [${t.language ?? 'unknown'} captions]\n${t.text}`).join('\n\n');
     const scope = research.source === 'channel'
       ? 'The user’s own channel uploads and a related public YouTube search sample are supplied separately. Infer the niche from the user uploads, compare with the related sample, and do not claim private CTR, retention, demographics or complete competitor coverage.'
