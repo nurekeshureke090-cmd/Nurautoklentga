@@ -1154,7 +1154,7 @@ chrome.runtime.onConnect.addListener((port) => {
           } catch {}
         }
       }
-      delete runs[scheduleId].previousTabId;
+      if (runs[scheduleId]) delete runs[scheduleId].previousTabId;
       await chrome.storage.local.set({ [AUTOPILOT_RUNS_KEY]: runs });
       return;
     }
