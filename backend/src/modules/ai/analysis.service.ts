@@ -101,7 +101,7 @@ export class AnalysisService {
   }
 
   private buildFreePrompt(research: ResearchResult): string {
-    const videos = research.videos.slice(0, 100).map(v => `${v.title.slice(0, 120)} (${v.viewCount} lifetime views; ${v.channelTitle}; published ${v.publishedAt})`).join('\n');
+    const videos = research.videos.slice(0, 180).map(v => `${v.title.slice(0, 120)} (${v.viewCount} lifetime views; ${v.channelTitle}; published ${v.publishedAt})`).join('\n');
     const ownVideos = (research.channelVideos ?? []).slice(0, 50).map(v => `${v.title.slice(0, 120)} (${v.viewCount} views; published ${v.publishedAt})`).join('\n');
     const transcriptEvidence = (research.videoTranscripts ?? []).slice(0, 3).map(t => `Video: ${t.title} [${t.language ?? 'unknown'} captions]\n${t.text}`).join('\n\n');
     const scope = research.source === 'channel'
@@ -111,7 +111,7 @@ export class AnalysisService {
 Niche: ${nicheLabel(research.niche).slice(0, 200)}
 Own channel videos (${(research.channelVideos ?? []).length}):
 ${ownVideos}
-Related public videos (${Math.min(research.videos.length, 100)}):
+Related public videos (${Math.min(research.videos.length, 180)}):
 ${videos}
 Available public captions (up to 5 videos):
 ${transcriptEvidence || 'No captions available.'}
@@ -159,7 +159,7 @@ Do not include any markdown, explanations, or additional text. Only valid JSON.`
 
   private buildUserPrompt(research: ResearchResult): string {
     const topVideos = research.videos
-      .slice(0, 100)
+      .slice(0, 180)
       .map((v: any) => 
         `- "${v.title.slice(0, 120)}" (${v.viewCount} lifetime views; published ${v.publishedAt})`
       )
