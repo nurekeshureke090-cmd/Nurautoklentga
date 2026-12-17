@@ -72,6 +72,7 @@ export interface ResearchResult {
   channelName?: string;
   channelId?: string;
   channelVideos?: YouTubeVideo[];
+  videoTranscripts?: Array<{ videoId: string; title: string; language: string | null; text: string }>;
   language: string;
   videoCount: number;
   averageViews: number;
