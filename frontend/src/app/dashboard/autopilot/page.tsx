@@ -254,7 +254,7 @@ export default function AutoPilotPage() {
       runningRef.current.delete(schedule.id);
       setActiveSchedule(null);
     }
-  }, [setResearch, setAnalysis, setIdeas, selectIdea, setScript, setThumbnail, setVoiceover, setImage, setVideo, setUpload, exportVideo, updateRun]);
+  }, [setResearch, setAnalysis, setIdeas, selectIdea, setScript, setThumbnail, setVoiceover, setImage, setVideo, setUpload, exportVideo, updateRun, send]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<ExtMessage>) => {
