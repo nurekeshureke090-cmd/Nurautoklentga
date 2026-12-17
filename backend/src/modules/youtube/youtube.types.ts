@@ -128,7 +128,7 @@ export const BrowserChannelAnalysisSchema = z.object({
     commentCount: z.number().int().nonnegative().safe(),
     duration: z.string().max(80),
     publishedAt: z.string().max(80).refine((value) => !value || Number.isFinite(Date.parse(value))),
-  })).max(20),
+  })).max(50),
 });
 
 // Channel analysis (AI) — kanal statistikasi asosida yo'nalish tavsiyasi
