@@ -201,7 +201,8 @@ export default function AutoPilotPage() {
 
       progress('quality', 'Ovoz, kadrlar tartibi va davomiyligi tekshirilmoqda…');
       const timeline = await buildSynchronizedTimeline(script, voiceover, image, measureAudioDuration, audioFileUrl, imageFileUrl);
-      if (timeline.frames.length !== items.length || timeline.audio.length !== script.structure.length || timeline.durationSec < 10) {
+      const audioPartCount = new Set(timeline.audio.map(track => track.part)).size;
+      if (timeline.frames.length !== items.length || audioPartCount !== script.structure.length || timeline.durationSec < 10) {
         throw new Error('Montaj oldidan sifat nazorati o‘tmadi: audio/kadrlar soni yoki davomiyligi mos emas.');
       }
 
