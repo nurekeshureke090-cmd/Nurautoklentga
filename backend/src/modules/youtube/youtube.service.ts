@@ -597,13 +597,15 @@ export class YouTubeService {
   }
 
   // Get video list with full statistics (views, likes, comments, duration)
-  async getVideos(userId: number, maxResults: number = 10): Promise<any[]> {
+  async getVideos(userId: number, maxResults: number = 50): Promise<any[]> {
     try {
       const account = await this.ensureFreshAccount(userId);
 
+      // YouTube search.list supports at most 50 results per request.
+      const safeMaxResults = Math.max(1, Math.min(50, Math.floor(maxResults) || 50));
       // Step 1: search for the latest videos (returns snippet only)
       const searchResponse = await fetch(
-        `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${account.channel_id}&maxResults=${maxResults}&order=date&type=video`,
+        `https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=${account.channel_id}&maxResults=${safeMaxResults}&order=date&type=video`,
         {
           headers: {
             Authorization: `Bearer ${account.access_token}`,
