@@ -103,6 +103,7 @@ export class AnalysisService {
   private buildFreePrompt(research: ResearchResult): string {
     const videos = research.videos.slice(0, 100).map(v => `${v.title.slice(0, 120)} (${v.viewCount} lifetime views; ${v.channelTitle}; published ${v.publishedAt})`).join('\n');
     const ownVideos = (research.channelVideos ?? []).slice(0, 50).map(v => `${v.title.slice(0, 120)} (${v.viewCount} views; published ${v.publishedAt})`).join('\\n');
+    const transcriptEvidence = (research.videoTranscripts ?? []).slice(0, 3).map(t => `Video: ${t.title} [${t.language ?? 'unknown'} captions]\n${t.text}`).join('\n\n');
     const scope = research.source === 'channel'
       ? 'The user’s own channel uploads and a related public YouTube search sample are supplied separately. Infer the niche from the user uploads, compare with the related sample, and do not claim private CTR, retention, demographics or complete competitor coverage.'
       : research.sampling ? 'This is a biased sample from public searches of up to 10 channels, using videos published within a selected period. Views are lifetime counts, not views gained in that period. Do not generalize to all YouTube or invent private analytics.' : 'Use only the evidence below. Do not invent retention, CTR, trends, or audience demographics.';
@@ -112,6 +113,8 @@ Own channel videos (${(research.channelVideos ?? []).length}):
 ${ownVideos}
 Related public videos (${Math.min(research.videos.length, 100)}):
 ${videos}
+Available public captions (up to 3 related videos):
+${transcriptEvidence || 'No captions available.'}
 Return concise valid JSON only: {"marketSummary":"","successfulPatterns":[""],"avoidPatterns":[""],"contentGaps":[""],"recommendedDirection":"","audienceProfile":"unknown if unsupported","confidence":0}. Distinguish observations from hypotheses and identify the next practical action without inventing metrics.`;
   }
 
@@ -163,6 +166,7 @@ Do not include any markdown, explanations, or additional text. Only valid JSON.`
       .join('\n');
 
     const ownChannelVideos = (research.channelVideos ?? []).slice(0, 50).map((v) => `- \"${v.title.slice(0, 120)}\" (${v.viewCount} views; ${v.publishedAt})`).join('\\n');
+    const transcriptEvidence = (research.videoTranscripts ?? []).slice(0, 3).map((t) => `Video: ${t.title} [${t.language ?? 'unknown'} captions]\n${t.text}`).join('\n\n');
 
     const competitorSummary = research.competitors
       .map((c) => 
@@ -207,6 +211,9 @@ ${ownChannelVideos}
 
 TOP RELATED MARKET VIDEOS:
 ${topVideos}
+
+AVAILABLE PUBLIC VIDEO CAPTIONS:
+${transcriptEvidence || 'No captions available.'}
 
 Based on this data, provide a strategic analysis that identifies:
 1. What content patterns are currently working
