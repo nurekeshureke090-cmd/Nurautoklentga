@@ -318,7 +318,7 @@ export async function fetchMyVideos(
 }
 
 
-/** Find related public videos using channel-title keywords (two YouTube searches, max 100 videos). */
+/** Find a wider, deduplicated public sample using up to three channel-niche searches (max 150 videos). */
 export async function fetchRelatedVideos(
   token: string,
   channelId: string,
@@ -328,7 +328,7 @@ export async function fetchRelatedVideos(
   channelId: string; channelTitle: string; viewCount: number; likeCount: number; commentCount: number; duration: string;
 }>> {
   const ids = new Set<string>();
-  for (const query of queries.filter(Boolean).slice(0, 2)) {
+  for (const query of queries.filter(Boolean).slice(0, 3)) {
     const found = await authedGet<{ items?: Array<{ id?: { videoId?: string } }> }>(
       '/search',
       { part: 'id', q: query.slice(0, 100), type: 'video', order: 'relevance', safeSearch: 'strict', maxResults: '50' },
@@ -338,7 +338,7 @@ export async function fetchRelatedVideos(
       if (item.id?.videoId) ids.add(item.id.videoId);
     }
   }
-  const all = [...ids].slice(0, 100);
+  const all = [...ids].slice(0, 150);
   const videos: Array<{
     id: string; title: string; description: string; thumbnail: string; publishedAt: string;
     channelId: string; channelTitle: string; viewCount: number; likeCount: number; commentCount: number; duration: string;
