@@ -316,3 +316,51 @@ export async function fetchMyVideos(
     duration: v.contentDetails?.duration ?? '',
   }));
 }
+
+
+/** Find related public videos using channel-title keywords (two YouTube searches, max 100 videos). */
+export async function fetchRelatedVideos(
+  token: string,
+  channelId: string,
+  queries: string[],
+): Promise<Array<{
+  id: string; title: string; description: string; thumbnail: string; publishedAt: string;
+  channelId: string; channelTitle: string; viewCount: number; likeCount: number; commentCount: number; duration: string;
+}>> {
+  const ids = new Set<string>();
+  for (const query of queries.filter(Boolean).slice(0, 2)) {
+    const found = await authedGet<{ items?: Array<{ id?: { videoId?: string } }> }>(
+      '/search',
+      { part: 'id', q: query.slice(0, 100), type: 'video', order: 'relevance', safeSearch: 'strict', maxResults: '50' },
+      token,
+    );
+    for (const item of found.items ?? []) {
+      if (item.id?.videoId) ids.add(item.id.videoId);
+    }
+  }
+  const all = [...ids].slice(0, 100);
+  const videos: Array<{
+    id: string; title: string; description: string; thumbnail: string; publishedAt: string;
+    channelId: string; channelTitle: string; viewCount: number; likeCount: number; commentCount: number; duration: string;
+  }> = [];
+  for (let i = 0; i < all.length; i += 50) {
+    const data = await authedGet<{ items?: Array<{
+      id: string;
+      snippet: { title: string; description?: string; publishedAt?: string; channelId?: string; channelTitle?: string; thumbnails?: { high?: { url?: string }; medium?: { url?: string } } };
+      contentDetails?: { duration?: string };
+      statistics?: { viewCount?: string; likeCount?: string; commentCount?: string };
+    }> }>('/videos', { part: 'snippet,contentDetails,statistics', id: all.slice(i, i + 50).join(',') }, token);
+    for (const v of data.items ?? []) {
+      if (!v.id || !v.snippet.channelId || v.snippet.channelId === channelId) continue;
+      videos.push({
+        id: v.id, title: v.snippet.title ?? '', description: v.snippet.description ?? '',
+        thumbnail: v.snippet.thumbnails?.high?.url ?? v.snippet.thumbnails?.medium?.url ?? '',
+        publishedAt: v.snippet.publishedAt ?? '', channelId: v.snippet.channelId,
+        channelTitle: v.snippet.channelTitle ?? '', viewCount: Number(v.statistics?.viewCount ?? 0),
+        likeCount: Number(v.statistics?.likeCount ?? 0), commentCount: Number(v.statistics?.commentCount ?? 0),
+        duration: v.contentDetails?.duration ?? '',
+      });
+    }
+  }
+  return videos.sort((a, b) => b.viewCount - a.viewCount);
+}
