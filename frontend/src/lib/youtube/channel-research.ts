@@ -3,10 +3,12 @@ import { fetchMyChannel, fetchMyVideos, fetchRelatedVideos, loadToken } from '@/
 import type { ResearchResult, YouTubeVideo } from '@/types';
 import { fetchTranscript } from '@/lib/youtube/client';
 
+type RelatedYouTubeVideo = YouTubeVideo & { channelId: string; channelTitle: string };
+
 const STOP_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'your', 'you', 'how', 'what', 'why', 'are', 'was', 'the', 'his', 'her', 'all', 'our', 'but', 'not', 'video', 'shorts', 'bir', 'bilan', 'uchun', 'qanday', 'yoki', 'ham', 'dan', 'ning', 'va', 'это', 'как', 'что', 'для', 'los', 'las', 'con', 'una', 'del', 'que']);
 
 /** Channel-only evidence. It is not competitor or market research. */
-export function buildChannelResearch(channel: { channelId: string; channelName: string }, videos: YouTubeVideo[], related: YouTubeVideo[] = [], transcripts: Array<{ videoId: string; title: string; language: string | null; text: string }> = []): ResearchResult {
+export function buildChannelResearch(channel: { channelId: string; channelName: string }, videos: YouTubeVideo[], related: RelatedYouTubeVideo[] = [], transcripts: Array<{ videoId: string; title: string; language: string | null; text: string }> = []): ResearchResult {
   const useful = videos.filter(v => v.id && v.title.trim()).slice(0, 50);
   const marketVideos = related.filter(v => v.id && v.title.trim()).slice(0, 100);
   if (!useful.length) throw new Error("Kanalingizda tahlil uchun ochiq videolar topilmadi. Avval kamida bitta ochiq video joylang.");
@@ -30,7 +32,7 @@ export function buildChannelResearch(channel: { channelId: string; channelName: 
     channelName: channel.channelName,
     channelId: channel.channelId,
     language: 'auto',
-    videoCount: marketVideos.length,
+    videoCount: useful.length + marketVideos.length,
     averageViews: marketVideos.length ? Math.round(marketVideos.reduce((s, v) => s + v.viewCount, 0) / marketVideos.length) : avg('viewCount'),
     averageLikes: marketVideos.length ? Math.round(marketVideos.reduce((s, v) => s + v.likeCount, 0) / marketVideos.length) : avg('likeCount'),
     averageComments: marketVideos.length ? Math.round(marketVideos.reduce((s, v) => s + v.commentCount, 0) / marketVideos.length) : avg('commentCount'),
@@ -58,7 +60,7 @@ export async function getChannelResearch(): Promise<ResearchResult> {
     for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
     const seeds = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([word]) => word);
     const queries = seeds.length >= 2 ? [seeds.slice(0, 3).join(' '), seeds.slice(3, 6).join(' ') || seeds.slice(0, 2).join(' ')] : [channel.channelName];
-    let related: YouTubeVideo[] = [];
+    let related: RelatedYouTubeVideo[] = [];
     try { related = await fetchRelatedVideos(token.accessToken, channel.channelId, queries); } catch { /* Keep own-channel analysis available if public search quota is unavailable. */ }
     const transcripts = await Promise.all(related.slice(0, 3).map(async (video) => {
       try {
