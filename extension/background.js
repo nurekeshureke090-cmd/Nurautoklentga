@@ -991,6 +991,7 @@ async function runPavoJob(jobId, items, opts, emit) {
 
 /* ---------- AutoPilot local scheduler ---------- */
 const AUTOPILOT_KEY = 'nurautoAutoPilotSchedules';
+const AUTOPILOT_RUNS_KEY = 'nurautoAutoPilotRuns';
 const AUTOPILOT_ALARM_PREFIX = 'nurauto-autopilot:';
 
 async function getAutoPilotSchedules() {
@@ -1025,8 +1026,10 @@ chrome.runtime.onStartup.addListener(() => { void restoreAutoPilotAlarms(); });
 chrome.runtime.onInstalled.addListener(() => { void restoreAutoPilotAlarms(); });
 
 async function deliverAutoPilotWake(schedule) {
-  const targetUrl = 'https://nurautoklentga.vercel.app/dashboard/autopilot?scheduled=' + encodeURIComponent(schedule.id);
-  const tabs = await chrome.tabs.query({ url: ['https://nurautoklentga.vercel.app/dashboard/*'] });
+  const origin = typeof schedule.appOrigin === 'string' && /^https:\/\//.test(schedule.appOrigin) ? schedule.appOrigin : 'https://nurautoklentga.vercel.app';
+  const targetUrl = origin + '/dashboard/autopilot?scheduled=' + encodeURIComponent(schedule.id);
+  const match = new URL(origin);
+  const tabs = await chrome.tabs.query({ url: [`${match.protocol}//${match.host}/dashboard/*`] });
   let tab = tabs.find(t => (t.url || '').includes('/dashboard/autopilot'));
   if (!tab) tab = await chrome.tabs.create({ url: targetUrl, active: false });
   else await chrome.tabs.update(tab.id, { url: targetUrl, active: false });
@@ -1049,8 +1052,12 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     ...(next ? { runAt: next } : { enabled: false })
   };
   await saveAutoPilotSchedules(schedules);
+  const runsData = await chrome.storage.local.get(AUTOPILOT_RUNS_KEY);
+  const runs = runsData[AUTOPILOT_RUNS_KEY] || {};
+  runs[id] = { ...(runs[id] || {}), status: 'queued', phase: 'queued', message: 'Jadval vaqti keldi; worker ishga tushmoqda.', triggeredAt: schedules[index].lastTriggeredAt, updatedAt: Date.now() };
+  await chrome.storage.local.set({ [AUTOPILOT_RUNS_KEY]: runs });
   if (next) await scheduleAutoPilot(schedules[index]);
-  await deliverAutoPilotWake(current);
+  await deliverAutoPilotWake(schedules[index]);
 });
 
 chrome.runtime.onConnect.addListener((port) => {
@@ -1063,12 +1070,18 @@ chrome.runtime.onConnect.addListener((port) => {
       const emit = (payload) => { try { port.postMessage({ ...payload, requestId: msg.requestId }); } catch {} };
       try {
         const items = await getAutoPilotSchedules();
-        if (msg.type === 'AUTOPILOT_LIST') { emit({ type: 'AUTOPILOT_LIST_RESULT', schedules: items }); return; }
+        if (msg.type === 'AUTOPILOT_LIST') {
+          const runData = await chrome.storage.local.get(AUTOPILOT_RUNS_KEY);
+          emit({ type: 'AUTOPILOT_LIST_RESULT', schedules: items, runs: runData[AUTOPILOT_RUNS_KEY] || {} }); return;
+        }
         if (msg.type === 'AUTOPILOT_DELETE') {
           const id = String(msg.id || '');
           await chrome.alarms.clear(AUTOPILOT_ALARM_PREFIX + id);
           await saveAutoPilotSchedules(items.filter(s => s.id !== id));
-          emit({ type: 'AUTOPILOT_SAVED', schedules: await getAutoPilotSchedules() });
+          const runData = await chrome.storage.local.get(AUTOPILOT_RUNS_KEY);
+          const runs = runData[AUTOPILOT_RUNS_KEY] || {}; delete runs[id];
+          await chrome.storage.local.set({ [AUTOPILOT_RUNS_KEY]: runs });
+          emit({ type: 'AUTOPILOT_SAVED', schedules: await getAutoPilotSchedules(), runs });
           return;
         }
         const input = msg.schedule || {};
@@ -1079,14 +1092,43 @@ chrome.runtime.onConnect.addListener((port) => {
         if (!id || !Number.isFinite(runAt) || runAt <= Date.now() || runAt > Date.now() + 366 * 86400000) {
           emit({ type: 'AUTOPILOT_ERROR', error: 'Vaqt noto‘g‘ri yoki kelajakdagi 1 yil ichida emas.' }); return;
         }
-        const entry = { id, title: title || 'YouTube video', runAt, repeat, enabled: true, updatedAt: Date.now() };
+        const senderUrl = new URL(port.sender?.url || '');
+        const raw = input.settings && typeof input.settings === 'object' ? input.settings : {};
+        const language = ['uz', 'en', 'ru', 'es'].includes(raw.language) ? raw.language : 'uz';
+        const privacyStatus = ['private', 'unlisted', 'public'].includes(raw.privacyStatus) ? raw.privacyStatus : 'private';
+        const settings = {
+          durationMinutes: Math.max(3, Math.min(60, Math.round(Number(raw.durationMinutes) || 10))),
+          language,
+          shotsPerPart: Math.max(1, Math.min(8, Math.round(Number(raw.shotsPerPart) || 3))),
+          privacyStatus,
+          voice: typeof raw.voice === 'string' ? raw.voice.slice(0, 80) : '',
+          autoUpload: raw.autoUpload !== false,
+        };
+        const entry = { id, title: title || 'YouTube video', runAt, repeat, enabled: true, settings, appOrigin: senderUrl.origin, updatedAt: Date.now() };
         const nextItems = [...items.filter(s => s.id !== id), entry].slice(-50);
         await saveAutoPilotSchedules(nextItems);
         await scheduleAutoPilot(entry);
-        emit({ type: 'AUTOPILOT_SAVED', schedules: nextItems });
+        const runData = await chrome.storage.local.get(AUTOPILOT_RUNS_KEY);
+        emit({ type: 'AUTOPILOT_SAVED', schedules: nextItems, runs: runData[AUTOPILOT_RUNS_KEY] || {} });
       } catch (error) {
         emit({ type: 'AUTOPILOT_ERROR', error: error?.message || 'Jadval saqlanmadi.' });
       }
+      return;
+    }
+
+    if (msg?.type === 'AUTOPILOT_RUN_STATUS') {
+      if (!trustedSiteSender(port)) return;
+      const scheduleId = typeof msg.scheduleId === 'string' ? msg.scheduleId : '';
+      if (!/^[a-zA-Z0-9-]{1,80}$/.test(scheduleId)) return;
+      const status = ['queued', 'running', 'completed', 'failed', 'needs_attention'].includes(msg.status) ? msg.status : 'running';
+      const phase = typeof msg.phase === 'string' ? msg.phase.slice(0, 40) : 'working';
+      const message = typeof msg.message === 'string' ? msg.message.slice(0, 500) : '';
+      const uploadUrl = typeof msg.uploadUrl === 'string' && /^https:\/\/www\.youtube\.com\//.test(msg.uploadUrl) ? msg.uploadUrl.slice(0, 500) : '';
+      const data = await chrome.storage.local.get(AUTOPILOT_RUNS_KEY);
+      const runs = data[AUTOPILOT_RUNS_KEY] || {};
+      runs[scheduleId] = { ...(runs[scheduleId] || {}), status, phase, message, ...(uploadUrl ? { uploadUrl } : {}), updatedAt: Date.now() };
+      await chrome.storage.local.set({ [AUTOPILOT_RUNS_KEY]: runs });
+      try { port.postMessage({ type: 'AUTOPILOT_RUN_UPDATED', scheduleId, run: runs[scheduleId] }); } catch {}
       return;
     }
 
