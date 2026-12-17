@@ -89,7 +89,10 @@ export default function AutoPilotPage() {
   const runScheduled = useCallback(async (schedule: Schedule, knownRuns: Record<string, RunState> = runs) => {
     if (!schedule?.id || !schedule.lastTriggeredAt || runningRef.current.has(schedule.id)) return;
     const previous = knownRuns[schedule.id];
-    if (previous?.status === 'completed' && previous.triggeredAt === schedule.lastTriggeredAt) return;
+    if (previous?.triggeredAt === schedule.lastTriggeredAt && ['completed', 'failed', 'needs_attention'].includes(previous.status)) {
+      if (previous.status !== 'completed') setNotice(previous.message || 'AutoPilot xato bilan to‘xtagan. Xavfsiz qayta urinish uchun vazifani qo‘lda qayta ishga tushiring.');
+      return;
+    }
     if (previous?.status === 'running' && Date.now() - previous.updatedAt < 20 * 60_000) {
       setNotice('Bu jadval vazifasi boshqa AutoPilot oynasida allaqachon ishlayapti.');
       return;
@@ -289,6 +292,7 @@ export default function AutoPilotPage() {
     send({ type: 'AUTOPILOT_SAVE', requestId: makeId(), schedule: { id: makeId(), title, runAt, repeat, settings } });
   };
   const remove = (id: string) => send({ type: 'AUTOPILOT_DELETE', requestId: makeId(), id });
+  const retry = (id: string) => { setError(''); setNotice('Qayta ishga tushirish so‘rovi yuborildi…'); send({ type: 'AUTOPILOT_RETRY', scheduleId: id }); };
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -362,7 +366,10 @@ export default function AutoPilotPage() {
               {run && <p className="mt-1 text-xs text-[var(--text-secondary)]">{run.status === 'completed' ? <CheckCircle2 size={13} className="mr-1 inline text-emerald-300"/> : run.status === 'failed' || run.status === 'needs_attention' ? <XCircle size={13} className="mr-1 inline text-red-300"/> : <Loader2 size={13} className="mr-1 inline"/>}{run.message}</p>}
               {run?.uploadUrl && <a href={run.uploadUrl} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs text-cyan-300">YouTube videosini ochish <ExternalLink size={12}/></a>}
             </div>
-            <button onClick={()=>remove(item.id)} className="btn btn-ghost btn-sm text-red-300"><Trash2 size={14}/> O‘chirish</button>
+            <div className="flex items-center gap-2">
+              {run?.status === 'failed' && <button onClick={()=>retry(item.id)} className="btn btn-secondary btn-sm">Qayta ishga tushirish</button>}
+              <button onClick={()=>remove(item.id)} className="btn btn-ghost btn-sm text-red-300"><Trash2 size={14}/> O‘chirish</button>
+            </div>
           </div>;
         })}
       </div>
