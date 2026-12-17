@@ -1011,6 +1011,19 @@ async function scheduleAutoPilot(item) {
     chrome.alarms.create(AUTOPILOT_ALARM_PREFIX + item.id, { when: item.runAt });
   }
 }
+async function restoreAutoPilotAlarms() {
+  const schedules = await getAutoPilotSchedules();
+  for (const item of schedules) {
+    if (!item.enabled || !Number.isFinite(item.runAt)) continue;
+    // A missed one-time alarm is kept due and fired after Chrome starts again.
+    const when = item.runAt > Date.now() ? item.runAt : Date.now() + 5000;
+    await chrome.alarms.clear(AUTOPILOT_ALARM_PREFIX + item.id);
+    chrome.alarms.create(AUTOPILOT_ALARM_PREFIX + item.id, { when });
+  }
+}
+chrome.runtime.onStartup.addListener(() => { void restoreAutoPilotAlarms(); });
+chrome.runtime.onInstalled.addListener(() => { void restoreAutoPilotAlarms(); });
+
 async function deliverAutoPilotWake(schedule) {
   const targetUrl = 'https://nurautoklentga.vercel.app/dashboard/autopilot?scheduled=' + encodeURIComponent(schedule.id);
   const tabs = await chrome.tabs.query({ url: ['https://nurautoklentga.vercel.app/dashboard/*'] });
