@@ -62,10 +62,11 @@ export async function getChannelResearch(): Promise<ResearchResult> {
     const queries = seeds.length >= 2 ? [seeds.slice(0, 3).join(' '), seeds.slice(3, 6).join(' ') || seeds.slice(0, 2).join(' ')] : [channel.channelName];
     let related: RelatedYouTubeVideo[] = [];
     try { related = await fetchRelatedVideos(token.accessToken, channel.channelId, queries); } catch { /* Keep own-channel analysis available if public search quota is unavailable. */ }
-    const transcripts = await Promise.all(related.slice(0, 3).map(async (video) => {
+    const transcriptTargets = [...videos.slice(0, 2), ...related.slice(0, 3)];
+    const transcripts = await Promise.all(transcriptTargets.map(async (video) => {
       try {
         const result = await fetchTranscript(video.id);
-        return result.available ? { videoId: video.id, title: video.title, language: result.language, text: result.text.slice(0, 3500) } : null;
+        return result.available ? { videoId: video.id, title: video.title, language: result.language, text: result.text.slice(0, 2500) } : null;
       } catch { return null; }
     }));
     return buildChannelResearch(channel, videos, related, transcripts.filter((v): v is NonNullable<typeof v> => Boolean(v)));
