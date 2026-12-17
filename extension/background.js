@@ -1002,9 +1002,11 @@ async function saveAutoPilotSchedules(items) {
   await chrome.storage.local.set({ [AUTOPILOT_KEY]: items });
 }
 function nextAutoPilotTime(timestamp, repeat) {
-  if (repeat === 'daily') return timestamp + 86400000;
-  if (repeat === 'weekly') return timestamp + 7 * 86400000;
-  return null;
+  const period = repeat === 'daily' ? 86400000 : repeat === 'weekly' ? 7 * 86400000 : 0;
+  if (!period) return null;
+  let next = timestamp + period;
+  while (next <= Date.now()) next += period;
+  return next;
 }
 async function scheduleAutoPilot(item) {
   await chrome.alarms.clear(AUTOPILOT_ALARM_PREFIX + item.id);
@@ -1045,7 +1047,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   const index = schedules.findIndex(s => s.id === id && s.enabled);
   if (index < 0) return;
   const current = schedules[index];
-  const next = nextAutoPilotTime(Date.now(), current.repeat);
+  const next = nextAutoPilotTime(current.runAt, current.repeat);
   schedules[index] = {
     ...current,
     lastTriggeredAt: Date.now(),
@@ -1113,6 +1115,30 @@ chrome.runtime.onConnect.addListener((port) => {
       } catch (error) {
         emit({ type: 'AUTOPILOT_ERROR', error: error?.message || 'Jadval saqlanmadi.' });
       }
+      return;
+    }
+
+    if (msg?.type === 'AUTOPILOT_RETRY') {
+      if (!trustedSiteSender(port)) return;
+      const id = typeof msg.scheduleId === 'string' ? msg.scheduleId : '';
+      if (!/^[a-zA-Z0-9-]{1,80}$/.test(id)) return;
+      const schedules = await getAutoPilotSchedules();
+      const index = schedules.findIndex(item => item.id === id);
+      if (index < 0) return;
+      const runData = await chrome.storage.local.get(AUTOPILOT_RUNS_KEY);
+      const runs = runData[AUTOPILOT_RUNS_KEY] || {};
+      const previous = runs[id];
+      if (previous?.phase === 'upload' || previous?.status === 'needs_attention' || previous?.status === 'completed') {
+        try { port.postMessage({ type: 'AUTOPILOT_ERROR', error: 'Upload bosqichidan keyin avtomatik qayta boshlash bloklandi. YouTube Studio’da videoni tekshiring.' }); } catch {}
+        return;
+      }
+      const triggeredAt = Date.now();
+      schedules[index] = { ...schedules[index], lastTriggeredAt: triggeredAt };
+      await saveAutoPilotSchedules(schedules);
+      runs[id] = { status: 'queued', phase: 'queued', message: 'Foydalanuvchi qayta ishga tushirdi.', triggeredAt, updatedAt: triggeredAt };
+      await chrome.storage.local.set({ [AUTOPILOT_RUNS_KEY]: runs });
+      await deliverAutoPilotWake(schedules[index]);
+      try { port.postMessage({ type: 'AUTOPILOT_SAVED', schedules, runs }); } catch {}
       return;
     }
 
