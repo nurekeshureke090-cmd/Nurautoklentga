@@ -1,11 +1,12 @@
 import { isYouTubeConnected, youtubeApi } from '@/lib/api';
 import { fetchMyChannel, fetchMyVideos, fetchRelatedVideos, loadToken } from '@/lib/youtube/oauth';
 import type { ResearchResult, YouTubeVideo } from '@/types';
+import { fetchTranscript } from '@/lib/youtube/client';
 
 const STOP_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'your', 'you', 'how', 'what', 'why', 'are', 'was', 'the', 'his', 'her', 'all', 'our', 'but', 'not', 'video', 'shorts', 'bir', 'bilan', 'uchun', 'qanday', 'yoki', 'ham', 'dan', 'ning', 'va', 'это', 'как', 'что', 'для', 'los', 'las', 'con', 'una', 'del', 'que']);
 
 /** Channel-only evidence. It is not competitor or market research. */
-export function buildChannelResearch(channel: { channelId: string; channelName: string }, videos: YouTubeVideo[], related: YouTubeVideo[] = []): ResearchResult {
+export function buildChannelResearch(channel: { channelId: string; channelName: string }, videos: YouTubeVideo[], related: YouTubeVideo[] = [], transcripts: Array<{ videoId: string; title: string; language: string | null; text: string }> = []): ResearchResult {
   const useful = videos.filter(v => v.id && v.title.trim()).slice(0, 50);
   const marketVideos = related.filter(v => v.id && v.title.trim()).slice(0, 100);
   if (!useful.length) throw new Error("Kanalingizda tahlil uchun ochiq videolar topilmadi. Avval kamida bitta ochiq video joylang.");
@@ -38,6 +39,7 @@ export function buildChannelResearch(channel: { channelId: string; channelName: 
       const sample = marketVideos.filter(v => v.channelId === id);
       return { channelId: id, channelName: sample[0]?.channelTitle ?? id, averageViews: Math.round(sample.reduce((s, v) => s + v.viewCount, 0) / sample.length), totalVideos: sample.length, uploadFrequency: 'Qidiruv namunasi' };
     }).sort((a, b) => b.averageViews - a.averageViews).slice(0, 10),
+    videoTranscripts: transcripts.filter(t => t.text).slice(0, 3),
     channelVideos: useful.map(v => ({ videoId: v.id, title: v.title, description: v.description, publishedAt: v.publishedAt, channelId: channel.channelId, channelTitle: channel.channelName, viewCount: v.viewCount, likeCount: v.likeCount, commentCount: v.commentCount, duration: v.duration, thumbnail: v.thumbnail })),
     videos: marketVideos.map(v => ({ videoId: v.id, title: v.title, description: v.description, publishedAt: v.publishedAt, channelId: v.channelId, channelTitle: v.channelTitle, viewCount: v.viewCount, likeCount: v.likeCount, commentCount: v.commentCount, duration: v.duration, thumbnail: v.thumbnail })),
     generatedAt: new Date().toISOString(),
@@ -58,7 +60,13 @@ export async function getChannelResearch(): Promise<ResearchResult> {
     const queries = seeds.length >= 2 ? [seeds.slice(0, 3).join(' '), seeds.slice(3, 6).join(' ') || seeds.slice(0, 2).join(' ')] : [channel.channelName];
     let related: YouTubeVideo[] = [];
     try { related = await fetchRelatedVideos(token.accessToken, channel.channelId, queries); } catch { /* Keep own-channel analysis available if public search quota is unavailable. */ }
-    return buildChannelResearch(channel, videos, related);
+    const transcripts = await Promise.all(related.slice(0, 3).map(async (video) => {
+      try {
+        const result = await fetchTranscript(video.id);
+        return result.available ? { videoId: video.id, title: video.title, language: result.language, text: result.text.slice(0, 3500) } : null;
+      } catch { return null; }
+    }));
+    return buildChannelResearch(channel, videos, related, transcripts.filter((v): v is NonNullable<typeof v> => Boolean(v)));
   }
   // Also support accounts connected using server-side OAuth.
   const channel = await youtubeApi.getChannel();
