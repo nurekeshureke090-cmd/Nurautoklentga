@@ -59,6 +59,7 @@ async function inspectMp4(blob: Blob, expectedDuration: number): Promise<void> {
 export default function AutoPilotPage() {
   const { setResearch, setAnalysis, setIdeas, selectIdea, setScript, setThumbnail, setVoiceover, setImage, setVideo, setUpload } = usePipeline();
   const browserExport = useMp4Export();
+  const exportVideo = browserExport.start;
   const [connected, setConnected] = useState(false);
   const [version, setVersion] = useState('');
   const [channelId, setChannelId] = useState('');
@@ -205,7 +206,7 @@ export default function AutoPilotPage() {
       }
 
       progress('render', 'Remotion orqali 1080p MP4 montaj qilinmoqda…');
-      const rendered = await browserExport.start({
+      const rendered = await exportVideo({
         frames: timeline.frames, audioTracks: timeline.audio, fps: 30,
         aspectRatio: '16:9', width: 1920, height: 1080, title: script.title, subtitles: true,
       });
@@ -247,7 +248,7 @@ export default function AutoPilotPage() {
       runningRef.current.delete(schedule.id);
       setActiveSchedule(null);
     }
-  }, [setResearch, setAnalysis, setIdeas, selectIdea, setScript, setThumbnail, setVoiceover, setImage, setVideo, setUpload, browserExport, updateRun]);
+  }, [setResearch, setAnalysis, setIdeas, selectIdea, setScript, setThumbnail, setVoiceover, setImage, setVideo, setUpload, exportVideo, updateRun]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<ExtMessage>) => {
