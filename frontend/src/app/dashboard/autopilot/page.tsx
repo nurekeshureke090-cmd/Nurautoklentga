@@ -72,7 +72,9 @@ export default function AutoPilotPage() {
   const [activePhase, setActivePhase] = useState('');
   const [activeSchedule, setActiveSchedule] = useState<string | null>(null);
   const runningRef = useRef(new Set<string>());
+  const runsRef = useRef(runs);
   const phaseRef = useRef('');
+  useEffect(() => { runsRef.current = runs; }, [runs]);
 
   const send = useCallback((payload: Record<string, unknown>) => {
     window.postMessage({ source: PAGE_SOURCE, ...payload }, window.location.origin);
@@ -86,7 +88,7 @@ export default function AutoPilotPage() {
     setActivePhase(message);
   }, [send]);
 
-  const runScheduled = useCallback(async (schedule: Schedule, knownRuns: Record<string, RunState> = runs) => {
+  const runScheduled = useCallback(async (schedule: Schedule, knownRuns: Record<string, RunState> = runsRef.current) => {
     if (!schedule?.id || !schedule.lastTriggeredAt || runningRef.current.has(schedule.id)) return;
     const previous = knownRuns[schedule.id];
     if (previous?.triggeredAt === schedule.lastTriggeredAt && ['completed', 'failed', 'needs_attention'].includes(previous.status)) {
@@ -242,7 +244,7 @@ export default function AutoPilotPage() {
       runningRef.current.delete(schedule.id);
       setActiveSchedule(null);
     }
-  }, [runs, setResearch, setAnalysis, setIdeas, selectIdea, setScript, setThumbnail, setVoiceover, setImage, setVideo, setUpload, browserExport, updateRun]);
+  }, [setResearch, setAnalysis, setIdeas, selectIdea, setScript, setThumbnail, setVoiceover, setImage, setVideo, setUpload, browserExport, updateRun]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<ExtMessage>) => {
