@@ -149,6 +149,36 @@ export default function ResearchPage() {
           </div>
         )}
 
+        {result.source === 'channel' && (
+          <div className="card space-y-4">
+            <div>
+              <p className="section-eyebrow">Tekshirilgan video namunasi</p>
+              <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+                O‘z kanalingiz: {result.channelVideos?.length ?? 0} ta · O‘xshash ommaviy videolar: {result.videos?.length ?? 0} ta · Topilgan kanallar: {result.competitors.length} ta
+              </p>
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-white">Kanalingizdagi oxirgi videolar</p>
+              {(result.channelVideos ?? []).slice(0, 10).map((video) => (
+                <a key={video.videoId} href={`https://www.youtube.com/watch?v=${video.videoId}`} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.03] px-3 py-2 hover:bg-white/[0.06]">
+                  <span className="min-w-0 truncate text-xs text-[var(--text-secondary)]">{video.title}</span>
+                  <span className="shrink-0 text-[11px] text-cyan-300">{video.viewCount.toLocaleString()} views</span>
+                </a>
+              ))}
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-white">O‘xshash kanallardan topilgan videolar</p>
+              {(result.videos ?? []).slice(0, 10).map((video) => (
+                <a key={video.videoId} href={`https://www.youtube.com/watch?v=${video.videoId}`} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.03] px-3 py-2 hover:bg-white/[0.06]">
+                  <span className="min-w-0 truncate text-xs text-[var(--text-secondary)]">{video.title} <span className="text-[var(--text-tertiary)]">· {video.channelTitle}</span></span>
+                  <span className="shrink-0 text-[11px] text-cyan-300">{video.viewCount.toLocaleString()} views</span>
+                </a>
+              ))}
+            </div>
+            <p className="text-[11px] text-[var(--text-tertiary)]">Eng ko‘p ko‘rilgan 3 ta o‘xshash videoning ochiq subtitrlari mavjud bo‘lsa, matni AI tahliliga qo‘shiladi.</p>
+          </div>
+        )}
+
         {result.insights && <NicheInsights insights={result.insights} />}
 
         {result.keywords.length > 0 && (
