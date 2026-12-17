@@ -301,7 +301,6 @@ export default function AutoPilotPage() {
   };
   const remove = (id: string) => send({ type: 'AUTOPILOT_DELETE', requestId: makeId(), id });
   const retry = (id: string) => { setError(''); setNotice('Qayta ishga tushirish so‘rovi yuborildi…'); send({ type: 'AUTOPILOT_RETRY', scheduleId: id }); };
-  const retry = (id: string) => { setError(''); setNotice('Qayta ishga tushirish so‘rovi yuborildi…'); send({ type: 'AUTOPILOT_RETRY', scheduleId: id }); };
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
