@@ -547,7 +547,8 @@ export class YouTubeController {
         return;
       }
 
-      const maxResults = parseInt((req.query.maxResults as string) || "10", 10);
+      const requested = parseInt((req.query.maxResults as string) || "50", 10);
+      const maxResults = Number.isFinite(requested) ? Math.max(1, Math.min(50, requested)) : 50;
       const videos = await youtubeService.getVideos(user.id, maxResults);
 
       res.status(200).json({
