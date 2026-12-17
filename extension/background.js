@@ -988,10 +988,95 @@ async function runPavoJob(jobId, items, opts, emit) {
   }
 }
 
+
+/* ---------- AutoPilot local scheduler ---------- */
+const AUTOPILOT_KEY = 'nurautoAutoPilotSchedules';
+const AUTOPILOT_ALARM_PREFIX = 'nurauto-autopilot:';
+
+async function getAutoPilotSchedules() {
+  const data = await chrome.storage.local.get(AUTOPILOT_KEY);
+  return Array.isArray(data[AUTOPILOT_KEY]) ? data[AUTOPILOT_KEY] : [];
+}
+async function saveAutoPilotSchedules(items) {
+  await chrome.storage.local.set({ [AUTOPILOT_KEY]: items });
+}
+function nextAutoPilotTime(timestamp, repeat) {
+  if (repeat === 'daily') return timestamp + 86400000;
+  if (repeat === 'weekly') return timestamp + 7 * 86400000;
+  return null;
+}
+async function scheduleAutoPilot(item) {
+  await chrome.alarms.clear(AUTOPILOT_ALARM_PREFIX + item.id);
+  if (item.enabled && Number.isFinite(item.runAt) && item.runAt > Date.now()) {
+    chrome.alarms.create(AUTOPILOT_ALARM_PREFIX + item.id, { when: item.runAt });
+  }
+}
+async function deliverAutoPilotWake(schedule) {
+  const targetUrl = 'https://nurautoklentga.vercel.app/dashboard/autopilot?scheduled=' + encodeURIComponent(schedule.id);
+  const tabs = await chrome.tabs.query({ url: ['https://nurautoklentga.vercel.app/dashboard/*'] });
+  let tab = tabs.find(t => (t.url || '').includes('/dashboard/autopilot'));
+  if (!tab) tab = await chrome.tabs.create({ url: targetUrl, active: false });
+  else await chrome.tabs.update(tab.id, { url: targetUrl, active: false });
+  if (tab.id !== undefined) {
+    // Bridge content script forwards this event to the dashboard after it loads.
+    setTimeout(() => chrome.tabs.sendMessage(tab.id, { type: 'AUTOPILOT_DUE', schedule }).catch(() => null), 2500);
+  }
+}
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (!alarm.name.startsWith(AUTOPILOT_ALARM_PREFIX)) return;
+  const id = alarm.name.slice(AUTOPILOT_ALARM_PREFIX.length);
+  const schedules = await getAutoPilotSchedules();
+  const index = schedules.findIndex(s => s.id === id && s.enabled);
+  if (index < 0) return;
+  const current = schedules[index];
+  const next = nextAutoPilotTime(Date.now(), current.repeat);
+  schedules[index] = {
+    ...current,
+    lastTriggeredAt: Date.now(),
+    ...(next ? { runAt: next } : { enabled: false })
+  };
+  await saveAutoPilotSchedules(schedules);
+  if (next) await scheduleAutoPilot(schedules[index]);
+  await deliverAutoPilotWake(current);
+});
+
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'nurauto') return;
 
   port.onMessage.addListener(async (msg) => {
+
+    if (msg?.type === 'AUTOPILOT_LIST' || msg?.type === 'AUTOPILOT_SAVE' || msg?.type === 'AUTOPILOT_DELETE') {
+      if (!trustedSiteSender(port)) return;
+      const emit = (payload) => { try { port.postMessage({ ...payload, requestId: msg.requestId }); } catch {} };
+      try {
+        const items = await getAutoPilotSchedules();
+        if (msg.type === 'AUTOPILOT_LIST') { emit({ type: 'AUTOPILOT_LIST_RESULT', schedules: items }); return; }
+        if (msg.type === 'AUTOPILOT_DELETE') {
+          const id = String(msg.id || '');
+          await chrome.alarms.clear(AUTOPILOT_ALARM_PREFIX + id);
+          await saveAutoPilotSchedules(items.filter(s => s.id !== id));
+          emit({ type: 'AUTOPILOT_SAVED', schedules: await getAutoPilotSchedules() });
+          return;
+        }
+        const input = msg.schedule || {};
+        const id = typeof input.id === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(input.id) ? input.id : '';
+        const runAt = Number(input.runAt);
+        const repeat = ['once', 'daily', 'weekly'].includes(input.repeat) ? input.repeat : 'once';
+        const title = typeof input.title === 'string' ? input.title.trim().slice(0, 100) : 'YouTube video';
+        if (!id || !Number.isFinite(runAt) || runAt <= Date.now() || runAt > Date.now() + 366 * 86400000) {
+          emit({ type: 'AUTOPILOT_ERROR', error: 'Vaqt noto‘g‘ri yoki kelajakdagi 1 yil ichida emas.' }); return;
+        }
+        const entry = { id, title: title || 'YouTube video', runAt, repeat, enabled: true, updatedAt: Date.now() };
+        const nextItems = [...items.filter(s => s.id !== id), entry].slice(-50);
+        await saveAutoPilotSchedules(nextItems);
+        await scheduleAutoPilot(entry);
+        emit({ type: 'AUTOPILOT_SAVED', schedules: nextItems });
+      } catch (error) {
+        emit({ type: 'AUTOPILOT_ERROR', error: error?.message || 'Jadval saqlanmadi.' });
+      }
+      return;
+    }
+
     if (msg?.type === 'PING') {
       port.postMessage({ type: 'PONG', version: chrome.runtime.getManifest().version });
       return;
