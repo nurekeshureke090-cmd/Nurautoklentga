@@ -6,13 +6,13 @@ import { usePipeline } from '@/context/PipelineContext';
 import { useMp4Export } from '@/components/montage/useMp4Export';
 import { aiApi, audioApi, imageApi, imageFileUrl, scriptApi, thumbnailApi, uploadApi, videoIdeasApi, youtubeApi, audioFileUrl } from '@/lib/api';
 import { getChannelResearch } from '@/lib/youtube/channel-research';
-import { runFlow, pingExtension, DEFAULT_FLOW_HEADER, DEFAULT_FLOW_BATCH_RULE, flowHeaderForTitle, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
-import { assembleFlowMasterPrompt, defaultFlowStyleForNiche } from '@/lib/flow-template-preset';
+import { runFlow, pingExtension, DEFAULT_FLOW_HEADER, DEFAULT_FLOW_BATCH_RULE, flowHeaderForTitle, defaultFlowStyleForNiche, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
+import { assembleFlowMasterPrompt } from '@/lib/flow-template-preset';
 import { buildFlowResults } from '@/lib/flow-media-results';
 import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature } from '@/lib/synchronized-timeline';
 import { defaultGeminiVoiceId } from '@/lib/gemini-tts';
 import { researchNicheId } from '@/lib/research-niche';
-import type { AudioLanguageCode, PrivacyStatus, Script, VideoUploadResponse } from '@/types';
+import type { AudioLanguageCode, PrivacyStatus, Script, Thumbnail, VideoUploadResponse } from '@/types';
 
 type Repeat = 'once' | 'daily' | 'weekly';
 type RunState = { status: 'queued'|'running'|'completed'|'failed'|'needs_attention'; phase: string; message: string; updatedAt: number; triggeredAt?: number; uploadUrl?: string };
@@ -135,7 +135,7 @@ export default function AutoPilotPage() {
       setScript(script);
 
       progress('thumbnail', 'Video metadata va muqova konsepsiyasi tayyorlanmoqda…');
-      let thumbnail = null;
+      let thumbnail: Thumbnail | null = null;
       try {
         const thumbResult = await thumbnailApi.generate(idea, research, aiResult.analysis);
         thumbnail = thumbResult.thumbnail;
