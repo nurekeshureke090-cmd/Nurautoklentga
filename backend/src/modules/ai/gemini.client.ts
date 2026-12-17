@@ -328,8 +328,9 @@ export function freeAiPresets(): Array<{ key: string; model: string; note: strin
 }
 
 /**
- * Uchinchi (oxirgi) zaxira: Pollinations matn API — kalitsiz va bepul.
- * Faqat Gemini ham, Groq ham bo'lmaganda ishlatiladi (sifat pastroq).
+ * Uchinchi (oxirgi) zaxira: Pollinations matn API.
+ * Yangi Gateway API uchun POLLINATIONS_API_KEY ishlatiladi; kalit bo'lmasa
+ * Classic endpoint eski o'rnatishlar bilan moslik uchun saqlanadi.
  */
 export async function pollinationsText(
   systemPrompt: string,
@@ -340,78 +341,81 @@ export async function pollinationsText(
     throw new Error("Bepul matn zaxirasi o'chirilgan (FREE_TEXT_FALLBACK=false)");
   }
 
-  let res: Response;
-  try {
-    res = await fetch(options.plainText ? 'https://text.pollinations.ai/' : 'https://text.pollinations.ai/openai', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      signal: AbortSignal.timeout(options.timeoutMs ?? (options.retryRateLimit === false ? 25_000 : 120_000)),
-      body: JSON.stringify({
-        model: process.env.FREE_TEXT_MODEL || 'openai-fast',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: options.temperature ?? 0.7,
-        max_tokens: options.maxOutputTokens ?? 4096,
-        referrer: 'nurauto',
-      }),
-    });
-  } catch (err) {
-    throw new Error(
-      `Bepul matn xizmatiga ulanib bo'lmadi (${err instanceof Error ? err.message : String(err)})`,
-    );
-  }
+  const apiKey = (process.env.POLLINATIONS_API_KEY ?? '').trim();
+  const useGateway = Boolean(apiKey);
+  const endpoint = useGateway
+    ? 'https://gen.pollinations.ai/v1/chat/completions'
+    : options.plainText
+      ? 'https://text.pollinations.ai/'
+      : 'https://text.pollinations.ai/openai';
+  const requestBody = {
+    model: useGateway
+      ? ((process.env.POLLINATIONS_MODEL ?? '').trim() || 'openai/gpt-5.4-nano')
+      : ((process.env.FREE_TEXT_MODEL ?? '').trim() || 'openai-fast'),
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+    temperature: options.temperature ?? 0.7,
+    max_tokens: options.maxOutputTokens ?? 4096,
+    ...(useGateway ? {} : { referrer: 'nurauto' }),
+  };
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (useGateway) headers.authorization = `Bearer ${apiKey}`;
 
-  // Bepul tarifda IP boshiga ~45 soniyada 1 so'rov (402/429), xizmat band
-  // bo'lsa 503. Server aytgan vaqtni kutib bir marta qayta urinamiz — shoshilinch emas, lekin
-  // aks holda ketma-ket chaqiruvlarning ikkinchisi doim yiqilardi.
-  if (options.retryRateLimit !== false && (res.status === 402 || res.status === 429 || res.status === 503)) {
-    const body = await res.clone().text().catch(() => '');
-    const m = /retry\s+after\s+(\d+)\s*s/i.exec(body);
-    const wait = Math.min(m ? Number(m[1]) : 45, 90) * 1000;
-
-    logger.info('Bepul matn limiti — kutilmoqda', { soniya: Math.round(wait / 1000) });
-    await new Promise((r) => setTimeout(r, wait + 1500));
-
+  const send = async (timeoutMs: number): Promise<Response> => {
     try {
-      res = await fetch('https://text.pollinations.ai/openai', {
+      return await fetch(endpoint, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        signal: AbortSignal.timeout(120_000),
-        body: JSON.stringify({
-          model: process.env.FREE_TEXT_MODEL || 'openai-fast',
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-          temperature: options.temperature ?? 0.7,
-          max_tokens: options.maxOutputTokens ?? 4096,
-          referrer: 'nurauto',
-        }),
+        headers,
+        signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify(requestBody),
       });
     } catch (err) {
       throw new Error(
-        `Bepul matn xizmatiga ulanib bo'lmadi (${err instanceof Error ? err.message : String(err)})`,
+        `Pollinations'ga ulanib bo'lmadi (${err instanceof Error ? err.message : String(err)})`,
       );
     }
+  };
+
+  let res = await send(options.timeoutMs ?? (options.retryRateLimit === false ? 25_000 : 120_000));
+
+  // Classic public endpoint may ask callers to wait after a shared-IP rate limit.
+  // Gateway API errors are returned immediately so an invalid key/balance is visible.
+  if (!useGateway && options.retryRateLimit !== false && (res.status === 402 || res.status === 429 || res.status === 503)) {
+    const body = await res.clone().text().catch(() => '');
+    const m = /retry\s+after\s+(\d+)\s*s/i.exec(body);
+    const wait = Math.min(m ? Number(m[1]) : 45, 90) * 1000;
+    logger.info('Pollinations Classic limiti — kutilmoqda', { soniya: Math.round(wait / 1000) });
+    await new Promise((resolve) => setTimeout(resolve, wait + 1500));
+    res = await send(120_000);
   }
 
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`Bepul matn xizmati ${res.status}: ${body.slice(0, 160)}`);
+    const detail = body.replace(/\s+/g, ' ').slice(0, 240);
+    if (useGateway && (res.status === 401 || res.status === 403)) {
+      throw new Error(`Pollinations API kaliti yaroqsiz yoki ruxsati yo'q (${res.status}). Vercel Environment Variables ichida POLLINATIONS_API_KEY ni tekshiring.`);
+    }
+    if (useGateway && res.status === 402) {
+      throw new Error('Pollinations API balans/budget yetarli emas (402). Pollinations hisobidagi limitni tekshiring.');
+    }
+    throw new Error(`Pollinations API ${res.status}: ${detail || res.statusText}`);
   }
 
   const raw = (await res.text()).trim();
-  let text = raw;
+  if (!raw) throw new Error('Pollinations bo\'sh javob qaytardi');
+
   try {
     const json = JSON.parse(raw) as {
       choices?: Array<{ message?: { content?: string } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
     };
-    if (json.choices?.[0]?.message?.content) {
-      text = json.choices[0].message.content;
-      logger.info('Pollinations matn (bepul) ishlatildi', {
+    const text = json.choices?.[0]?.message?.content?.trim();
+    if (text) {
+      logger.info('Pollinations matn ishlatildi', {
+        mode: useGateway ? 'gateway' : 'classic',
+        model: requestBody.model,
         tokens: json.usage?.total_tokens ?? 0,
       });
       return {
@@ -425,12 +429,14 @@ export async function pollinationsText(
       };
     }
   } catch {
-    // sof matn javobi — pastda qaytariladi
+    // Classic endpoint ba'zan sof matn qaytaradi.
   }
 
-  if (!text) throw new Error('Bepul matn xizmati bo\'sh javob qaytardi');
-  logger.info('Pollinations matn (bepul) ishlatildi');
-  return { text, provider: 'pollinations' };
+  if (useGateway) {
+    throw new Error('Pollinations Gateway OpenAI formatida javob qaytarmadi (choices[0].message.content topilmadi).');
+  }
+  logger.info('Pollinations Classic sof matn javobi ishlatildi');
+  return { text: raw, provider: 'pollinations' };
 }
 
 /** Qaysi provayder ishlatilmoqda (UI/diagnostika uchun) */
@@ -696,7 +702,7 @@ export class GeminiClient {
       }
 
       // 4) Oxirgi zaxira: Pollinations (kalitsiz)
-      if (reason.includes('GEMINI_API_KEY') || reason.includes('not configured') || shouldFallbackToGroq(error)) {
+      if (options.pollinationsPrompt || reason.includes('GEMINI_API_KEY') || reason.includes('not configured') || shouldFallbackToGroq(error)) {
         logger.warn('Bepul Pollinations matn zaxirasi ishlatiladi');
         const compact = options.pollinationsPrompt;
         return pollinationsText(compact?.systemPrompt ?? systemPrompt, compact?.userPrompt ?? userPrompt, {
