@@ -38,7 +38,13 @@ export default function AutoPilotPage() {
         refresh();
       }
       if (msg.type === 'DISCONNECTED') setConnected(false);
-      if (msg.type === 'AUTOPILOT_LIST_RESULT' || msg.type === 'AUTOPILOT_SAVED') setSchedules(msg.schedules || []);
+      if (msg.type === 'AUTOPILOT_LIST_RESULT' || msg.type === 'AUTOPILOT_SAVED') {
+        const list = msg.schedules || [];
+        setSchedules(list);
+        const scheduledId = new URLSearchParams(window.location.search).get('scheduled');
+        const due = scheduledId ? list.find(item => item.id === scheduledId) : undefined;
+        if (due?.lastTriggeredAt) setNotice(`Jadval ishga tushish vaqtiga yetdi: ${due.title} · ${formatDate(due.lastTriggeredAt)}. Hozircha worker uyg‘otish signali qayd etildi.`);
+      }
       if (msg.type === 'AUTOPILOT_ERROR') setError(msg.error || 'AutoPilot xatosi');
       if (msg.type === 'AUTOPILOT_DUE') setNotice(`Jadval vaqti keldi: ${msg.schedule?.title || 'video'} — ${formatDate(Date.now())}. AutoPilot ishga tushish signali qabul qilindi.`);
     };
