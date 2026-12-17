@@ -155,7 +155,7 @@ Do not include any markdown, explanations, or additional text. Only valid JSON.`
 
   private buildUserPrompt(research: ResearchResult): string {
     const topVideos = research.videos
-      .slice(0, 50)
+      .slice(0, 100)
       .map((v: any) => 
         `- "${v.title.slice(0, 120)}" (${v.viewCount} lifetime views; published ${v.publishedAt})`
       )
