@@ -17,7 +17,7 @@ import type { AudioLanguageCode, PrivacyStatus, Script, Thumbnail, VideoUploadRe
 type Repeat = 'once' | 'daily' | 'weekly';
 type RunState = { status: 'queued'|'running'|'completed'|'failed'|'needs_attention'; phase: string; message: string; updatedAt: number; triggeredAt?: number; uploadUrl?: string };
 type Settings = { durationMinutes: number; language: AudioLanguageCode; shotsPerPart: number; privacyStatus: PrivacyStatus; voice: string; autoUpload: boolean };
-type Schedule = { id: string; title: string; runAt: number; repeat: Repeat; enabled: boolean; lastTriggeredAt?: number; settings: Settings };
+type Schedule = { id: string; title: string; runAt: number; repeat: Repeat; enabled: boolean; lastTriggeredAt?: number; channelId: string; settings: Settings };
 type ExtMessage = { source: string; type: string; requestId?: string; version?: string; schedules?: Schedule[]; schedule?: Schedule; runs?: Record<string, RunState>; scheduleId?: string; run?: RunState; error?: string; uploadUrl?: string };
 
 const PAGE_SOURCE = 'nurauto';
@@ -61,6 +61,8 @@ export default function AutoPilotPage() {
   const browserExport = useMp4Export();
   const [connected, setConnected] = useState(false);
   const [version, setVersion] = useState('');
+  const [channelId, setChannelId] = useState('');
+  const [channelName, setChannelName] = useState('');
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [runs, setRuns] = useState<Record<string, RunState>>({});
   const [title, setTitle] = useState('NurAuto video');
@@ -113,6 +115,7 @@ export default function AutoPilotPage() {
       progress('preflight', 'YouTube kanali, OAuth ruxsati va Chrome worker tekshirilmoqda…');
       const uploadChannel = await youtubeApi.getChannel();
       if (!uploadChannel?.channelId) throw new Error('YouTube upload uchun kanal server OAuth orqali ulanmagan. YouTube bo‘limida kanalni qayta ulang va youtube.upload ruxsatini bering.');
+      if (schedule.channelId && uploadChannel.channelId !== schedule.channelId) throw new Error('Jadval yaratilgan YouTube kanali hozirgi ulangan kanaldan farq qiladi. To‘g‘ri kanalni qayta ulang.');
       if (!(await pingExtension(5000))) throw new Error('NurAuto Chrome kengaytmasi topilmadi. Kengaytmani yoqing va AutoPilot sahifasini yangilang.');
 
       progress('research', 'Kanalning oxirgi videolari va o‘xshash kanallar tahlil qilinmoqda…');
@@ -275,6 +278,7 @@ export default function AutoPilotPage() {
     window.addEventListener('message', onMessage);
     send({ type: 'PING' });
     refresh();
+    youtubeApi.getChannel().then(channel => { setChannelId(channel.channelId); setChannelName(channel.channelName); }).catch(() => { setChannelId(''); setChannelName(''); });
     return () => window.removeEventListener('message', onMessage);
   }, [refresh, runScheduled, send]);
 
@@ -290,8 +294,9 @@ export default function AutoPilotPage() {
   const save = () => {
     setError(''); setNotice('');
     const runAt = new Date(when).getTime();
+    if (!channelId) { setError('Avval YouTube bo‘limida upload ruxsati bilan kanalni ulang.'); return; }
     if (!Number.isFinite(runAt) || runAt <= Date.now() + 30_000) { setError('Boshlanish vaqtini kamida 30 soniya keyinga belgilang.'); return; }
-    send({ type: 'AUTOPILOT_SAVE', requestId: makeId(), schedule: { id: makeId(), title, runAt, repeat, settings } });
+    send({ type: 'AUTOPILOT_SAVE', requestId: makeId(), schedule: { id: makeId(), title, runAt, repeat, channelId, settings } });
   };
   const remove = (id: string) => send({ type: 'AUTOPILOT_DELETE', requestId: makeId(), id });
   const retry = (id: string) => { setError(''); setNotice('Qayta ishga tushirish so‘rovi yuborildi…'); send({ type: 'AUTOPILOT_RETRY', scheduleId: id }); };
@@ -313,6 +318,7 @@ export default function AutoPilotPage() {
 
       <div className="card space-y-4">
         <div className="flex items-center gap-2 text-white"><CalendarClock size={18}/><h2 className="font-bold">Avtomatik video jadvali</h2></div>
+        <p className="text-xs text-[var(--text-secondary)]">YouTube kanali: <strong className="text-white">{channelName || 'Ulanmagan — YouTube bo‘limida ulang'}</strong></p>
         <label className="block text-xs text-[var(--text-secondary)]">Jadval nomi
           <input value={title} onChange={e=>setTitle(e.target.value)} maxLength={100} className="mt-1 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-3 text-sm text-white"/>
         </label>
@@ -347,7 +353,7 @@ export default function AutoPilotPage() {
           </label>
         </div>
         <label className="flex items-center gap-2 text-sm text-white"><input type="checkbox" checked={settings.autoUpload} onChange={e=>setSettings(s=>({...s,autoUpload:e.target.checked}))}/> Video tayyor bo‘lgach YouTube’ga avtomatik yuklash</label>
-        <button disabled={!connected || !!activeSchedule} onClick={save} className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-40">Jadvalni saqlash</button>
+        <button disabled={!connected || !channelId || !!activeSchedule} onClick={save} className="btn btn-primary disabled:cursor-not-allowed disabled:opacity-40">Jadvalni saqlash</button>
         {error && <p className="rounded-xl border border-red-400/20 bg-red-400/5 p-3 text-sm text-red-300">{error}</p>}
         {notice && <p className="rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-3 text-sm text-cyan-200">{notice}</p>}
         {activeSchedule && <div className="flex items-center gap-2 rounded-xl border border-cyan-400/20 bg-cyan-400/5 p-3 text-sm text-cyan-200"><Loader2 size={16} className="animate-spin"/>{activePhase || 'AutoPilot ishlamoqda…'}</div>}
