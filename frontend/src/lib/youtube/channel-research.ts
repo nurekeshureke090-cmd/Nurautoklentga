@@ -10,7 +10,7 @@ const STOP_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this',
 /** Channel-only evidence. It is not competitor or market research. */
 export function buildChannelResearch(channel: { channelId: string; channelName: string }, videos: YouTubeVideo[], related: RelatedYouTubeVideo[] = [], transcripts: Array<{ videoId: string; title: string; language: string | null; text: string }> = []): ResearchResult {
   const useful = videos.filter(v => v.id && v.title.trim()).slice(0, 50);
-  const marketVideos = related.filter(v => v.id && v.title.trim()).slice(0, 100);
+  const marketVideos = related.filter(v => v.id && v.title.trim()).slice(0, 150);
   if (!useful.length) throw new Error("Kanalingizda tahlil uchun ochiq videolar topilmadi. Avval kamida bitta ochiq video joylang.");
 
   const counts = new Map<string, number>();
@@ -41,7 +41,7 @@ export function buildChannelResearch(channel: { channelId: string; channelName: 
       const sample = marketVideos.filter(v => v.channelId === id);
       return { channelId: id, channelName: sample[0]?.channelTitle ?? id, averageViews: Math.round(sample.reduce((s, v) => s + v.viewCount, 0) / sample.length), totalVideos: sample.length, uploadFrequency: 'Qidiruv namunasi' };
     }).sort((a, b) => b.averageViews - a.averageViews).slice(0, 10),
-    videoTranscripts: transcripts.filter(t => t.text).slice(0, 3),
+    videoTranscripts: transcripts.filter(t => t.text).slice(0, 8),
     channelVideos: useful.map(v => ({ videoId: v.id, title: v.title, description: v.description, publishedAt: v.publishedAt, channelId: channel.channelId, channelTitle: channel.channelName, viewCount: v.viewCount, likeCount: v.likeCount, commentCount: v.commentCount, duration: v.duration, thumbnail: v.thumbnail })),
     videos: marketVideos.map(v => ({ videoId: v.id, title: v.title, description: v.description, publishedAt: v.publishedAt, channelId: v.channelId, channelTitle: v.channelTitle, viewCount: v.viewCount, likeCount: v.likeCount, commentCount: v.commentCount, duration: v.duration, thumbnail: v.thumbnail })),
     generatedAt: new Date().toISOString(),
@@ -58,11 +58,11 @@ export async function getChannelResearch(): Promise<ResearchResult> {
       .filter(w => !STOP_WORDS.has(w));
     const counts = new Map<string, number>();
     for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
-    const seeds = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([word]) => word);
-    const queries = seeds.length >= 2 ? [seeds.slice(0, 3).join(' '), seeds.slice(3, 6).join(' ') || seeds.slice(0, 2).join(' ')] : [channel.channelName];
+    const seeds = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 9).map(([word]) => word);
+    const queries = seeds.length >= 3 ? [seeds.slice(0, 3).join(' '), seeds.slice(3, 6).join(' ') || seeds.slice(0, 3).join(' '), seeds.slice(6, 9).join(' ') || seeds.slice(0, 3).join(' ')] : [channel.channelName];
     let related: RelatedYouTubeVideo[] = [];
     try { related = await fetchRelatedVideos(token.accessToken, channel.channelId, queries); } catch { /* Keep own-channel analysis available if public search quota is unavailable. */ }
-    const transcriptTargets = [...videos.slice(0, 2), ...related.slice(0, 3)];
+    const transcriptTargets = [...videos.slice(0, 3), ...related.slice(0, 5)];
     const transcripts = await Promise.all(transcriptTargets.map(async (video) => {
       try {
         const result = await fetchTranscript(video.id);
