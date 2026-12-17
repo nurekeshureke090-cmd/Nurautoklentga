@@ -113,7 +113,7 @@ Own channel videos (${(research.channelVideos ?? []).length}):
 ${ownVideos}
 Related public videos (${Math.min(research.videos.length, 100)}):
 ${videos}
-Available public captions (up to 3 related videos):
+Available public captions (up to 5 videos):
 ${transcriptEvidence || 'No captions available.'}
 Return concise valid JSON only: {"marketSummary":"","successfulPatterns":[""],"avoidPatterns":[""],"contentGaps":[""],"recommendedDirection":"","audienceProfile":"unknown if unsupported","confidence":0}. Distinguish observations from hypotheses and identify the next practical action without inventing metrics.`;
   }
