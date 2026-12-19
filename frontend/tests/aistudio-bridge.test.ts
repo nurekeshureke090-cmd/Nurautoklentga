@@ -16,10 +16,13 @@ function load(speak: (msg: any) => any) {
   const spoken: any[] = [];
   const activated: number[] = [];
   const tab = { id: 9, status: 'complete', url: 'https://aistudio.google.com/generate-speech' };
+  const windows: any[] = [];
   const chrome = {
-    runtime: { onConnect: { addListener: (f: any) => (listeners.connect = f) }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: '1.8.0' }) },
+    runtime: { onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, onConnect: { addListener: (f: any) => (listeners.connect = f) }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: '1.8.0' }) },
     storage: { local: { get: async () => ({}), set: async () => {} } },
+    alarms: { onAlarm: { addListener: () => {} } },
     scripting: { executeScript: async () => [] },
+    windows: { create: async (options: any) => { windows.push(options); return { id: 50, tabs: [tab] }; } },
     tabs: {
       query: async () => [tab], get: async () => tab, create: async () => tab,
       update: async (id: number) => { activated.push(id); return tab; },
@@ -40,11 +43,11 @@ function load(speak: (msg: any) => any) {
     await port.handler(msg);
     return out;
   };
-  return { run, spoken, activated };
+  return { run, spoken, activated, windows };
 }
 
 test('manifest injects the AI Studio agent', () => {
-  assert.ok(MANIFEST.version >= '1.8.0');
+  assert.ok(Number(MANIFEST.version.split('.')[1]) >= 8);
   assert.ok(MANIFEST.host_permissions.includes('https://aistudio.google.com/*'));
   assert.ok(MANIFEST.content_scripts.some((c: any) => c.matches.includes('https://aistudio.google.com/*') && c.js.includes('aistudio-agent.js')));
 });
@@ -78,4 +81,28 @@ test('quota error waits and retries; other errors stop with the page diagnostics
   const bad = await c.run('https://nurautoklentga.vercel.app/', { type: 'TTS_START', jobId: 'tts-5', voice: 'Kore', items: [{ id: '0', text: 'hi' }] });
   assert.equal(bad.at(-1).type, 'TTS_ERROR');
   assert.match(bad.at(-1).error, /Matn maydoni topilmadi/);
+});
+
+
+test('background speech uses an owned minimized window without activating user tabs', async () => {
+  const b = load(() => ({ ok: true, base64: 'UklGRg==' }));
+  const out = await b.run('https://nurautoklentga.vercel.app/', { type: 'TTS_START', jobId: 'tts-background-1', voice: 'Charon', background: true, items: [{id:'0',text:'history'}] });
+  assert.equal(out.at(-1).type, 'TTS_DONE');
+  assert.equal(b.windows.length,1);
+  assert.equal(b.windows[0].state,'minimized');
+  assert.equal(b.windows[0].focused,false);
+  assert.deepEqual(b.activated,[]);
+});
+
+test('concurrent speech jobs are rejected rather than changing an active job', async () => {
+  let complete:((v:any)=>void) | undefined;
+  const b=load(()=>new Promise(resolve=>{complete=resolve;}));
+  const first=b.run('https://nurautoklentga.vercel.app/',{type:'TTS_START',jobId:'tts-busy-a',background:true,voice:'Charon',items:[{id:'0',text:'first'}]});
+  for(let i=0;i<30 && !complete;i++) await new Promise(r=>setTimeout(r,2));
+  assert.ok(complete);
+  const second=await b.run('https://nurautoklentga.vercel.app/',{type:'TTS_START',jobId:'tts-busy-b',background:true,voice:'Charon',items:[{id:'0',text:'second'}]});
+  assert.equal(second.at(-1).type,'TTS_ERROR');
+  assert.match(second.at(-1).error,/Boshqa AI Studio/);
+  complete!({ok:true,base64:'UklGRg=='});
+  assert.equal((await first).at(-1).type,'TTS_DONE');
 });

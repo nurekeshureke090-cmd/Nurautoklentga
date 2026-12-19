@@ -10,6 +10,12 @@ import { extensionVersion } from '@/lib/flow-extension';
 import { GEMINI_STYLES, type GeminiStyle } from '@/lib/gemini-tts';
 
 export const AISTUDIO_BRIDGE_VERSION = '1.8.0';
+export const AISTUDIO_BACKGROUND_BRIDGE_VERSION = '1.13.0';
+export const AISTUDIO_BACKGROUND_ZIP = `/extension/nurauto-flow-extension-v${AISTUDIO_BACKGROUND_BRIDGE_VERSION}.zip`;
+export function aiStudioBackgroundReady(): boolean {
+  const v = extensionVersion();
+  return !!v && /^\d+\.\d+\.\d+$/.test(v) && versionAtLeast(v, AISTUDIO_BACKGROUND_BRIDGE_VERSION);
+}
 
 function versionAtLeast(version: string, min: string): boolean {
   const a = version.split('.').map(Number), b = min.split('.').map(Number);
@@ -45,15 +51,26 @@ function b64ToBytes(b64: string): Uint8Array {
  */
 export function aiStudioSpeak(
   items: Array<{ id: string; text: string }>,
-  opts: { voice: string; style?: GeminiStyle | string; onProgress?: (msg: string, done: number, total: number) => void; onItem?: (a: AiStudioAudio) => void; signal?: AbortSignal },
+  opts: { voice: string; style?: GeminiStyle | string; background?: boolean; onProgress?: (msg: string, done: number, total: number) => void; onItem?: (a: AiStudioAudio) => void; signal?: AbortSignal },
 ): Promise<AiStudioAudio[]> {
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined') { reject(new Error('Brauzer kerak.')); return; }
     if (!aiStudioBridgeReady()) { reject(new Error(aiStudioBridgeMessage())); return; }
+    if (opts.background && !aiStudioBackgroundReady()) { reject(new Error(`Fonda ovoz uchun NurAuto kengaytmasi v${AISTUDIO_BACKGROUND_BRIDGE_VERSION} kerak.`)); return; }
     const jobId = `tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const style = opts.style ? ((GEMINI_STYLES as Record<string, string>)[opts.style] ?? opts.style) : GEMINI_STYLES.narrator;
     const got: AiStudioAudio[] = [];
+    let settled = false;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const armTimeout = () => {
+      if (!opts.background) return;
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => finish(new Error('AI Studio javobi kelmadi. Oynadagi natijani tekshiring; so‘rov avtomatik takrorlanmadi.')), 600_000);
+    };
     const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      if (idleTimer) clearTimeout(idleTimer);
       window.removeEventListener('message', onMessage);
       opts.signal?.removeEventListener('abort', onAbort);
       if (err) reject(err); else resolve(got);
@@ -66,6 +83,7 @@ export function aiStudioSpeak(
       if (event.source !== window) return;
       const d = event.data as { source?: string; jobId?: string; type?: string; [k: string]: unknown };
       if (!d || d.source !== 'nurauto-ext' || d.jobId !== jobId) return;
+      armTimeout();
       if (d.type === 'TTS_PROGRESS') opts.onProgress?.(String(d.message ?? ''), Number(d.done) || 0, Number(d.total) || items.length);
       else if (d.type === 'TTS_ITEM' && typeof d.base64 === 'string' && typeof d.id === 'string') {
         const audio = { id: d.id, bytes: b64ToBytes(d.base64), mimeType: typeof d.mimeType === 'string' ? d.mimeType : 'audio/wav', voiceSelected: d.voiceSelected !== false };
@@ -76,7 +94,8 @@ export function aiStudioSpeak(
     if (opts.signal?.aborted) { onAbort(); return; }
     opts.signal?.addEventListener('abort', onAbort, { once: true });
     window.addEventListener('message', onMessage);
-    window.postMessage({ source: 'nurauto', type: 'TTS_START', jobId, items, voice: opts.voice, style }, window.location.origin);
+    armTimeout();
+    window.postMessage({ source: 'nurauto', type: 'TTS_START', jobId, items, voice: opts.voice, style, ...(opts.background ? { background: true } : {}) }, window.location.origin);
   });
 }
 

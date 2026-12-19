@@ -226,7 +226,9 @@ export function extensionVersion(): string | null {
 }
 
 /** Chrome Flow Bridge version shipped in /extension/nurauto-flow-extension.zip. */
-export const CHROME_BRIDGE_VERSION = '1.12.0';
+export const CHROME_BRIDGE_VERSION = '1.13.0';
+// 1.13 adds background TTS, but existing 1.12 Flow users need not upgrade.
+export const FLOW_MIN_BRIDGE_VERSION = '1.12.0';
 /** Versiyali fayl nomi: brauzer/CDN eski ZIP'ni keshdan bermaydi, yuklangan fayl nomida versiya ko‘rinadi. */
 export const CHROME_BRIDGE_ZIP = `/extension/nurauto-flow-extension-v${CHROME_BRIDGE_VERSION}.zip`;
 
@@ -250,7 +252,7 @@ export function outdatedChromeBridge(): string | null {
   if (document.querySelector('meta[name="nurauto-flow-ext"]')) return null;
   const version = document.querySelector('meta[name="nurauto-flow-extension"]')?.getAttribute('content') ?? null;
   if (!version || !/^\d+\.\d+\.\d+$/.test(version)) return null;
-  return versionAtLeast(version, CHROME_BRIDGE_VERSION) ? null : version;
+  return versionAtLeast(version, FLOW_MIN_BRIDGE_VERSION) ? null : version;
 }
 
 export function outdatedBridgeMessage(version: string): string {

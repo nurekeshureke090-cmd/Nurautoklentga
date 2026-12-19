@@ -56,3 +56,27 @@ test('malformed Pollinations analysis is identified for safe fallback without an
   try {await assert.rejects(new GeminiClient({apiKey:'',model:'test'}).generateJSON('system','user'),/Bepul matn xizmati.*JSON/);assert.equal(calls,1);}
   finally {GeminiClient.prototype.generate=old;}
 });
+
+test('market research accepts up to 12 channels without changing the evidence and reports failures safely', async () => {
+  const previous=process.env.GUEST_MODE; process.env.GUEST_MODE='true';
+  const oldGenerate=GeminiClient.prototype.generateJSON; let received=''; let failure='';
+  GeminiClient.prototype.generateJSON=async <T>(_s:string,p:string):Promise<T> => {received=p; if(failure) throw new Error(failure); return {marketSummary:'Sample',successfulPatterns:[],avoidPatterns:[],contentGaps:[],recommendedDirection:'',audienceProfile:'',confidence:0} as T;};
+  const server=createApp().listen(0,'127.0.0.1'); await new Promise<void>(r=>server.once('listening',r));
+  try {
+    const address=server.address();assert.ok(address && typeof address !== 'string');
+    const token=generateAccessToken({userId:1,email:'guest@nurauto.local',googleId:'guest-user'});
+    const research={niche:'2D Animation',language:'en',videoCount:1,averageViews:100,averageLikes:0,averageComments:0,keywords:[],titlePatterns:[],competitors:[],videos:[{title:'The Entire History of Japan',viewCount:100,publishedAt:'2026-01-01',channelTitle:'Test'}],generatedAt:'2026-01-01',sampling:{days:30,publishedAfter:'2026-01-01',publishedBefore:'2026-01-31',channelCount:12}};
+    const send=()=>fetch(`http://127.0.0.1:${address.port}/ai/analyze`,{method:'POST',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:JSON.stringify({research})});
+    const success=await send();assert.equal(success.status,200,await success.clone().text());assert.match(received,/12 channels/);assert.match(received,/The Entire History of Japan/);
+    research.sampling.channelCount=13;const invalid=await send();assert.equal(invalid.status,400);
+    research.sampling.channelCount=12;failure='upstream failure with internal details';const error=await send();assert.equal(error.status,503);const data=await error.text();assert.match(data,/AI tahlili tugamadi/);assert.doesNotMatch(data,/internal details/);
+    failure='provider API key invalid secret';const authError=await send();assert.equal(authError.status,503);assert.match(await authError.clone().text(),/AI xizmatiga ruxsat berilmadi/);assert.doesNotMatch(await authError.text(),/secret/);
+  } finally {GeminiClient.prototype.generateJSON=oldGenerate;if(previous===undefined)delete process.env.GUEST_MODE;else process.env.GUEST_MODE=previous;await new Promise<void>(r=>server.close(()=>r()));}
+});
+
+test('video idea schema accepts the complete 180-video market sample, but rejects more', async () => {
+  const {VideoIdeaSchema}=await import('../src/modules/video-ideas/video-ideas.types.js');
+  const research={niche:'2D Animation',language:'en',videoCount:180,averageViews:1,videos:Array.from({length:180},(_,i)=>({title:`History ${i}`,viewCount:1})),competitors:[]};
+  assert.equal(VideoIdeaSchema.safeParse({research,analysis:{}}).success,true);
+  research.videos.push({title:'too many',viewCount:1});assert.equal(VideoIdeaSchema.safeParse({research,analysis:{}}).success,false);
+});

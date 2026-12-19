@@ -44,6 +44,8 @@ export function pavoGenerateVideos(
   items: { id: string; prompt: string }[],
   opts: {
     aspect?: '16:9' | '9:16' | '1:1';
+    /** Isolated window with a single submission; requires extension 1.13+. */
+    isolate?: boolean;
     itemTimeoutMs?: number;
     onProgress?: (msg: string, done: number, total: number) => void;
     onItem?: (c: PavoClip) => void;
@@ -54,6 +56,7 @@ export function pavoGenerateVideos(
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined') { reject(new Error('Brauzer kerak.')); return; }
     if (!pavoBridgeReady()) { reject(new Error(pavoBridgeMessage())); return; }
+    if (opts.isolate && !versionAtLeast(extensionVersion() || '', '1.13.0')) { reject(new Error('Xavfsiz Pavo hook uchun kengaytma v1.13.0 kerak.')); return; }
     const jobId = `pavo-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const clips: PavoClip[] = [];
     const failed: { id: string; error: string }[] = [];
@@ -115,6 +118,6 @@ export function pavoGenerateVideos(
     window.addEventListener('message', onMessage);
     acceptTimer = setTimeout(() => { if (!accepted) fail(new Error('Kengaytma javob bermadi. Chrome kengaytmasini yangilab, sahifani qayta oching.')); }, 15000);
     armIdle();
-    window.postMessage({ source: 'nurauto', type: 'PAVO_START', jobId, items, aspect: opts.aspect ?? '16:9', itemTimeoutMs: opts.itemTimeoutMs }, window.location.origin);
+    window.postMessage({ source: 'nurauto', type: 'PAVO_START', jobId, items, aspect: opts.aspect ?? '16:9', itemTimeoutMs: opts.itemTimeoutMs, ...(opts.isolate ? {isolate:true} : {}) }, window.location.origin);
   });
 }
