@@ -3,8 +3,11 @@ import { type NicheConfigs } from './research.types.js';
 export const NICHE_CONFIGS: NicheConfigs = {
   vault_verse: {
     id: 'vault_verse', name: '2D Animation', language: 'en',
-    searchKeywords: ['money history documentary', 'historical power and wealth', 'financial history', 'betrayal history documentary'],
-    requiredTerms: ['history', 'historical', 'money', 'wealth', 'power', 'empire', 'bank', 'fortune', 'rich', 'betrayal'],
+    // Titles/descriptions are only a relevance heuristic, not proof of animation.
+    searchKeywords: ['animated history of countries', 'history of civilizations animated', 'the entire history of animated'],
+    requiredInTitle: true,
+    requiredTerms: ['history', 'historical', 'empire', 'empires', 'ancient', 'civilization', 'civilizations', 'dynasty', 'dynasties', 'kingdom', 'kingdoms', 'revolution', 'medieval', 'century', 'battle', 'rome', 'roman', 'japan', 'japanese', 'china', 'chinese', 'korea', 'korean', 'ottoman', 'byzantine', 'persia', 'persian'],
+    excludedTerms: ['finance', 'financial', 'money', 'dollar', 'wealth', 'luxury', 'bank', 'banking', 'diamond', 'diamonds', 'investing', 'stock market', 'travel', 'village', 'tour', 'vlog'],
     competitorChannels: [], minViews: 50000, maxResults: 50,
   },
   horror: {

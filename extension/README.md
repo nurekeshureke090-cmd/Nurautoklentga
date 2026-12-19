@@ -76,3 +76,9 @@ Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limid
 - Har bir klip uchun 3 martagacha urinadi (sahifani yangilab, limit xatosida 60/120 s kutib). Hammasi bajarilgach oyna yopiladi.
 - Pavo yarata olmagan klip uchun sayt Flow Veo zaxirasini taklif qiladi (Flow har safar ruxsat so‘raydi).
 - Pavo sahifasi o‘zgarsa, element topilmagan xatoda sahifadagi maydon va tugmalar ro‘yxati ko‘rsatiladi.
+
+## 1.13.0: 2D hujjatli film uchun alohida fon oynalari
+
+- Yangi 2D sinov bo‘limida AI Studio ovozi uchun alohida minimallashgan oyna yaratiladi; mavjud AI Studio tablari yo‘naltirilmaydi yoki faollashtirilmaydi. Ovoz qismlari saytga kelganda shu brauzerda saqlanadi.
+- Pavo hook uchun ham alohida oyna ochiladi va so‘rov bir marta yuboriladi. Natijani yo‘qotmaslik uchun bu sinov oynalari avtomatik yopilmaydi. Avvalgi Pavo va AI Studio ish usullari o‘zgarmaydi.
+- Minimallashgan Google/Pavo oynalari haqiqiy hisob va sayt holatiga bog‘liq; kirish yoki sahifa faolligi talab etilishi mumkin. Qayta urinishdan oldin oynadagi natijani tekshiring.

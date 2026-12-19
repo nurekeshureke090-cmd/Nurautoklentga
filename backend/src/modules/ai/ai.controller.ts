@@ -113,10 +113,10 @@ export class AIController {
           return;
         }
 
-        if (error.message.includes('API key') || error.message.includes('apiKey')) {
-          res.status(401).json({
+        if (/API key|apiKey|api_key|unauthenticated|permission denied/i.test(error.message)) {
+          res.status(503).json({
             success: false,
-            message: 'Invalid API key. Please check your GEMINI_API_KEY.',
+            message: 'AI xizmatiga ruxsat berilmadi. Administrator serverdagi AI sozlamasini tekshirsin; sayt hisobingizdan chiqilmadi.',
           });
           return;
         }
@@ -124,7 +124,7 @@ export class AIController {
         if (error.message.includes('quota') || error.message.includes('429')) {
           res.status(429).json({
             success: false,
-            message: 'API quota exceeded. Please try again later.',
+            message: 'AI xizmatining kvotasi tugagan yoki band. Keyinroq urinib ko‘ring; topilgan videolar sahifa ochiq turganda saqlanadi.',
           });
           return;
         }
@@ -140,7 +140,7 @@ export class AIController {
         if (error.message.includes('JSON')) {
           res.status(500).json({
             success: false,
-            message: 'Failed to parse AI response. Please try again.',
+            message: 'AI javobini tahlil qilib bo‘lmadi. Topilgan videolar sahifa ochiq turganda saqlanadi; keyinroq tahlilni davom ettiring.',
           });
           return;
         }
@@ -154,9 +154,9 @@ export class AIController {
         }
       }
 
-      res.status(500).json({
+      res.status(503).json({
         success: false,
-        message: 'AI analysis failed. Please try again later.',
+        message: 'AI tahlili tugamadi. Topilgan videolar sahifa ochiq turganda saqlanadi; administrator AI xizmatining holatini tekshirsin va keyin tahlilni davom ettiring.',
       });
     }
   };

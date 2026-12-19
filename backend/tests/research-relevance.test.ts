@@ -59,3 +59,15 @@ test('horror niche keeps only titles with a scary word', () => {
   assert.equal(isRelevantVideo({ title: 'Historias de terror reales en el bosque', description: '' }, NICHE_CONFIGS.horror_espanol), true);
   assert.equal(isRelevantVideo({ title: 'Receta fácil de pastel', description: 'historias de terror' }, NICHE_CONFIGS.horror_espanol), false);
 });
+
+test('2D history is not the old finance niche and accepts the requested country-history titles', () => {
+  const animation = NICHE_CONFIGS.vault_verse;
+  assert.ok(animation.searchKeywords.some(q => /animated/i.test(q)));
+  assert.ok(animation.searchKeywords.every(q => !/money|wealth|financial/i.test(q)));
+  for (const title of ['Korea Survived Every Empire. Then It Was Split in One Night.', 'The ENTIRE History of Japan: The Country Earthquakes Built', 'Rome Never Really Fell: The Full Story of Rome', 'The ENTIRE History of China in 17 Minutes']) {
+    assert.equal(isRelevantVideo({title, description:''}, animation), true, title);
+  }
+  for (const title of ['Why the US Dollar Dominates the World | The Power of Money', 'The History of Luxury: 5,000 Years of Power, Wealth and Desire', 'The Diamond Cartel']) {
+    assert.equal(isRelevantVideo({title, description:'history'}, animation), false, title);
+  }
+});

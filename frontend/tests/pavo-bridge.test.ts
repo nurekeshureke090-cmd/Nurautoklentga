@@ -64,9 +64,27 @@ test('background runs Pavo only from trusted sites, in a minimized unfocused win
   const from = BG.indexOf('async function ensurePavoHiddenTab');
   const login = BG.indexOf('async function showPavoLogin');
   const run = BG.indexOf('async function runPavoJob');
-  const end = BG.indexOf('chrome.runtime.onConnect', run);
+  const end = BG.indexOf('/* ---------- AutoPilot local scheduler ---------- */', run);
   assert.ok(from > 0 && login > from && run > login && end > run);
   assert.doesNotMatch(BG.slice(from, login), /active:\s*true/);
   assert.doesNotMatch(BG.slice(run, end), /active:\s*true/);
   assert.match(BG.slice(login, run), /focused: true/);
+});
+
+test('isolated documentary hook submits only once and keeps its own window for recovery', async () => {
+  const start=BG.indexOf('async function runPavoJob');
+  const end=BG.indexOf('/* ---------- AutoPilot local scheduler ---------- */',start);
+  const emits:any[]=[];let submits=0, removed=0, originalUsed=0;
+  const context:Record<string,any>={
+    jobs:new Map(), PAVO_MAX_ATTEMPTS:3, PAVO_POLL_MS:1, Date,
+    createIsolatedPavoTab:async()=>({tabId:42,createdWindowId:5}),
+    ensurePavoHiddenTab:async()=>{originalUsed++;return {tabId:99};},
+    pingPavo:async()=>({ok:true}),
+    chrome:{tabs:{sendMessage:async(_id:number,m:any)=>{if(m.type==='PAVO_SUBMIT'){submits++;return {ok:false,error:'ambiguous'};}return {ok:true};},reload:async()=>{}},windows:{remove:async()=>{removed++;}}},
+    sleep:async()=>{}, waitForTabReady:async()=>{}, showPavoLogin:async()=>{}, console,
+  };
+  vm.createContext(context);vm.runInContext(BG.slice(start,end)+'\nthis.run=runPavoJob;',context);
+  await context.run('pavo-hook',[{id:'hook-1',prompt:'example'}],{isolate:true},(x:any)=>emits.push(x));
+  assert.equal(submits,1);assert.equal(removed,0);assert.equal(originalUsed,0);
+  assert.ok(emits.some(x=>x.type==='PAVO_ITEM_FAILED'));
 });

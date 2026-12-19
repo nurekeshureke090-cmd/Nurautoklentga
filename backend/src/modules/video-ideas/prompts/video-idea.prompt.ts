@@ -72,7 +72,7 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
       .join('\n\n');
     const scope = research.source === 'channel'
       ? 'This is the user’s channel data, not a market or competitor study. Do not claim to know competitors or wider trends. Match the language of the video titles.'
-      : research.sampling ? `This is a biased public search sample of ${research.sampling.channelCount} channels, published from ${research.sampling.publishedAfter} to ${research.sampling.publishedBefore}; each channel has up to five popular search results. Views are lifetime counts, not views gained in that period. Do not claim this represents the whole market or invent private analytics.` : '';
+      : research.sampling ? `This is a biased public search sample of ${research.sampling.channelCount} channels, published from ${research.sampling.publishedAfter} to ${research.sampling.publishedBefore}; each channel has up to 15 matching videos from its latest 50 uploads, not necessarily its most popular videos. Views are lifetime counts, not views gained in that period. Do not claim this represents the whole market or invent private analytics.` : '';
 
     return `Generate 3 unique YouTube video ideas based on this research data. ${scope}
 

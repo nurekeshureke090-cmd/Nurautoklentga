@@ -63,7 +63,7 @@ export const VideoIdeaSchema = z.object({
     videos: z.array(z.object({
       title: z.string().max(1000),
       viewCount: z.number().finite().nonnegative(),
-    }).passthrough()).min(1).max(100),
+    }).passthrough()).min(1).max(180),
     competitors: z.array(z.object({
       channelName: z.string().max(300),
       averageViews: z.number().finite().nonnegative(),

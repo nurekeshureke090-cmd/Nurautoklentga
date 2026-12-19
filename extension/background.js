@@ -797,12 +797,23 @@ async function ensureAiStudioTab() {
   return tab;
 }
 
-async function runTtsJob(jobId, items, voice, style, emit, returnTabId) {
+// Isolated background mode: never navigates, activates or closes a user's AI Studio tab.
+async function createBackgroundAiStudioTab() {
+  const win = await chrome.windows.create({ url: AISTUDIO_URL, focused: false, state: 'minimized', type: 'normal' });
+  const tab = win.tabs?.[0];
+  if (!tab?.id) throw new Error('AI Studio uchun alohida oyna ochilmadi.');
+  await waitForTabReady(tab.id, 60000);
+  if (!(await pingAiStudio(tab.id))) throw new Error('AI Studio fonda ochilmadi. Google hisobiga kirganingizni tekshiring.');
+  return tab;
+}
+let ttsInProgress = false;
+
+async function runTtsJob(jobId, items, voice, style, emit, returnTabId, background = false) {
   const state = { cancelled: false };
   jobs.set(jobId, state);
   try {
     emit({ type: 'TTS_PROGRESS', done: 0, total: items.length, message: 'Google AI Studio ochilmoqda…' });
-    const tab = await ensureAiStudioTab();
+    const tab = background ? await createBackgroundAiStudioTab() : await ensureAiStudioTab();
     let done = 0;
     for (const item of items) {
       if (state.cancelled) break;
@@ -829,7 +840,7 @@ async function runTtsJob(jobId, items, voice, style, emit, returnTabId) {
     emit({ type: 'TTS_ERROR', error: err?.message || String(err) });
   } finally {
     jobs.delete(jobId);
-    if (returnTabId !== undefined) chrome.tabs.update(returnTabId, { active: true }).catch(() => null);
+    if (!background && returnTabId !== undefined) chrome.tabs.update(returnTabId, { active: true }).catch(() => null);
   }
 }
 
@@ -874,6 +885,15 @@ async function ensurePavoHiddenTab() {
   return { tabId, createdWindowId };
 }
 
+// For an explicitly isolated hook job never reuse another Pavo tab or close the result window.
+async function createIsolatedPavoTab() {
+  const win = await chrome.windows.create({ url: PAVO_URL, focused: false, state: 'minimized', type: 'normal' });
+  const tabId = win.tabs?.[0]?.id;
+  if (tabId === undefined) throw new Error('Pavo AI uchun alohida oyna ochilmadi.');
+  await waitForTabReady(tabId, 60000);
+  return { tabId, createdWindowId: win.id };
+}
+
 /** The ONLY moment Pavo becomes visible: the user has to sign in. */
 async function showPavoLogin(tabId) {
   try {
@@ -910,7 +930,7 @@ async function runPavoJob(jobId, items, opts, emit) {
   emit({ type: 'PAVO_ACCEPTED', total });
   try {
     emit({ type: 'PAVO_PROGRESS', done: 0, total, attempt: 0, message: 'Pavo AI fonda ochilmoqda…' });
-    const hidden = await ensurePavoHiddenTab();
+    const hidden = opts.isolate ? await createIsolatedPavoTab() : await ensurePavoHiddenTab();
     const tabId = hidden.tabId;
     createdWindowId = hidden.createdWindowId;
     const loginStop = async () => {
@@ -926,7 +946,7 @@ async function runPavoJob(jobId, items, opts, emit) {
       const item = items[i];
       let lastError = 'Noma’lum xato';
       let success = false;
-      for (let attempt = 1; attempt <= PAVO_MAX_ATTEMPTS; attempt++) {
+      for (let attempt = 1; attempt <= (opts.isolate ? 1 : PAVO_MAX_ATTEMPTS); attempt++) {
         if (state.cancelled) { emit({ type: 'PAVO_ERROR', error: 'Bekor qilindi.' }); return; }
         let quota = false;
         await chrome.tabs.sendMessage(tabId, { type: 'PAVO_RESET' }).catch(() => null);
@@ -967,7 +987,7 @@ async function runPavoJob(jobId, items, opts, emit) {
             }
           }
         }
-        if (attempt < PAVO_MAX_ATTEMPTS) {
+        if (attempt < (opts.isolate ? 1 : PAVO_MAX_ATTEMPTS)) {
           const waitMs = quota ? 60000 * attempt : 15000 * attempt;
           emit({ type: 'PAVO_PROGRESS', done: i, total, attempt, message: `Pavo #${i + 1} bajarilmadi (${lastError}). ${Math.round(waitMs / 1000)} s dan keyin qayta uriniladi (${attempt + 1}/${PAVO_MAX_ATTEMPTS})…` });
           await chrome.tabs.reload(tabId).catch(() => null);
@@ -984,7 +1004,7 @@ async function runPavoJob(jobId, items, opts, emit) {
     emit({ type: 'PAVO_ERROR', error: err?.message || String(err) });
   } finally {
     jobs.delete(jobId);
-    if (createdWindowId !== undefined && !loginShown) chrome.windows.remove(createdWindowId).catch(() => null);
+    if (createdWindowId !== undefined && !loginShown && !opts.isolate) chrome.windows.remove(createdWindowId).catch(() => null);
   }
 }
 
@@ -1211,25 +1231,27 @@ chrome.runtime.onConnect.addListener((port) => {
     }
 
     if (msg?.type === 'TTS_START') {
-      const { jobId, items, voice, style } = msg;
+      const { jobId, items, voice, style, background } = msg;
       if (typeof jobId !== 'string' || !/^tts-[a-zA-Z0-9-]{1,100}$/.test(jobId)) return;
       const emit = (payload) => { try { port.postMessage({ ...payload, jobId }); } catch {} };
       if (!trustedSiteSender(port)) { emit({ type: 'TTS_ERROR', error: 'Bu sayt AI Studio ko‘prigidan foydalana olmaydi.' }); return; }
       if (!Array.isArray(items) || !items.length || items.length > 300 || items.some((i) => typeof i?.id !== 'string' || i.id.length > 100 || typeof i.text !== 'string' || !i.text.trim() || i.text.length > 6000)) { emit({ type: 'TTS_ERROR', error: 'Ovoz matnlari noto‘g‘ri.' }); return; }
       const safeVoice = AISTUDIO_VOICES.includes(voice) ? voice : '';
       const safeStyle = typeof style === 'string' ? style.slice(0, 600) : '';
-      await runTtsJob(jobId, items, safeVoice, safeStyle, emit, port.sender?.tab?.id);
+      if (ttsInProgress) { emit({ type: 'TTS_ERROR', error: 'Boshqa AI Studio ovoz ishi davom etmoqda. Tugashini kuting.' }); return; }
+      ttsInProgress = true;
+      try { await runTtsJob(jobId, items, safeVoice, safeStyle, emit, port.sender?.tab?.id, background === true); } finally { ttsInProgress = false; }
       return;
     }
 
     if (msg?.type === 'PAVO_START') {
-      const { jobId, items, aspect, itemTimeoutMs } = msg;
+      const { jobId, items, aspect, itemTimeoutMs, isolate } = msg;
       if (typeof jobId !== 'string' || !/^pavo-[a-zA-Z0-9-]{1,100}$/.test(jobId)) return;
       const emit = (payload) => { try { port.postMessage({ ...payload, jobId }); } catch {} };
       if (!trustedSiteSender(port)) { emit({ type: 'PAVO_ERROR', error: 'Bu sayt Pavo ko‘prigidan foydalana olmaydi.' }); return; }
       if (!Array.isArray(items) || !items.length || items.length > 40 || items.some((i) => typeof i?.id !== 'string' || i.id.length > 100 || typeof i.prompt !== 'string' || !i.prompt.trim() || i.prompt.length > 2000)) { emit({ type: 'PAVO_ERROR', error: 'Pavo promptlari noto‘g‘ri.' }); return; }
       const safeAspect = ['16:9', '9:16', '1:1'].includes(aspect) ? aspect : '16:9';
-      await runPavoJob(jobId, items.map((i) => ({ id: i.id, prompt: i.prompt })), { aspect: safeAspect, itemTimeoutMs }, emit);
+      await runPavoJob(jobId, items.map((i) => ({ id: i.id, prompt: i.prompt })), { aspect: safeAspect, itemTimeoutMs, isolate: isolate === true }, emit);
       return;
     }
 

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Check, ChevronDown, Download, RefreshCw, Sparkles } from 'lucide-react';
-import { CHROME_BRIDGE_ZIP, isExtensionInstalled } from '@/lib/flow-extension';
+import { CHROME_BRIDGE_VERSION, CHROME_BRIDGE_ZIP, isExtensionInstalled } from '@/lib/flow-extension';
 
 interface Props {
   status: 'checking' | 'ready' | 'missing';
@@ -58,7 +58,7 @@ export default function FlowExtensionCard({ status, version, onRecheck, accent }
         <div className="flex items-center gap-2.5 min-w-0">
           <Sparkles size={15} style={{ color: accent }} className="shrink-0" />
           <p className="text-[13px] font-medium text-white">
-            Flow Bridge kengaytmasi sozlamalari (Chrome v1.9.0 — Flow rasmlari + Google AI Studio ovozi + Pavo AI video)
+            Flow Bridge kengaytmasi sozlamalari (Chrome — Flow rasmlari + Google AI Studio ovozi + Pavo AI video)
           </p>
         </div>
 
@@ -89,7 +89,7 @@ export default function FlowExtensionCard({ status, version, onRecheck, accent }
               download
               className="btn btn-secondary btn-sm justify-center"
             >
-              <Download size={13} /> Chrome / Mises uchun v1.12.0 (.zip)
+              <Download size={13} /> Chrome / Mises uchun v{CHROME_BRIDGE_VERSION} (.zip)
             </a>
           </div>
           <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-tertiary)]">

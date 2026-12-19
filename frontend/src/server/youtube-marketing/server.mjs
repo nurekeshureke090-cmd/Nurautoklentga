@@ -163,7 +163,11 @@ function getDateDaysAgo(days) {
 // Each search costs YouTube Data API quota; only actual public video metadata is used.
 export const NICHES = Object.freeze({
   history: { name: 'Uncover History', language: 'en', queries: ['hidden history', 'history documentary'], requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'], excludedTerms: ['travel','tour','village','aliens','alien','ufo','ufos','paranormal','conspiracy'] },
-  vault_verse: { name: '2D Animation', language: 'en', queries: ['money power history documentary', 'historical money power documentary'], requiredTerms: ['history','historical','money','wealth','power','empire','bank','fortune','rich','betrayal'] },
+  // Metadata can suggest history-explainer relevance, not verify the visual style.
+  vault_verse: { name: '2D Animation', language: 'en', queries: ['animated history of countries', 'history of civilizations animated'],
+    evergreenQueries: ['the entire history of animated'], requiredInTitle: true,
+    requiredTerms: ['history','historical','empire','empires','ancient','civilization','civilizations','dynasty','dynasties','kingdom','kingdoms','revolution','medieval','century','battle','rome','roman','japan','japanese','china','chinese','korea','korean','ottoman','byzantine','persia','persian'],
+    excludedTerms: ['finance','financial','money','dollar','wealth','luxury','bank','banking','diamond','diamonds','investing','stock market','travel','village','tour','vlog'] },
   // "full documentary" alone matched travel/village clickbait; anchor on history terms.
   entire_history: { name: 'Full History Documentaries', language: 'en', queries: ['entire history of documentary', 'history documentary'],
     // All-time popular search: finds the big channels (Historically, Knowledgia, Fun History,
