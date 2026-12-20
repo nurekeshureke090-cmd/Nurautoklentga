@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { aiApi, researchApi } from '@/lib/api';
 import { getChannelResearch } from '@/lib/youtube/channel-research';
+import { streamCompetitorResearch } from '@/lib/youtube/marketing-mcp';
 import ResearchLoader from '@/components/animations/ResearchLoader';
 import NicheInsights from '@/components/research/NicheInsights';
 import type { AIAnalysis, Niche, ResearchResult } from '@/types';
@@ -55,7 +56,14 @@ export default function ResearchPage() {
     setAnalyzing(true);
     setError('');
     try {
-      const data = await researchApi.analyzeNiche(niche);
+      // The 2D documentary niche must use the approved three-channel reference set.
+      // The legacy Data API keyword search was failing before the pipeline could advance.
+      const data = niche === 'vault_verse'
+        ? {
+            ...(await streamCompetitorResearch(niche, 365, () => undefined, undefined, 'any', 'free')).research,
+            niche: '2D Animation',
+          }
+        : await researchApi.analyzeNiche(niche);
       setResult(data);
       setResearch(data);
       toast.success('Tadqiqot tugadi!');
