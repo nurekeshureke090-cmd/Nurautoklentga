@@ -97,13 +97,13 @@ test('generic keyword hits and single-video channels are excluded from documenta
 });
 
 
-test('2D reference mode samples only the three approved channels, ignores date/duration filters, and fetches captions', async () => {
+test('2D reference mode samples only the three approved channels within the selected date and duration filters', async () => {
   const channels = [
     { id: 'UCKLr6NHQfx4KeBauxE21kUg', name: 'Faultline History', playlistId: 'UU' + 'KLr6NHQfx4KeBauxE21kUg' },
     { id: 'UCYjRQ6T2BxBnJtPytI9OnNg', name: 'History in Minutes', playlistId: 'UUYjRQ6T2BxBnJtPytI9OnNg' },
     { id: 'UCMQDlRCUK5Lh7kxp_fqFK3w', name: 'Paper Billions', playlistId: 'UUMQDlRCUK5Lh7kxp_fqFK3w' },
   ];
-  const oldDate = new Date(Date.now() - 45 * 86400000).toISOString();
+  const recentDate = new Date(Date.now() - 2 * 86400000).toISOString();
   const videos = channels.flatMap((channel, index) => [1, 2].map(number => ({
     id: 'abc' + String(index + 1).padStart(3, '0') + String(number).padStart(5, '0'),
     channelId: channel.id,
@@ -111,7 +111,7 @@ test('2D reference mode samples only the three approved channels, ignores date/d
     title: channel.name === 'Paper Billions'
       ? (number === 1 ? 'Why Oracle Just Crashed' : 'How Twitter Went From Disaster to a $100 Billion Win')
       : (number === 1 ? 'The ENTIRE History of Rome in 20 Minutes' : 'Church History Explained in 18 Minutes'),
-    publishedAt: oldDate,
+    publishedAt: recentDate,
     duration: 'PT40M',
     thumbnail: 'https://i.ytimg.com/vi/abc00000001/mqdefault.jpg',
     viewCount: 1000 * (index + number),
@@ -195,13 +195,13 @@ test('2D reference mode samples only the three approved channels, ignores date/d
     assert.deepEqual(result.channels.map(channel => channel.id).sort(), allowed);
     assert.equal(result.channels.length, 3);
     assert.equal(result.research.videoCount, 6);
-    assert.equal(result.research.sampling.mode, 'reference-channels-latest');
-    assert.equal(result.samplingMode, 'reference-channels-latest');
+    assert.equal(result.research.sampling.mode, 'date-window');
+    assert.equal(result.samplingMode, 'date-window');
     assert.equal(result.days, 7);
-    assert.equal(result.duration, 'any');
+    assert.equal(result.duration, 'medium');
     assert.equal(searchCalls, 0);
     assert.ok(result.research.videos.every(video => allowed.includes(video.channelId)));
-    assert.ok(result.research.videos.every(video => Date.parse(video.publishedAt) < Date.now() - 7 * 86400000));
+    assert.ok(result.research.videos.every(video => Date.parse(video.publishedAt) >= Date.now() - 7 * 86400000));
     assert.equal(result.research.videoTranscripts.length, 6);
     assert.equal(result.research.visualSamples.length, 6);
     assert.ok(result.research.videoTranscripts.every(transcript => transcript.text.includes('[00:00]')));
