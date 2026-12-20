@@ -308,9 +308,12 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
       return items;
     }),
   ]);
-  effectiveDays = widenWindow(uploads.flat().map(v => v.publishedAt), days, before);
-  windowAfter = new Date(Date.parse(before) - effectiveDays * 86400000).toISOString();
-  const inWindowUploads = uploads.map(list => list.filter(v => inWindow(v.publishedAt)).slice(0,15));
+  // Respect the exact period selected by the user. Never widen 7/14/30 days
+  // to an older window just to reach a target sample size.
+  effectiveDays = days;
+  windowAfter = after;
+  const MAX_VIDEOS_PER_CHANNEL = 5;
+  const inWindowUploads = uploads.map(list => list.filter(v => inWindow(v.publishedAt)).slice(0,MAX_VIDEOS_PER_CHANNEL));
   uploads.splice(0, uploads.length, ...inWindowUploads);
   const found = new Set(uploads.flat().map(v => v.videoId));
   const videoIds = [...found];
@@ -330,7 +333,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   for (let i=0; i<channelIds.length; i++) {
     const id=channelIds[i];
     const list = uploads[i].map(x => videoMap.get(x.videoId)).filter(v => v && v.channelId === id);
-    const unique = [...new Map(list.map(v => [v.videoId,v])).values()].sort((a,b) => b.viewCount-a.viewCount).slice(0,15);
+    const unique = [...new Map(list.map(v => [v.videoId,v])).values()].sort((a,b) => b.viewCount-a.viewCount).slice(0,5);
     if (!unique.length) continue;
     const channel = (channelDetails.data.items || []).find(x => x.id === id);
     channels.push({id, name:channel?.snippet?.title || unique[0].channelTitle, videoCount:unique.length, averageViews:Math.round(unique.reduce((sum,v)=>sum+v.viewCount,0)/unique.length), videos:unique});
