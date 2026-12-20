@@ -195,8 +195,8 @@ test('2D reference mode samples only the three approved channels within the sele
     assert.deepEqual(result.channels.map(channel => channel.id).sort(), allowed);
     assert.equal(result.channels.length, 3);
     assert.equal(result.research.videoCount, 6);
-    assert.equal(result.research.sampling.mode, 'date-window');
-    assert.equal(result.samplingMode, 'date-window');
+    assert.equal(result.research.sampling.mode, 'reference-channels-latest');
+    assert.equal(result.samplingMode, 'reference-channels-latest');
     assert.equal(result.days, 7);
     assert.equal(result.duration, 'medium');
     assert.equal(searchCalls, 0);
