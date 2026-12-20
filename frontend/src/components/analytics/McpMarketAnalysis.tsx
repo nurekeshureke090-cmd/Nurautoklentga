@@ -154,9 +154,9 @@ export default function McpMarketAnalysis() {
     {niche === 'vault_verse' && <p className="text-xs text-gray-400">2D rejimida ham davr va video turi filtri ishlaydi. Faqat @FaultlineHistory-t5l, @HistoryInMinsYT va @PaperBillionsTV kanallari tekshiriladi; boshqa kanallarga qidiruv yuborilmaydi. AI matn transkriptlarini va mavjud bo‘lsa thumbnail rasmlarini ko‘radi; bu to‘liq video kadrma-kadr tomosha qilish emas.</p>}
     {stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}{error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {error && data?.market?.research && !data.idea && <div className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-4 space-y-2">
-      <p className="text-sm font-semibold text-amber-200">Videolar tadqiqoti saqlandi, lekin AI tahlili xato bilan to‘xtadi.</p>
-      <p className="text-xs text-gray-300">Tadqiqotni yo‘qotmasdan studiyaga o‘tkazishingiz mumkin. AI sozlamasi tuzatilgach, studiyada “Tahlil va g‘oyalarni davom ettirish” tugmasi orqali shu ma’lumotdan davom etasiz.</p>
-      <button type="button" className="btn btn-primary w-full justify-center" disabled={busy} onClick={()=>void transfer()}>Tadqiqotni saqlash va studiyaga o‘tish →</button>
+      <p className="text-sm font-semibold text-amber-200">AI tahlili hozir ishlamayapti, lekin topilgan videolar tadqiqoti saqlanishi mumkin.</p>
+      <p className="text-xs text-gray-300">Quyidagi tugma AI javobini kutmasdan keyingi studiya bosqichini ochadi. U yerda tadqiqot saqlanadi; AI kaliti tuzatilgach, g‘oya va ssenariyni shu tadqiqotdan davom ettirish mumkin.</p>
+      <button type="button" className="btn btn-primary w-full justify-center" disabled={busy || !data?.market?.research} onClick={()=>void transfer()}>AI xatosisiz keyingi bosqichga o‘tish →</button>
     </div>}
     {!data && (searching || previewVideos.length > 0) && <MarketVideoGrid videos={previewVideos} searching={searching}/>}
     {data && <div className="space-y-4 rounded-lg border border-white/10 p-4">
