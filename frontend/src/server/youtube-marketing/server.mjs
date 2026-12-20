@@ -165,48 +165,69 @@ export const NICHES = Object.freeze({
   history: { name: 'Uncover History', language: 'en', queries: ['hidden history', 'history documentary'], requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'], excludedTerms: ['travel','tour','village','aliens','alien','ufo','ufos','paranormal','conspiracy'] },
   // Metadata can suggest history-explainer relevance, not verify the visual style.
   vault_verse: {
-    name: '2D Animation', language: 'en',
-    queries: ['animated history of countries', 'history of civilizations animated', '2d animated history documentary', 'country history animation explained', 'animated historical documentary', 'history explained animation', 'animated history of empires', 'historical events animated'],
-    evergreenQueries: ['the entire history of animated', 'the entire history of in minutes'],
-    // User-approved primary reference channels for illustrated 2D documentary/explainer research.
-    // Keep these first so their uploads are always sampled before discovery candidates.
-    seedChannels: [
-      'UCKLr6NHQfx4KeBauxE21kUg', // Faultline History (@FaultlineHistory-t5l)
-      'UCYjRQ6T2BxBnJtPytI9OnNg', // History in Minutes (@HistoryInMinsYT)
-      'UCMQDlRCUK5Lh7kxp_fqFK3w', // Paper Billions (@PaperBillionsTV)
-      'UCuCuEKq1xuRA0dFQj1qg9-Q', // Knowledgia
-      'UC510QYlOlKNyhy_zdQxnGYw', // Simple History
-      'UCCODtTcd5M1JavPCOr_Uydg', // Extra History
-      'UCNIuvl7V8zACPpTmmNIqP2A', // OverSimplified
+    name: '2D Illustrated Documentary', language: 'en',
+    // Discover channels by the actual reference formats: illustrated history explainers
+    // (Faultline History / History in Minutes) and drawn business documentaries (Paper Billions).
+    queries: [
+      'illustrated history documentary explained',
+      'the entire history in 20 minutes animation',
+      'animated business documentary company stories',
+      'drawn business finance documentary',
+      'history of countries illustrated documentary',
+      '2D illustrated explainer documentary',
+      'empire history explained animation',
+      'company stories explained animation',
     ],
-    // Paper Billions is an approved illustrated business-documentary reference.
-    // Allow its business vocabulary while retaining global language/tutorial exclusions.
+    evergreenQueries: [
+      'the entire history in minutes illustrated',
+      'animated business documentary company story',
+      'history documentary illustrated animation',
+    ],
+    // The user's three channels are the only fixed reference seeds. Other channels
+    // must qualify against the same format/topic filters before entering the sample.
+    seedChannels: [
+      'UCKLr6NHQfx4KeBauxE21kUg', // Faultline History
+      'UCYjRQ6T2BxBnJtPytI9OnNg', // History in Minutes
+      'UCMQDlRCUK5Lh7kxp_fqFK3w', // Paper Billions
+    ],
     seedChannelOverrides: {
+      'UCKLr6NHQfx4KeBauxE21kUg': {
+        requiredTerms: ['history','historical','empire','empires','nation','nations','country','countries','church','christianity','religion','rome','roman','crusades','vikings','kingdom','civilization','reformation','papacy'],
+        excludedTerms: ['hindi','in hindi','urdu','countryball','countryballs','map animation','geography quiz','gaming','gameplay','reaction','shorts'],
+      },
+      'UCYjRQ6T2BxBnJtPytI9OnNg': {
+        requiredTerms: ['entire history','history of','history in','conflict','country','countries','sparta','rome','islam','christianity','japan','india','ukraine','canada','empire','civilization','religion'],
+        excludedTerms: ['hindi','in hindi','urdu','countryball','countryballs','map animation','geography quiz','gaming','gameplay','reaction','shorts'],
+      },
       'UCMQDlRCUK5Lh7kxp_fqFK3w': {
-        requiredTerms: ['business','company','companies','money','finance','financial','billionaire','billionaires','brand','brands','corporate','startup','market','bank','banking','economy','economic','ipo','ceo','industry','industry'],
+        requiredTerms: ['business','company','companies','money','finance','financial','billionaire','billionaires','brand','brands','corporate','startup','market','bank','banking','economy','economic','ipo','ceo','industry','stock','bitcoin','nvidia','ai bubble'],
         excludedTerms: ['cbse','ncert','upsc','ssc','ias','ips','neet','jee','pre-board','pre board','board exam','exam','syllabus','lecture','mcq','revision','tutorial','gameplay','countryball','countryballs','meme','memes','hindi','in hindi','urdu','in urdu','telugu','tamil'],
       },
     },
     requiredInTitle: true,
+    // Broad union of the three reference-channel subjects. Per-channel overrides
+    // keep each seed on its own subject lane; discovered channels must match this union.
     requiredTerms: [
       'history','historical','documentary','empire','empires','war','ancient','civilization','civilizations',
       'dynasty','dynasties','kingdom','kingdoms','revolution','medieval','century','battle','rome','roman',
       'japan','japanese','china','chinese','korea','korean','ottoman','byzantine','persia','persian',
       'religion','christianity','judaism','hinduism','islam','buddhism','crusades','colonial','vikings',
       'egypt','greece','india','russia','germany','france','spain','canada','africa','america','europe',
-      'ww1','ww2','wwii','cold war',
+      'ww1','ww2','wwii','cold war','business','company','companies','money','finance','financial',
+      'billion','billionaire','brand','corporate','startup','market','bank','economy','ipo','ceo',
+      'stock','bitcoin','nvidia','ai bubble',
     ],
     excludedTerms: [
-      'finance','financial','money','dollar','wealth','luxury','bank','banking','diamond','diamonds','investing','stock market',
       'cbse','ncert','upsc','ssc','ias','ips','neet','jee','pre-board','pre board','board exam','exam',
       'syllabus','class 6','class 7','class 8','class 9','class 10','class 11','class 12',
       'grade 10','grade 11','grade 12','chapter 1','chapter 2','chapter 3','chapter 4','chapter 5',
       'chapter 6','chapter 7','chapter 8','chapter 9','chapter 10','lecture','mcq','mcqs','revision',
-      'one shot','question paper','mock test','pen animation',
-      'telugu','in telugu','tamil','in tamil','kannada','malayalam','bengali','marathi','gujarati',
-      'punjabi','odia','bhojpuri','haryanvi','hindi','in hindi','urdu','in urdu',
-      'battle royale','who wins','love and hate','countryball','countryballs','polandball','geo map','mapping','meme','memes',
-      'travel','village','tour','vlog','car','cars','since 19','since 20','traditions','aliens','alien','ufo','ufos','paranormal','conspiracy',
+      'one shot','question paper','mock test','pen animation','telugu','in telugu','tamil','in tamil',
+      'kannada','malayalam','bengali','marathi','gujarati','punjabi','odia','bhojpuri','haryanvi',
+      'hindi','in hindi','urdu','in urdu','battle royale','who wins','love and hate','countryball',
+      'countryballs','polandball','geo map','mapping','map animation','evolution of','meme','memes',
+      'travel','village','tour','vlog','car','cars','traditions','aliens','alien','ufo','ufos',
+      'paranormal','conspiracy',
     ],
   },
   // "full documentary" alone matched travel/village clickbait; anchor on history terms.
