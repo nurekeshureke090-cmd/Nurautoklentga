@@ -473,6 +473,8 @@ export interface GenerateOptions {
   topP?: number;
   topK?: number;
   retryRateLimit?: boolean;
+  /** Optional image inputs for Gemini multimodal analysis. Text-only fallbacks do not receive them. */
+  images?: Array<{ mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; data: string }>;
   pollinationsPrompt?: { systemPrompt: string; userPrompt: string; maxOutputTokens?: number; plainText?: boolean };
 }
 
@@ -604,9 +606,10 @@ export class GeminiClient {
           {
             role: 'user',
             parts: [
-              {
-                text: fullPrompt,
-              },
+              { text: fullPrompt },
+              ...(options.images ?? []).map(image => ({
+                inlineData: { mimeType: image.mimeType, data: image.data },
+              })),
             ],
           },
         ],
@@ -657,6 +660,10 @@ export class GeminiClient {
         topP: (options as GenerateOptions).topP,
         retryRateLimit: (options as GenerateOptions).retryRateLimit,
       };
+      // Text-only fallback providers must never pretend they received image inputs.
+      const fallbackUserPrompt = options.images?.length
+        ? `${userPrompt}\n\nVISUAL EVIDENCE LIMITATION: This fallback model cannot see the attached thumbnail images. Do not make claims about their colors, composition, illustration style, or visual details. State that visual review was unavailable.`
+        : userPrompt;
       const reason = error instanceof Error ? error.message.slice(0, 160) : String(error);
 
       // 1) Hovuzda boshqa Gemini kaliti bo'lsa — o'sha bilan qayta urinamiz
@@ -681,7 +688,7 @@ export class GeminiClient {
       if (shouldFallbackToGroq(error)) {
         logger.warn('Gemini ishlamadi — Groq zaxirasiga o\'tildi', { reason, responseTime });
         try {
-          return await groqGenerate(systemPrompt, userPrompt, { ...fallbackOpts, timeoutMs: budget() });
+          return await groqGenerate(systemPrompt, fallbackUserPrompt, { ...fallbackOpts, timeoutMs: budget() });
         } catch (groqError) {
           if (isProviderTimeout(groqError)) throw new AIProviderTimeout();
           logger.warn('Groq ham ishlamadi — keyingi bepul zaxira sinaladi', {
@@ -692,7 +699,7 @@ export class GeminiClient {
 
       // 3) FREE_AI_URL (OpenRouter/Cerebras/Mistral/GitHub Models … — OpenAI-mos)
       try {
-        const free = await freeOpenAiChat(systemPrompt, userPrompt, { ...fallbackOpts, timeoutMs: budget() });
+        const free = await freeOpenAiChat(systemPrompt, fallbackUserPrompt, { ...fallbackOpts, timeoutMs: budget() });
         if (free) return free;
       } catch (freeError) {
         if (isProviderTimeout(freeError)) throw new AIProviderTimeout();
