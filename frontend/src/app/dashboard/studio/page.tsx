@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Film, FolderPlus, Loader2, Sparkles } from 'lucide-react';
 import { aiApi, audioApi, audioFileUrl, imageApi, imageFileUrl, scriptApi, toAiStudioVoiceId, videoIdeasApi } from '@/lib/api';
+import { cancelLocalAI } from '@/lib/local-ai';
 import { defaultGeminiVoiceId, geminiStyleForNiche } from '@/lib/gemini-tts';
 import { aiStudioBridgeMessage, aiStudioBridgeReady } from '@/lib/aistudio-tts';
 import { usePipeline } from '@/context/PipelineContext';
@@ -51,6 +52,7 @@ export default function UnifiedStudioPage() {
   const [matching, setMatching] = useState(false);
   const [researchDays, setResearchDays] = useState(30);
   const [researchProvider,setResearchProvider]=useState<YouTubeProvider>('free');
+  const [aiMode,setAiMode]=useState<'server'|'local'>('server');
   const [researchPreview,setResearchPreview]=useState<MarketVideoPreview[]>([]);
   const [works, setWorks] = useState<StudioWorkSummary[]>([]);
   const [languages, setLanguages] = useState<AudioLanguages | null>(null);
@@ -131,7 +133,9 @@ export default function UnifiedStudioPage() {
     const notice = workRef.current.research
       ? 'Saqlangan tadqiqot va tahlil ma’lumotlari g‘oya yaratish uchun tanlangan tashqi AI xizmatiga yuboriladi. Xizmatga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?'
       : (researchProvider === 'shared' ? 'Saytning umumiy YouTube API kvotasi sarflanadi. ' : researchProvider === 'composio' ? 'Composio so‘rovlar va natijalarni qayta ishlaydi. ' : 'Google hisobingiz kvotasi ishlatiladi. ') + 'Tanlangan nisha MCP orqali YouTube’da 10 tagacha kanal va har biridan 5 tagacha video bilan qidiriladi (12 tagacha qidiruv, 1200+ Google API kvotasi sarflanishi mumkin). Topilgan video ma’lumotlari tahlil va g‘oyalar uchun tanlangan tashqi AI xizmatiga yuboriladi; standart AI ishlamasa Pollinations ishlatilishi mumkin. Davom etilsinmi?';
-    if (!window.confirm(notice)) return;
+    const sourceNotice = workRef.current.research ? 'Avval saqlangan tadqiqot ishlatiladi. ' : researchProvider === 'shared' ? 'YouTube tadqiqotida saytning umumiy kvotasi sarflanadi. ' : researchProvider === 'composio' ? 'YouTube tadqiqoti Composio orqali bajariladi; hisob kvotasi yoki xarajat bo‘lishi mumkin. ' : researchProvider === 'google' ? 'YouTube tadqiqotida Google hisobi kvotasi ishlatiladi. ' : 'Ochiq YouTube videolari qidiriladi. ';
+    const localNotice = sourceNotice + 'AI tahlili va g‘oya brauzerda bajariladi; model internetdan yuklanadi. Faqat 8 tagacha video nomi ishlatiladi, transkript va rasmlar ko‘rilmaydi. Jarayon sekin bo‘lishi mumkin. Ssenariy va boshqa bosqichlar alohida AI xizmatini talab qiladi. Davom etilsinmi?';
+    if (!window.confirm(aiMode === 'local' ? localNotice : notice)) return;
     operation.current = true;
     setBusy('research'); setError('');
     let stage = 'Nisha qidiruvi';
@@ -150,15 +154,15 @@ export default function UnifiedStudioPage() {
       let analysis = current.analysis;
       if (!analysis) {
         stage = 'AI tahlili';
-        setProgress('Tadqiqot tahlil qilinmoqda…');
-        analysis = await aiApi.analyze(research);
+        setProgress(aiMode === 'local' ? 'Lokal AI ishga tushmoqda…' : 'Tadqiqot tahlil qilinmoqda…');
+        analysis = aiMode === 'local' ? await (await import('@/lib/local-ai')).localAnalyze(research, setProgress) : await aiApi.analyze(research);
         await update({ analysis });
       }
       current = workRef.current!;
       if (!current.ideas) {
         stage = 'G‘oya yaratish';
-        setProgress('G‘oyalar yaratilmoqda…');
-        const ideas = await videoIdeasApi.generate(research, analysis.analysis);
+        setProgress(aiMode === 'local' ? 'Lokal AI ishga tushmoqda…' : 'G‘oyalar yaratilmoqda…');
+        const ideas = aiMode === 'local' ? await (await import('@/lib/local-ai')).localIdeas(research, analysis.analysis, setProgress) : await videoIdeasApi.generate(research, analysis.analysis);
         await update({ ideas });
       }
       await refreshList(); setProgress('G‘oyalardan birini tanlang.');
@@ -416,9 +420,9 @@ export default function UnifiedStudioPage() {
           <p className="text-xs text-amber-200">Havolalar AI’ga yuboriladi, lekin sayt ularning mazmunini o‘qimaydi yoki faktlarni tasdiqlamaydi. Sana, raqam va iqtiboslarni e’lon qilishdan oldin o‘zingiz tekshiring.</p></div>}
         {work.niche !== 'vault_verse' && <label className="block max-w-48 text-xs text-gray-300">Bir kadr uchun soniya (taxminiy)<input className={field} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy || !!work.prompts || !!work.image} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label>}
         <p className="text-xs text-gray-400">Davomiylik — ssenariy uchun maqsad, kafolat emas: AI va bepul zaxira qisqaroq matn berishi mumkin. Yakuniy vaqt haqiqiy ovozdan olinadi.</p>
-        {!work.research && !work.script && <label className="block max-w-xs text-xs text-gray-300">YouTube qidiruv manbasi<select className={field} disabled={!!busy} value={researchProvider} onChange={e=>setResearchProvider(e.target.value as YouTubeProvider)}><option value="free">Bepul, limitsiz (YouTube.js)</option><option value="shared">Saytning umumiy YouTube API’si</option><option value="google">Google (mavjud ulanish)</option><option value="composio">Composio (sinov)</option></select></label>}
+        {!work.research && !work.script && <label className="block max-w-xs text-xs text-gray-300">YouTube qidiruv manbasi<select className={field} disabled={!!busy} value={researchProvider} onChange={e=>setResearchProvider(e.target.value as YouTubeProvider)}><option value="free">Bepul manba (YouTube.js)</option><option value="shared">Saytning umumiy YouTube API’si</option><option value="google">Google (mavjud ulanish)</option><option value="composio">Composio (sinov)</option></select></label>}
         {!work.research && !work.script && <label className="block max-w-48 text-xs text-gray-300">Video chiqqan davr<select className={field} value={researchDays} disabled={!!busy} onChange={e=>setResearchDays(Number(e.target.value))}>{[7,14,30,90,365].map(days=><option key={days} value={days}>{days} kun</option>)}</select></label>}
-        {!work.ideas && !work.idea && !work.script && <div className="space-y-2"><button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void researchAndIdeas()}><Sparkles size={16}/>{work.research ? 'Tahlil va g‘oyalarni davom ettirish' : 'Nishani tahlil qilish va g‘oyalar olish'}</button><p className="text-xs text-gray-400">Tanlangan nisha MCP orqali YouTube’da qidiriladi, keyin AI tahlil va g‘oyalar yaratadi. Ochiq video ma’lumotlari ishlatiladi; yopiq analitika alohida ruxsat talab qiladi. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube ulanishi</Link></p>{work.research && <p className="text-xs text-yellow-200">Bu ishning avvalgi tadqiqoti saqlangan ({studioResearchProvider(work) === 'mcp-niche' ? 'MCP nisha' : studioResearchProvider(work) === 'mcp' ? 'MCP kanal' : studioResearchProvider(work) === 'channel' ? 'kanal' : 'nisha'}). Yangidan MCP tadqiqoti uchun «Yangi ish» yarating; eski ishingiz o‘zgarmaydi.</p>}</div> }
+        {!work.ideas && !work.idea && !work.script && <div className="space-y-2"><label className="block text-xs text-gray-300">AI tahlili va g‘oya<select className={field} value={aiMode} disabled={!!busy} onChange={e=>setAiMode(e.target.value as 'server'|'local')}><option value="server">Server AI (mavjud)</option><option value="local">WebLLM — brauzerda, API kalitsiz (tajriba)</option></select></label>{busy === 'research' && aiMode === 'local' && progress.startsWith('Lokal') && <button type="button" className="btn btn-secondary btn-sm" onClick={cancelLocalAI}>Lokal AI’ni bekor qilish</button>}{aiMode === 'local' && <p className="text-xs text-amber-200">Birinchi marta model shu saytga alohida yuklanadi. WebGPU va internet kerak; jarayon sekin bo‘lishi mumkin. AI faqat 8 tagacha video nomini ko‘radi, rasmlar va transkriptlarni ko‘rmaydi. Ssenariy va boshqa bosqichlar server AI talab qiladi.</p>}<button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void researchAndIdeas()}><Sparkles size={16}/>{work.research ? 'Tahlil va g‘oyalarni davom ettirish' : 'Nishani tahlil qilish va g‘oyalar olish'}</button><p className="text-xs text-gray-400">Tanlangan nisha MCP orqali YouTube’da qidiriladi, keyin AI tahlil va g‘oyalar yaratadi. Ochiq video ma’lumotlari ishlatiladi; yopiq analitika alohida ruxsat talab qiladi. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube ulanishi</Link></p>{work.research && <p className="text-xs text-yellow-200">Bu ishning avvalgi tadqiqoti saqlangan ({studioResearchProvider(work) === 'mcp-niche' ? 'MCP nisha' : studioResearchProvider(work) === 'mcp' ? 'MCP kanal' : studioResearchProvider(work) === 'channel' ? 'kanal' : 'nisha'}). Yangidan MCP tadqiqoti uchun «Yangi ish» yarating; eski ishingiz o‘zgarmaydi.</p>}</div> }
       </section>
       {researchPreview.length>0 && <MarketVideoGrid videos={researchPreview} searching={busy === 'research'}/>}
       {work.marketEvidence && <p className="text-xs text-gray-400">MCP: {work.marketEvidence.channelCount} ta kanal, {work.marketEvidence.days} kun ichida chiqqan videolar; kanal o‘rtachalarining o‘rtachasi {work.marketEvidence.averageChannelViews.toLocaleString()} ko‘rish. Bu videolarning hozirgacha jami ko‘rishlari, davr ichidagi ko‘rishlar emas.</p>}
