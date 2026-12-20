@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   if (provider === 'free') {
     // Free InnerTube source (youtubei.js): no API key and no Data API quota.
     if (!['search_niche_videos','research_competitor_channels','validate_topic_videos'].includes(tool)) return reply('Bepul manba faqat ochiq qidiruv uchun.', 400);
-    cacheKey = sharedCacheKey(`free:${tool}`, args);
+    cacheKey = sharedCacheKey(`free:v2:${tool}`, args);
     const cached = await readSharedYouTubeCache(cacheKey);
     if (cached !== null) return cachedReply(cached);
     // If InnerTube is blocked or returns nothing, fall back to the site's Data API key
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     const key=process.env.SHARED_YOUTUBE_API_KEY?.trim();
     if(!key) return reply('Umumiy YouTube API kaliti serverda sozlanmagan.',503);
     // Same public query in the last 6 hours: answer from cache and spend no quota.
-    cacheKey = sharedCacheKey(tool, args);
+    cacheKey = sharedCacheKey(`v2:${tool}`, args);
     const cached = await readSharedYouTubeCache(cacheKey);
     if (cached !== null) return cachedReply(cached);
     let quotaLeft = true;
