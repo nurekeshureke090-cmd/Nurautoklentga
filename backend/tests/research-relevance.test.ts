@@ -64,10 +64,32 @@ test('2D history is not the old finance niche and accepts the requested country-
   const animation = NICHE_CONFIGS.vault_verse;
   assert.ok(animation.searchKeywords.some(q => /animated/i.test(q)));
   assert.ok(animation.searchKeywords.every(q => !/money|wealth|financial/i.test(q)));
-  for (const title of ['Korea Survived Every Empire. Then It Was Split in One Night.', 'The ENTIRE History of Japan: The Country Earthquakes Built', 'Rome Never Really Fell: The Full Story of Rome', 'The ENTIRE History of China in 17 Minutes']) {
-    assert.equal(isRelevantVideo({title, description:''}, animation), true, title);
+  assert.ok(animation.competitorChannels.includes('UCYjRQ6T2BxBnJtPytI9OnNg'));
+  assert.ok(animation.competitorChannels.includes('UC-q0RDBWjYlYA2KkPzq0WSQ'));
+  for (const title of [
+    'Korea Survived Every Empire. Then It Was Split in One Night.',
+    'The ENTIRE History of Japan: The Country Earthquakes Built',
+    'Rome Never Really Fell: The Full Story of Rome',
+    'The ENTIRE History of China in 17 Minutes',
+    'The ENTIRE History of Judaism in 18 Minutes',
+    'The ENTIRE History of Hinduism, From the Indus to Today, in 18 Minutes',
+    'The ENTIRE History of Canada in 15 Minutes',
+    'The ENTIRE History of Christianity in 15 Minutes',
+    'The ENTIRE History of India in 16 Minutes',
+  ]) {
+    assert.equal(isRelevantVideo({title, description:'', channelTitle:'History in Minutes'}, animation), true, title);
   }
   for (const title of ['Why the US Dollar Dominates the World | The Power of Money', 'The History of Luxury: 5,000 Years of Power, Wealth and Desire', 'The Diamond Cartel']) {
     assert.equal(isRelevantVideo({title, description:'history'}, animation), false, title);
+  }
+  for (const sample of [
+    { title: 'What If The Mongol Empire Had A Battle Royale? #1', description: '', channelTitle: 'Geo Map Animations' },
+    { title: 'Which Countries LOVE and HATE the Roman Empire?', description: '', channelTitle: 'Geo Map Animations' },
+    { title: 'BUDDHISM : THE UNTOLD STORY | ASHOKA | NALANDA', description: '', channelTitle: 'AIR - UPSC UNCOVERED' },
+    { title: 'CBSE Class 12 History Pre-Board Exam Tomorrow', description: '', channelTitle: 'DSR STUDY POINT 2' },
+    { title: 'History of the Mauryan Empire', description: 'మౌర్య సామ్రాజ్యం యొక్క పూర్తి చరిత్ర మరియు ముఖ్యమైన యుద్ధాల గురించి తెలుసుకోండి.' },
+    { title: 'Ancient Roman Empire Explained', description: '', defaultAudioLanguage: 'hi' },
+  ]) {
+    assert.equal(isRelevantVideo(sample, animation), false, JSON.stringify(sample));
   }
 });

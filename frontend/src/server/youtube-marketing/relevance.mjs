@@ -49,13 +49,30 @@ function hasTerm(haystack, term) {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${t}($|[^\\p{L}\\p{N}])`, 'u').test(haystack);
 }
 
+function isMismatchedLanguage(video, expected) {
+  if (!expected) return false;
+  const lang = String(video?.defaultAudioLanguage || video?.defaultLanguage || '').trim().toLowerCase();
+  if (!lang || lang === 'und' || lang === 'zxx' || lang === 'mul') return false;
+  const base = lang.split(/[-_]/)[0];
+  return Boolean(base) && base !== expected.toLowerCase();
+}
+
 export function isRelevantVideo(video, config) {
   const title = String(video?.title ?? '');
+  const description = String(video?.description ?? '');
+  const channelTitle = String(video?.channelTitle || video?.videoOwnerChannelTitle || '');
   const titleLower = title.toLocaleLowerCase();
-  const text = `${titleLower} ${String(video?.description ?? '').toLocaleLowerCase()}`;
-  if (['en', 'es', 'fr', 'de', 'pt', 'it'].includes(config.language) && latinShare(title) < 0.85) return false;
+  const channelLower = channelTitle.toLocaleLowerCase();
+  const text = `${titleLower} ${description.toLocaleLowerCase()}`;
+  const isLatinLang = ['en', 'es', 'fr', 'de', 'pt', 'it'].includes(config.language);
+  if (isLatinLang && latinShare(title) < 0.85) return false;
+  if (isLatinLang && (channelTitle.match(/\p{L}/gu) ?? []).length >= 3 && latinShare(channelTitle) < 0.7) return false;
+  if (isLatinLang && (description.match(/\p{L}/gu) ?? []).length >= 25 && latinShare(description) < 0.7) return false;
+  if (isMismatchedLanguage(video, config.language)) return false;
   if (isAiTutorialTitle(title)) return false;
-  for (const term of [...GLOBAL_EXCLUDED, ...(config.excludedTerms ?? [])]) if (hasTerm(titleLower, term)) return false;
+  for (const term of [...GLOBAL_EXCLUDED, ...(config.excludedTerms ?? [])]) {
+    if (hasTerm(titleLower, term) || (channelLower && hasTerm(channelLower, term))) return false;
+  }
   const required = config.requiredTerms ?? [];
   // requiredInTitle: the niche word must be in the title (descriptions are full of tag spam).
   const haystack = config.requiredInTitle ? titleLower : text;

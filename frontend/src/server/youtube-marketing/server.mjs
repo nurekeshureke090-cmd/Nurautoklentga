@@ -164,10 +164,42 @@ function getDateDaysAgo(days) {
 export const NICHES = Object.freeze({
   history: { name: 'Uncover History', language: 'en', queries: ['hidden history', 'history documentary'], requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'], excludedTerms: ['travel','tour','village','aliens','alien','ufo','ufos','paranormal','conspiracy'] },
   // Metadata can suggest history-explainer relevance, not verify the visual style.
-  vault_verse: { name: '2D Animation', language: 'en', queries: ['animated history of countries', 'history of civilizations animated'],
-    evergreenQueries: ['the entire history of animated'], requiredInTitle: true,
-    requiredTerms: ['history','historical','empire','empires','ancient','civilization','civilizations','dynasty','dynasties','kingdom','kingdoms','revolution','medieval','century','battle','rome','roman','japan','japanese','china','chinese','korea','korean','ottoman','byzantine','persia','persian'],
-    excludedTerms: ['finance','financial','money','dollar','wealth','luxury','bank','banking','diamond','diamonds','investing','stock market','travel','village','tour','vlog'] },
+  vault_verse: {
+    name: '2D Animation', language: 'en',
+    queries: ['animated history of countries', 'history of civilizations animated'],
+    evergreenQueries: ['the entire history of animated', 'the entire history of in minutes'],
+    seedChannels: [
+      'UCYjRQ6T2BxBnJtPytI9OnNg', // History in Minutes (@HistoryInMinsYT)
+      'UC-q0RDBWjYlYA2KkPzq0WSQ', // Genius History
+      'UCLuIudjbquBATgqkIJxQi6A', // Animated History
+      'UCzGOgrMVgeDJdQgjhijmSnQ', // Fun History
+      'UCFp0Rk-ad8JD78Qw9nEJ29w', // Archive in Minutes
+      'UCFn4wt14ytUbngBJp8SsWKQ', // Made In History
+      'UCXI2sj5kaCfMCkYcGk1m44A', // Serious History
+      'UCKLr6NHQfx4KeBauxE21kUg', // Faultline History
+    ],
+    requiredInTitle: true,
+    requiredTerms: [
+      'history','historical','documentary','empire','empires','war','ancient','civilization','civilizations',
+      'dynasty','dynasties','kingdom','kingdoms','revolution','medieval','century','battle','rome','roman',
+      'japan','japanese','china','chinese','korea','korean','ottoman','byzantine','persia','persian',
+      'religion','christianity','judaism','hinduism','islam','buddhism','crusades','colonial','vikings',
+      'egypt','greece','india','russia','germany','france','spain','canada','africa','america','europe',
+      'ww1','ww2','wwii','cold war',
+    ],
+    excludedTerms: [
+      'finance','financial','money','dollar','wealth','luxury','bank','banking','diamond','diamonds','investing','stock market',
+      'cbse','ncert','upsc','ssc','ias','ips','neet','jee','pre-board','pre board','board exam','exam',
+      'syllabus','class 6','class 7','class 8','class 9','class 10','class 11','class 12',
+      'grade 10','grade 11','grade 12','chapter 1','chapter 2','chapter 3','chapter 4','chapter 5',
+      'chapter 6','chapter 7','chapter 8','chapter 9','chapter 10','lecture','mcq','mcqs','revision',
+      'one shot','question paper','mock test','pen animation',
+      'telugu','in telugu','tamil','in tamil','kannada','malayalam','bengali','marathi','gujarati',
+      'punjabi','odia','bhojpuri','haryanvi','hindi','in hindi','urdu','in urdu',
+      'battle royale','who wins','love and hate','countryball','countryballs','polandball','geo map','mapping','meme','memes',
+      'travel','village','tour','vlog','car','cars','since 19','since 20','traditions','aliens','alien','ufo','ufos','paranormal','conspiracy',
+    ],
+  },
   // "full documentary" alone matched travel/village clickbait; anchor on history terms.
   entire_history: { name: 'Full History Documentaries', language: 'en', queries: ['entire history of documentary', 'history documentary'],
     // All-time popular search: finds the big channels (Historically, Knowledgia, Fun History,
@@ -245,10 +277,11 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
     // Only channels whose discovered video is on-topic seed the competitor list.
     if (typeof channel === 'string' && channel && !out.includes(channel) && isRelevantVideo(item.snippet, config)) out.push(channel);
   } return out; };
-  // Big all-time channels first (up to 5), then channels active in the chosen window.
+  // Curated niche seed channels first, then big all-time channels (up to 5), then active window channels.
+  const seeded = config.seedChannels || [];
   const bigChannels = seed(evergreen).slice(0, 5);
-  const ids = [...new Set([...bigChannels, ...seed(discoveries)])];
-  const channelIds = ids.slice(0, bigChannels.length ? 12 : 10);
+  const ids = [...new Set([...seeded, ...bigChannels, ...seed(discoveries)])];
+  const channelIds = ids.slice(0, seeded.length || bigChannels.length ? 12 : 10);
   if (!channelIds.length) throw new Error('No channels found');
   // Quota: 2 discovery searches (100 each) + 1 unit per channel uploads list + 1 per 50 video stats.
   // Per-channel search.list (100 units x 10) used to exhaust the shared daily limit in one run.

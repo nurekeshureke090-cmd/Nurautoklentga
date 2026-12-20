@@ -4,11 +4,39 @@ export const NICHE_CONFIGS: NicheConfigs = {
   vault_verse: {
     id: 'vault_verse', name: '2D Animation', language: 'en',
     // Titles/descriptions are only a relevance heuristic, not proof of animation.
-    searchKeywords: ['animated history of countries', 'history of civilizations animated', 'the entire history of animated'],
+    searchKeywords: ['animated history of countries', 'history of civilizations animated', 'the entire history of animated', 'the entire history of in minutes'],
     requiredInTitle: true,
-    requiredTerms: ['history', 'historical', 'empire', 'empires', 'ancient', 'civilization', 'civilizations', 'dynasty', 'dynasties', 'kingdom', 'kingdoms', 'revolution', 'medieval', 'century', 'battle', 'rome', 'roman', 'japan', 'japanese', 'china', 'chinese', 'korea', 'korean', 'ottoman', 'byzantine', 'persia', 'persian'],
-    excludedTerms: ['finance', 'financial', 'money', 'dollar', 'wealth', 'luxury', 'bank', 'banking', 'diamond', 'diamonds', 'investing', 'stock market', 'travel', 'village', 'tour', 'vlog'],
-    competitorChannels: [], minViews: 50000, maxResults: 50,
+    requiredTerms: [
+      'history', 'historical', 'documentary', 'empire', 'empires', 'war', 'ancient', 'civilization', 'civilizations',
+      'dynasty', 'dynasties', 'kingdom', 'kingdoms', 'revolution', 'medieval', 'century', 'battle', 'rome', 'roman',
+      'japan', 'japanese', 'china', 'chinese', 'korea', 'korean', 'ottoman', 'byzantine', 'persia', 'persian',
+      'religion', 'christianity', 'judaism', 'hinduism', 'islam', 'buddhism', 'crusades', 'colonial', 'vikings',
+      'egypt', 'greece', 'india', 'russia', 'germany', 'france', 'spain', 'canada', 'africa', 'america', 'europe',
+      'ww1', 'ww2', 'wwii', 'cold war',
+    ],
+    excludedTerms: [
+      'finance', 'financial', 'money', 'dollar', 'wealth', 'luxury', 'bank', 'banking', 'diamond', 'diamonds', 'investing', 'stock market',
+      'cbse', 'ncert', 'upsc', 'ssc', 'ias', 'ips', 'neet', 'jee', 'pre-board', 'pre board', 'board exam', 'exam',
+      'syllabus', 'class 6', 'class 7', 'class 8', 'class 9', 'class 10', 'class 11', 'class 12',
+      'grade 10', 'grade 11', 'grade 12', 'chapter 1', 'chapter 2', 'chapter 3', 'chapter 4', 'chapter 5',
+      'chapter 6', 'chapter 7', 'chapter 8', 'chapter 9', 'chapter 10', 'lecture', 'mcq', 'mcqs', 'revision',
+      'one shot', 'question paper', 'mock test', 'pen animation',
+      'telugu', 'in telugu', 'tamil', 'in tamil', 'kannada', 'malayalam', 'bengali', 'marathi', 'gujarati',
+      'punjabi', 'odia', 'bhojpuri', 'haryanvi', 'hindi', 'in hindi', 'urdu', 'in urdu',
+      'battle royale', 'who wins', 'love and hate', 'countryball', 'countryballs', 'polandball', 'geo map', 'mapping', 'meme', 'memes',
+      'travel', 'village', 'tour', 'vlog', 'car', 'cars', 'since 19', 'since 20', 'traditions', 'aliens', 'alien', 'ufo', 'ufos', 'paranormal', 'conspiracy',
+    ],
+    competitorChannels: [
+      'UCYjRQ6T2BxBnJtPytI9OnNg', // History in Minutes (@HistoryInMinsYT)
+      'UC-q0RDBWjYlYA2KkPzq0WSQ', // Genius History
+      'UCLuIudjbquBATgqkIJxQi6A', // Animated History
+      'UCzGOgrMVgeDJdQgjhijmSnQ', // Fun History
+      'UCFp0Rk-ad8JD78Qw9nEJ29w', // Archive in Minutes
+      'UCFn4wt14ytUbngBJp8SsWKQ', // Made In History
+      'UCXI2sj5kaCfMCkYcGk1m44A', // Serious History
+      'UCKLr6NHQfx4KeBauxE21kUg', // Faultline History
+    ],
+    minViews: 50000, maxResults: 50,
   },
   horror: {
     id: 'horror',

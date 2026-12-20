@@ -54,18 +54,39 @@ function hasTerm(haystack: string, term: string): boolean {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${t}($|[^\\p{L}\\p{N}])`, "u").test(haystack);
 }
 
+function isMismatchedLanguage(
+  video: { defaultAudioLanguage?: string; defaultLanguage?: string },
+  expected: string | undefined,
+): boolean {
+  if (!expected) return false;
+  const lang = String(video.defaultAudioLanguage || video.defaultLanguage || "").trim().toLowerCase();
+  if (!lang || lang === "und" || lang === "zxx" || lang === "mul") return false;
+  const base = lang.split(/[-_]/)[0];
+  return Boolean(base) && base !== expected.toLowerCase();
+}
+
 /** True when a video plausibly belongs to the niche: right script, no clickbait, on-topic. */
 export function isRelevantVideo(
-  video: Pick<YouTubeVideo, "title" | "description">,
+  video: Pick<YouTubeVideo, "title" | "description"> & Partial<Pick<YouTubeVideo, "channelTitle">> & {
+    defaultAudioLanguage?: string;
+    defaultLanguage?: string;
+  },
   config: Pick<NicheConfig, "language" | "requiredTerms" | "excludedTerms" | "requiredInTitle">,
 ): boolean {
   const title = video.title ?? "";
-  const text = lower(`${title} ${video.description ?? ""}`);
+  const description = video.description ?? "";
+  const channelTitle = video.channelTitle ?? "";
+  const text = lower(`${title} ${description}`);
   const titleLower = lower(title);
-  if (["en", "es", "fr", "de", "pt", "it"].includes(config.language) && latinShare(title) < 0.85) return false;
+  const channelLower = lower(channelTitle);
+  const isLatinLang = ["en", "es", "fr", "de", "pt", "it"].includes(config.language);
+  if (isLatinLang && latinShare(title) < 0.85) return false;
+  if (isLatinLang && (channelTitle.match(/\p{L}/gu) ?? []).length >= 3 && latinShare(channelTitle) < 0.7) return false;
+  if (isLatinLang && (description.match(/\p{L}/gu) ?? []).length >= 25 && latinShare(description) < 0.7) return false;
+  if (isMismatchedLanguage(video, config.language)) return false;
   if (isAiTutorialTitle(title)) return false;
   for (const term of [...GLOBAL_EXCLUDED, ...(config.excludedTerms ?? [])]) {
-    if (hasTerm(titleLower, term)) return false;
+    if (hasTerm(titleLower, term) || (channelLower && hasTerm(channelLower, term))) return false;
   }
   const required = config.requiredTerms ?? [];
   // requiredInTitle: the niche word must be in the title (descriptions are full of tag spam).

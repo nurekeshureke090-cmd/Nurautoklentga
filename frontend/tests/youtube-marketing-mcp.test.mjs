@@ -209,24 +209,51 @@ test('2D Animation targets illustrated history topics rather than finance metada
   const config=NICHES.vault_verse;
   assert.ok(config.queries.every(q => /history/i.test(q) && /animat/i.test(q)));
   assert.ok(config.evergreenQueries.some(q=>/entire history/i.test(q)));
-  for (const title of ['Korea Survived Every Empire. Then It Was Split in One Night.', 'The ENTIRE History of Japan: The Country Earthquakes Built', 'Rome Never Really Fell: The Full Story of Rome', 'The ENTIRE History of China in 17 Minutes'])
-    assert.equal(isRelevantVideo({title,description:''},config),true,title);
+  assert.ok(config.seedChannels.includes('UCYjRQ6T2BxBnJtPytI9OnNg')); // History in Minutes
+  assert.ok(config.seedChannels.includes('UC-q0RDBWjYlYA2KkPzq0WSQ')); // Genius History
+  for (const title of [
+    'Korea Survived Every Empire. Then It Was Split in One Night.',
+    'The ENTIRE History of Japan: The Country Earthquakes Built',
+    'Rome Never Really Fell: The Full Story of Rome',
+    'The ENTIRE History of China in 17 Minutes',
+    'The ENTIRE History of Judaism in 18 Minutes',
+    'The ENTIRE History of Hinduism, From the Indus to Today, in 18 Minutes',
+    'The ENTIRE History of Canada in 15 Minutes',
+    'The ENTIRE History of Christianity in 15 Minutes',
+    'The ENTIRE History of Germany in 32 Minutes [NO AI]',
+    'The ENTIRE History of India in 16 Minutes',
+  ]) assert.equal(isRelevantVideo({title,description:'',channelTitle:'History in Minutes'},config),true,title);
   for (const title of ['Why the US Dollar Dominates the World | The Power of Money','The History of Luxury: 5,000 Years of Power, Wealth and Desire','The Diamond Cartel'])
     assert.equal(isRelevantVideo({title,description:'history'},config),false,title);
+  for (const sample of [
+    { title: 'What If The Mongol Empire Had A Battle Royale? #1', channelTitle: 'Geo Map Animations' },
+    { title: 'Which Countries LOVE and HATE the Roman Empire?', channelTitle: 'Geo Map Animations' },
+    { title: 'The King Who Gave Away Everything: The Collapse of Harshavardhana', channelTitle: 'AIR - UPSC UNCOVERED' },
+    { title: 'BUDDHISM : THE UNTOLD STORY | ASHOKA | NALANDA | ANCIENT', channelTitle: 'AIR - UPSC UNCOVERED' },
+    { title: 'CBSE Class 12 History Pre-Board Exam Tomorrow | Most Important Map Work', channelTitle: 'DSR STUDY POINT 2' },
+    { title: 'History of the Mauryan Empire', description: 'మౌర్య సామ్రాజ్యం యొక్క పూర్తి చరిత్ర మరియు ముఖ్యమైన యుద్ధాల గురించి తెలుసుకోండి.' },
+    { title: 'Ancient Indian History Documentary', defaultAudioLanguage: 'te' },
+    { title: 'Ancient Roman Empire Explained', defaultAudioLanguage: 'hi' },
+    { title: 'Ancient Empire Story', channelTitle: 'తెలుగు చరిత్ర' },
+  ]) assert.equal(isRelevantVideo(sample, config), false, JSON.stringify(sample));
 });
 
 test('2D market research discovers historical explainers, filters financial videos, and keeps channel data', async () => {
   const calls=[];const published=new Date(Date.now()-86400000).toISOString();const history='UC'+'h'.repeat(22);const finance='UC'+'f'.repeat(22);
+  const { NICHES } = await import('../src/server/youtube-marketing/server.mjs');
   const auth={request:async ({url,params})=>{
     calls.push({url:String(url),params});
     if(String(url).includes('/search')) return {data:{items:[
       {id:{videoId:'history1'},snippet:{channelId:history,title:'The ENTIRE History of Japan: The Country Earthquakes Built'}},
       {id:{videoId:'money1'},snippet:{channelId:finance,title:'Why the US Dollar Dominates the World | The Power of Money'}}
     ]}};
-    if(String(url).includes('/playlistItems')) return {data:{items:[
-      {snippet:{title:'The ENTIRE History of Japan: The Country Earthquakes Built',channelTitle:'History'},contentDetails:{videoId:'history1',videoPublishedAt:published}},
-      {snippet:{title:'The History of Luxury: 5,000 Years of Power, Wealth and Desire',channelTitle:'History'},contentDetails:{videoId:'luxury1',videoPublishedAt:published}}
-    ]}};
+    if(String(url).includes('/playlistItems')) {
+      if (params.playlistId !== `UU${history.slice(2)}`) return {data:{items:[]}};
+      return {data:{items:[
+        {snippet:{title:'The ENTIRE History of Japan: The Country Earthquakes Built',channelTitle:'History'},contentDetails:{videoId:'history1',videoPublishedAt:published}},
+        {snippet:{title:'The History of Luxury: 5,000 Years of Power, Wealth and Desire',channelTitle:'History'},contentDetails:{videoId:'luxury1',videoPublishedAt:published}}
+      ]}};
+    }
     if(String(url).includes('/channels')) return {data:{items:[{id:history,snippet:{title:'History'}}]}};
     if(String(url).includes('/videos')) return {data:{items:[{id:'history1',snippet:{title:'The ENTIRE History of Japan: The Country Earthquakes Built',channelId:history,channelTitle:'History',publishedAt:published},statistics:{viewCount:'3600'},contentDetails:{duration:'PT18M16S'}}]}};
     throw Error('unexpected request');
@@ -236,7 +263,7 @@ test('2D market research discovers historical explainers, filters financial vide
     const res=await x.client.callTool({name:'research_competitor_channels',arguments:{niche:'vault_verse',days:30,duration:'medium'}});
     assert.equal(res.isError,undefined,res.content[0].text);const data=JSON.parse(res.content[0].text);
     assert.equal(data.channels.length,1);assert.equal(data.channels[0].id,history);assert.equal(data.research.videos[0].viewCount,3600);
-    assert.equal(calls.filter(c=>c.url.includes('/playlistItems')).length,1);
-    assert.equal(calls.filter(c=>c.url.includes('/search')).length,3);
+    assert.equal(calls.filter(c=>c.url.includes('/playlistItems')).length,NICHES.vault_verse.seedChannels.length+1);
+    assert.equal(calls.filter(c=>c.url.includes('/search')).length,NICHES.vault_verse.evergreenQueries.length+NICHES.vault_verse.queries.length);
   } finally {await x.close();}
 });
