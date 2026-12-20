@@ -321,7 +321,8 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const videoMap = new Map();
   for (const v of detailPages.flatMap(page => page.data.items || [])) {
     const sn = v.snippet || {}, st = v.statistics || {};
-    if (!v.id || !found.has(v.id) || !channelIds.includes(sn.channelId) || !sn.title || !isRelevantVideo(sn, config) || !st.viewCount || !Number.isFinite(Number(st.viewCount))) continue;
+    const channelConfig = config.seedChannelOverrides?.[sn.channelId] ? { ...config, ...config.seedChannelOverrides[sn.channelId] } : config;
+    if (!v.id || !found.has(v.id) || !channelIds.includes(sn.channelId) || !sn.title || !isRelevantVideo(sn, channelConfig) || !st.viewCount || !Number.isFinite(Number(st.viewCount))) continue;
     if (!inWindow(sn.publishedAt) || !durationOk(v.contentDetails?.duration)) continue;
     videoMap.set(v.id, {videoId:v.id,title:sn.title,description:(sn.description || '').slice(0,300),publishedAt:sn.publishedAt,channelId:sn.channelId,channelTitle:sn.channelTitle || '',viewCount:Number(st.viewCount),likeCount:Number(st.likeCount || 0),commentCount:Number(st.commentCount || 0),duration:v.contentDetails?.duration || '',thumbnail:sn.thumbnails?.medium?.url || ''});
   }
