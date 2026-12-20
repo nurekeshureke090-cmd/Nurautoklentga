@@ -168,16 +168,21 @@ export const NICHES = Object.freeze({
     name: '2D Animation', language: 'en',
     queries: ['animated history of countries', 'history of civilizations animated'],
     evergreenQueries: ['the entire history of animated', 'the entire history of in minutes'],
+    // User-approved primary reference channels for illustrated 2D documentary/explainer research.
+    // Keep these first so their uploads are always sampled before discovery candidates.
     seedChannels: [
+      'UCKLr6NHQfx4KeBauxE21kUg', // Faultline History (@FaultlineHistory-t5l)
       'UCYjRQ6T2BxBnJtPytI9OnNg', // History in Minutes (@HistoryInMinsYT)
-      'UC-q0RDBWjYlYA2KkPzq0WSQ', // Genius History
-      'UCLuIudjbquBATgqkIJxQi6A', // Animated History
-      'UCzGOgrMVgeDJdQgjhijmSnQ', // Fun History
-      'UCFp0Rk-ad8JD78Qw9nEJ29w', // Archive in Minutes
-      'UCFn4wt14ytUbngBJp8SsWKQ', // Made In History
-      'UCXI2sj5kaCfMCkYcGk1m44A', // Serious History
-      'UCKLr6NHQfx4KeBauxE21kUg', // Faultline History
+      'UCMQDlRCUK5Lh7kxp_fqFK3w', // Paper Billions (@PaperBillionsTV)
     ],
+    // Paper Billions is an approved illustrated business-documentary reference.
+    // Allow its business vocabulary while retaining global language/tutorial exclusions.
+    seedChannelOverrides: {
+      'UCMQDlRCUK5Lh7kxp_fqFK3w': {
+        requiredTerms: ['business','company','companies','money','finance','financial','billionaire','billionaires','brand','brands','corporate','startup','market','bank','banking','economy','economic','ipo','ceo','industry','industry'],
+        excludedTerms: ['cbse','ncert','upsc','ssc','ias','ips','neet','jee','pre-board','pre board','board exam','exam','syllabus','lecture','mcq','revision','tutorial','gameplay','countryball','countryballs','meme','memes','hindi','in hindi','urdu','in urdu','telugu','tamil'],
+      },
+    },
     requiredInTitle: true,
     requiredTerms: [
       'history','historical','documentary','empire','empires','war','ancient','civilization','civilizations',
@@ -296,7 +301,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
       const items = (result.data.items || []).flatMap(item => {
         const sn = item.snippet || {}, videoId = item.contentDetails?.videoId || sn.resourceId?.videoId;
         const publishedAt = item.contentDetails?.videoPublishedAt || sn.publishedAt;
-        if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string' || !isRelevantVideo(sn, config)) return [];
+        if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string' || !isRelevantVideo(sn, config.seedChannelOverrides?.[channelId] ? { ...config, ...config.seedChannelOverrides[channelId] } : config)) return [];
         return [{videoId, title:sn.title.slice(0,300), channelId, channelTitle:String(sn.channelTitle || sn.videoOwnerChannelTitle || '').slice(0,200), publishedAt:String(publishedAt).slice(0,40), thumbnail:String(sn.thumbnails?.medium?.url || '').slice(0,500)}];
       });
       if (onProgress) await onProgress({channelId, videos:items.filter(v => inWindow(v.publishedAt)).slice(0,15), total:channelIds.length});
