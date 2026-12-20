@@ -135,8 +135,8 @@ export function resolveStudioWorkId(works: StudioWorkSummary[], requested: strin
 }
 
 /** Creates a separate work without changing any saved project. */
-export function studioWorkFromMarket(id: string, voice: VoiceSettings, style: string, niche: string, research: ResearchResult, analysis: AIAnalysisResponse, idea: VideoIdea, evidence: NonNullable<StudioWork['marketEvidence']>): StudioWork {
-  return { ...newStudioWork(id, voice, style), ...(niche === 'vault_verse' ? { durationMinutes: 10, secondsPerShot: 7 } : {}), niche, research, researchProvider: 'mcp-niche', analysis, idea, marketEvidence: evidence };
+export function studioWorkFromMarket(id: string, voice: VoiceSettings, style: string, niche: string, research: ResearchResult, analysis: AIAnalysisResponse, idea: VideoIdea | undefined, evidence: NonNullable<StudioWork['marketEvidence']>, ideas?: VideoIdeasResponse): StudioWork {
+  return { ...newStudioWork(id, voice, style), ...(niche === 'vault_verse' ? { durationMinutes: 10, secondsPerShot: 7 } : {}), niche, research, researchProvider: 'mcp-niche', analysis, ...(ideas ? { ideas } : {}), ...(idea ? { idea } : {}), marketEvidence: evidence };
 }
 
 /** Calculate prompt durations from actual separately encoded voice chunks. */
