@@ -124,7 +124,7 @@ export default function AutoPilotPage() {
       progress('research', cfg.niche === 'my_channel' ? 'O‘z kanalingiz va uning nishasi tahlil qilinmoqda…' : 'Tanlangan nisha bo‘yicha asosiy va o‘xshash kanallar tahlil qilinmoqda…');
       const research = cfg.niche === 'my_channel'
         ? await getChannelResearch()
-        : (await getCompetitorResearch(cfg.niche, 30, undefined, 'google')).research;
+        : (await getCompetitorResearch(cfg.niche, 30, undefined, 'free')).research;
       if (cfg.niche === 'my_channel' && research.channelId && research.channelId !== uploadChannel.channelId) {
         throw new Error('Tahlil qilinayotgan kanal va upload kanali bir xil emas. YouTube ulanishlarini tekshiring.');
       }
