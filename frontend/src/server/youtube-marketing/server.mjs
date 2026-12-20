@@ -166,7 +166,7 @@ export const NICHES = Object.freeze({
   // Metadata can suggest history-explainer relevance, not verify the visual style.
   vault_verse: {
     name: '2D Animation', language: 'en',
-    queries: ['animated history of countries', 'history of civilizations animated', '2d animated history documentary', 'country history animation explained'],
+    queries: ['animated history of countries', 'history of civilizations animated', '2d animated history documentary', 'country history animation explained', 'animated historical documentary', 'history explained animation', 'animated history of empires', 'historical events animated'],
     evergreenQueries: ['the entire history of animated', 'the entire history of in minutes'],
     // User-approved primary reference channels for illustrated 2D documentary/explainer research.
     // Keep these first so their uploads are always sampled before discovery candidates.
@@ -174,6 +174,10 @@ export const NICHES = Object.freeze({
       'UCKLr6NHQfx4KeBauxE21kUg', // Faultline History (@FaultlineHistory-t5l)
       'UCYjRQ6T2BxBnJtPytI9OnNg', // History in Minutes (@HistoryInMinsYT)
       'UCMQDlRCUK5Lh7kxp_fqFK3w', // Paper Billions (@PaperBillionsTV)
+      'UCuCuEKq1xuRA0dFQj1qg9-Q', // Knowledgia
+      'UC510QYlOlKNyhy_zdQxnGYw', // Simple History
+      'UCCODtTcd5M1JavPCOr_Uydg', // Extra History
+      'UCNIuvl7V8zACPpTmmNIqP2A', // OverSimplified
     ],
     // Paper Billions is an approved illustrated business-documentary reference.
     // Allow its business vocabulary while retaining global language/tutorial exclusions.
@@ -290,8 +294,8 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   if (!channelIds.length) throw new Error('No channels found');
   // Quota: 1 evergreen search + 4 recent niche searches (100 units each), up to 30 uploads lists, plus video statistics batches.
   // Wider discovery is intentional; the sample remains restricted to the exact selected date window.
-  // The window widens automatically (7 -> 30 -> 90 -> 365 days) when it holds too few
-  // videos: big history channels upload every few weeks, so 7 days showed only 2 tiny videos.
+  // Keep the exact user-selected window; additional seed channels and search queries
+  // improve sample breadth without mixing in older uploads.
   let windowAfter = after, effectiveDays = days;
   const inWindow = iso => { const t = Date.parse(iso || ''); return Number.isFinite(t) && t >= Date.parse(windowAfter) && t <= Date.parse(before); };
   const [channelDetails, ...uploads] = await Promise.all([
