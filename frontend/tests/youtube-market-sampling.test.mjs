@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { createYouTubeMarketingServer, NICHES, countReferenceFormatHits } from '../src/server/youtube-marketing/server.mjs';
+import { createYouTubeMarketingServer, NICHES, countReferenceFormatHits, fetchPublicTranscript } from '../src/server/youtube-marketing/server.mjs';
 import { isRelevantVideo } from '../src/server/youtube-marketing/relevance.mjs';
 
 async function connect(auth) {
@@ -86,13 +86,128 @@ test('generic keyword hits and single-video channels are excluded from documenta
   }};
   const connected = await connect(auth);
   try {
-    const response = await connected.client.callTool({ name: 'research_competitor_channels', arguments: { niche: 'vault_verse', days: 7, duration: 'medium' } });
+    const response = await connected.client.callTool({ name: 'research_competitor_channels', arguments: { niche: 'entire_history', days: 7, duration: 'medium' } });
     assert.equal(response.isError, undefined, response.content?.[0]?.text);
     const result = JSON.parse(response.content[0].text);
     assert.ok(result.channels.some(c => c.name === 'Archive in Minutes'));
     assert.ok(!result.channels.some(c => ['Saanjh Explanation', 'Ultra Sheru AI', 'The Last Flag'].includes(c.name)));
   } finally {
     await connected.close();
+  }
+});
+
+
+test('2D reference mode samples only the three approved channels, ignores date/duration filters, and fetches captions', async () => {
+  const channels = [
+    { id: 'UCKLr6NHQfx4KeBauxE21kUg', name: 'Faultline History', playlistId: 'UU' + 'KLr6NHQfx4KeBauxE21kUg' },
+    { id: 'UCYjRQ6T2BxBnJtPytI9OnNg', name: 'History in Minutes', playlistId: 'UUYjRQ6T2BxBnJtPytI9OnNg' },
+    { id: 'UCMQDlRCUK5Lh7kxp_fqFK3w', name: 'Paper Billions', playlistId: 'UUMQDlRCUK5Lh7kxp_fqFK3w' },
+  ];
+  const oldDate = new Date(Date.now() - 45 * 86400000).toISOString();
+  const videos = channels.flatMap((channel, index) => [1, 2].map(number => ({
+    id: 'abc' + String(index + 1).padStart(3, '0') + String(number).padStart(5, '0'),
+    channelId: channel.id,
+    channelTitle: channel.name,
+    title: channel.name === 'Paper Billions'
+      ? (number === 1 ? 'Why Oracle Just Crashed' : 'How Twitter Went From Disaster to a $100 Billion Win')
+      : (number === 1 ? 'The ENTIRE History of Rome in 20 Minutes' : 'Church History Explained in 18 Minutes'),
+    publishedAt: oldDate,
+    duration: 'PT40M',
+    thumbnail: 'https://i.ytimg.com/vi/abc00000001/mqdefault.jpg',
+    viewCount: 1000 * (index + number),
+  })));
+  const videoMap = new Map(videos.map(video => [video.id, video]));
+  const playlistMap = new Map(channels.map(channel => [channel.playlistId, channel]));
+  let searchCalls = 0;
+  const auth = {
+    request: async ({ url, params }) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/search')) {
+        searchCalls += 1;
+        return { data: { items: [] } };
+      }
+      if (path.endsWith('/channels')) {
+        const ids = Array.isArray(params.id) ? params.id : String(params.id).split(',');
+        return { data: { items: ids.map(id => ({
+          id,
+          snippet: { title: channels.find(channel => channel.id === id)?.name ?? 'Unknown channel' },
+        })) } };
+      }
+      if (path.endsWith('/playlistItems')) {
+        const channel = playlistMap.get(params.playlistId);
+        return { data: { items: videos.filter(video => video.channelId === channel?.id).map(video => ({
+          snippet: {
+            title: video.title,
+            channelId: video.channelId,
+            channelTitle: video.channelTitle,
+            publishedAt: video.publishedAt,
+            thumbnails: { medium: { url: video.thumbnail } },
+          },
+          contentDetails: { videoId: video.id, videoPublishedAt: video.publishedAt },
+        })) } };
+      }
+      if (path.endsWith('/videos')) {
+        const ids = Array.isArray(params.id) ? params.id : String(params.id).split(',');
+        return { data: { items: ids.flatMap(id => {
+          const video = videoMap.get(id);
+          return video ? [{
+            id,
+            snippet: {
+              title: video.title,
+              channelId: video.channelId,
+              channelTitle: video.channelTitle,
+              publishedAt: video.publishedAt,
+              description: '',
+              thumbnails: { medium: { url: video.thumbnail } },
+            },
+            statistics: { viewCount: String(video.viewCount), likeCount: '10', commentCount: '2' },
+            contentDetails: { duration: video.duration },
+          }] : [];
+        }) } };
+      }
+      throw new Error('Unexpected YouTube endpoint: ' + path);
+    },
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.pathname === '/watch') {
+      const id = url.searchParams.get('v') || '';
+      return new Response('<script>{"captionTracks":[{"baseUrl":"https://www.youtube.com/api/timedtext?v=' + id + '","languageCode":"en"}]}</script>', { status: 200 });
+    }
+    if (url.pathname === '/api/timedtext') {
+      return new Response(JSON.stringify({ events: [
+        { tStartMs: 0, segs: [{ utf8: 'A surprising opening question introduces the historical story and its stakes.' }] },
+        { tStartMs: 12000, segs: [{ utf8: 'The narrator moves chronologically into the first major turning point.' }] },
+      ] }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('Unexpected transcript URL: ' + url.href);
+  };
+  const connected = await connect(auth);
+  try {
+    const response = await connected.client.callTool({
+      name: 'research_competitor_channels',
+      arguments: { niche: 'vault_verse', days: 7, duration: 'medium' },
+    });
+    assert.equal(response.isError, undefined, response.content?.[0]?.text);
+    const result = JSON.parse(response.content[0].text);
+    const allowed = channels.map(channel => channel.id).sort();
+    assert.deepEqual(result.channels.map(channel => channel.id).sort(), allowed);
+    assert.equal(result.channels.length, 3);
+    assert.equal(result.research.videoCount, 6);
+    assert.equal(result.research.sampling.mode, 'reference-channels-latest');
+    assert.equal(result.samplingMode, 'reference-channels-latest');
+    assert.equal(result.days, 7);
+    assert.equal(result.duration, 'any');
+    assert.equal(searchCalls, 0);
+    assert.ok(result.research.videos.every(video => allowed.includes(video.channelId)));
+    assert.ok(result.research.videos.every(video => Date.parse(video.publishedAt) < Date.now() - 7 * 86400000));
+    assert.equal(result.research.videoTranscripts.length, 6);
+    assert.equal(result.research.visualSamples.length, 6);
+    assert.ok(result.research.videoTranscripts.every(transcript => transcript.text.includes('[00:00]')));
+  } finally {
+    await connected.close();
+    globalThis.fetch = originalFetch;
   }
 });
 
@@ -151,7 +266,7 @@ test('seven-day sample merges fresh search hits, filters weak channels, and retu
   try {
     const response = await connected.client.callTool({
       name: 'research_competitor_channels',
-      arguments: { niche: 'vault_verse', days: 7, duration: 'medium' },
+      arguments: { niche: 'entire_history', days: 7, duration: 'medium' },
     });
     assert.equal(response.isError, undefined, response.content?.[0]?.text);
     const result = JSON.parse(response.content[0].text);
