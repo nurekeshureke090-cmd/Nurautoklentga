@@ -43,6 +43,11 @@ export async function POST(request: Request) {
   const provider = request.headers.get('x-nurauto-youtube-provider');
   if (provider && !['composio','shared','free'].includes(provider)) return reply('YouTube ulanish turi noto‘g‘ri.', 400);
   const args: Record<string, unknown> = tool === 'get_video_retention' ? {videoId: videoId!} : tool === 'validate_topic_videos' ? {query:query!, days:Number(daysParam), duration:duration!} : tool === 'research_competitor_channels' ? { niche: niche!, days: Number(daysParam), ...(duration ? { duration } : {}) } : tool === 'search_niche_videos' ? { niche: niche! } : {};
+  // The fixed three-channel reference mode performs no search.list calls:
+  // 3 uploads playlists + 1 channels lookup + up to 2 video-stat batches.
+  const quotaTool = tool === 'research_competitor_channels' && niche === 'vault_verse'
+    ? 'research_reference_channels'
+    : tool;
   let auth: unknown;
   let cacheKey: string | null = null;
   const cachedReply = (cached: unknown) => streaming === '1'
@@ -62,7 +67,7 @@ export async function POST(request: Request) {
     try { user = requireSharedYouTubeUser(request.headers.get('authorization')); } catch { user = null; }
     if (key && user) {
       const owner = user;
-      fallback = async () => { await reserveSharedYouTubeQuota(owner, tool); return createSharedYouTubeAuth(key); };
+      fallback = async () => { await reserveSharedYouTubeQuota(owner, quotaTool); return createSharedYouTubeAuth(key); };
     }
     auth = createInnertubeYouTubeAuth(undefined, fallback);
   } else if (provider === 'shared') {
@@ -77,7 +82,7 @@ export async function POST(request: Request) {
     const cached = await readSharedYouTubeCache(cacheKey);
     if (cached !== null) return cachedReply(cached);
     let quotaLeft = true;
-    try { await reserveSharedYouTubeQuota(user, tool); }
+    try { await reserveSharedYouTubeQuota(user, quotaTool); }
     catch (error) {
       if (!(error instanceof Error && error.message === 'QUOTA_EXCEEDED')) return reply('Umumiy qidiruvning kvota himoyasi sozlanmagan yoki vaqtincha ishlamayapti.',503);
       quotaLeft = false;
