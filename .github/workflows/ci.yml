@@ -29,6 +29,9 @@ jobs:
         run: npm ci --prefix backend
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
+      - name: Test strict 2D reference-channel research
+        working-directory: frontend
+        run: node --test tests/youtube-market-sampling.test.mjs
       - name: Check Chrome extension syntax
         run: |
           node --check extension/background.js
