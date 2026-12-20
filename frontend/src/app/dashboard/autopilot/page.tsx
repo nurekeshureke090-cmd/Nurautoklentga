@@ -6,6 +6,7 @@ import { usePipeline } from '@/context/PipelineContext';
 import { useMp4Export } from '@/components/montage/useMp4Export';
 import { aiApi, audioApi, imageApi, imageFileUrl, scriptApi, thumbnailApi, uploadApi, videoIdeasApi, youtubeApi, audioFileUrl } from '@/lib/api';
 import { getChannelResearch } from '@/lib/youtube/channel-research';
+import { getCompetitorResearch } from '@/lib/youtube/marketing-mcp';
 import { runFlow, pingExtension, DEFAULT_FLOW_HEADER, DEFAULT_FLOW_BATCH_RULE, flowHeaderForTitle, defaultFlowStyleForNiche, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
 import { assembleFlowMasterPrompt } from '@/lib/flow-template-preset';
 import { buildFlowResults } from '@/lib/flow-media-results';
@@ -16,14 +17,14 @@ import type { AudioLanguageCode, PrivacyStatus, Script, Thumbnail, VideoUploadRe
 
 type Repeat = 'once' | 'daily' | 'weekly';
 type RunState = { status: 'queued'|'running'|'completed'|'failed'|'needs_attention'; phase: string; message: string; updatedAt: number; triggeredAt?: number; uploadUrl?: string };
-type Settings = { durationMinutes: number; language: AudioLanguageCode; shotsPerPart: number; privacyStatus: PrivacyStatus; voice: string; autoUpload: boolean };
+type Settings = { durationMinutes: number; language: AudioLanguageCode; shotsPerPart: number; privacyStatus: PrivacyStatus; voice: string; autoUpload: boolean; niche: string };
 type Schedule = { id: string; title: string; runAt: number; repeat: Repeat; enabled: boolean; lastTriggeredAt?: number; channelId: string; settings: Settings };
 type ExtMessage = { source: string; type: string; requestId?: string; version?: string; schedules?: Schedule[]; schedule?: Schedule; runs?: Record<string, RunState>; scheduleId?: string; run?: RunState; error?: string; uploadUrl?: string };
 
 const PAGE_SOURCE = 'nurauto';
 const makeId = () => `ap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`;
 const formatDate = (n: number) => new Date(n).toLocaleString();
-const DEFAULT_SETTINGS: Settings = { durationMinutes: 10, language: 'uz', shotsPerPart: 3, privacyStatus: 'private', voice: '', autoUpload: true };
+const DEFAULT_SETTINGS: Settings = { durationMinutes: 10, language: 'uz', shotsPerPart: 3, privacyStatus: 'private', voice: '', autoUpload: true, niche: 'my_channel' };
 
 async function inspectMp4(blob: Blob, expectedDuration: number): Promise<void> {
   if (blob.type && blob.type !== 'video/mp4') throw new Error('Eksport natijasi MP4 formatida emas.');
@@ -120,9 +121,11 @@ export default function AutoPilotPage() {
       if (schedule.channelId && uploadChannel.channelId !== schedule.channelId) throw new Error('Jadval yaratilgan YouTube kanali hozirgi ulangan kanaldan farq qiladi. To‘g‘ri kanalni qayta ulang.');
       if (!(await pingExtension(5000))) throw new Error('NurAuto Chrome kengaytmasi topilmadi. Kengaytmani yoqing va AutoPilot sahifasini yangilang.');
 
-      progress('research', 'Kanalning oxirgi videolari va o‘xshash kanallar tahlil qilinmoqda…');
-      const research = await getChannelResearch();
-      if (research.channelId && research.channelId !== uploadChannel.channelId) {
+      progress('research', cfg.niche === 'my_channel' ? 'O‘z kanalingiz va uning nishasi tahlil qilinmoqda…' : 'Tanlangan nisha bo‘yicha asosiy va o‘xshash kanallar tahlil qilinmoqda…');
+      const research = cfg.niche === 'my_channel'
+        ? await getChannelResearch()
+        : (await getCompetitorResearch(cfg.niche, 30, undefined, 'google')).research;
+      if (cfg.niche === 'my_channel' && research.channelId && research.channelId !== uploadChannel.channelId) {
         throw new Error('Tahlil qilinayotgan kanal va upload kanali bir xil emas. YouTube ulanishlarini tekshiring.');
       }
       setResearch(research);
@@ -335,6 +338,19 @@ export default function AutoPilotPage() {
           <label className="block text-xs text-[var(--text-secondary)]">Takrorlanish
             <select value={repeat} onChange={e=>setRepeat(e.target.value as Repeat)} className="mt-1 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-3 text-sm text-white">
               <option value="once">Bir marta</option><option value="daily">Har kuni</option><option value="weekly">Har hafta</option>
+            </select>
+          </label>
+          <label className="block text-xs text-[var(--text-secondary)]">Kontent nishasi
+            <select value={settings.niche} onChange={e=>setSettings(s=>({...s,niche:e.target.value}))} className="mt-1 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-3 text-sm text-white">
+              <option value="my_channel">O‘z kanalimga mos (avtomatik tahlil)</option>
+              <option value="vault_verse">2D Animation — 3 ta asosiy kanal</option>
+              <option value="history">Uncover History</option>
+              <option value="entire_history">Full History Documentaries</option>
+              <option value="horror">Horror Stories</option>
+              <option value="horror_espanol">Horror Español</option>
+              <option value="roblox">Roblox Gaming</option>
+              <option value="war_stories">War Stories</option>
+              <option value="alien_dance">Alien Dance (Kids)</option>
             </select>
           </label>
           <label className="block text-xs text-[var(--text-secondary)]">Video davomiyligi
