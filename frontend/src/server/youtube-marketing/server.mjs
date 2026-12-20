@@ -307,11 +307,29 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
     // Only channels whose discovered video is on-topic seed the competitor list.
     if (typeof channel === 'string' && channel && !out.includes(channel) && isRelevantVideo(item.snippet, config)) out.push(channel);
   } return out; };
-  // Curated niche seed channels first, then big all-time channels, then active-window channels; cap at 30 for broader channel diversity.
+  // Build a candidate pool, then rank channels by how closely their discovered titles
+  // resemble the three user-approved reference formats (not merely the word "animation").
   const seeded = config.seedChannels || [];
-  const bigChannels = seed(evergreen).slice(0, 5);
-  const ids = [...new Set([...seeded, ...bigChannels, ...seed(discoveries)])];
-  const channelIds = ids.slice(0, 30);
+  const discovered = [...new Set([...seed(evergreen), ...seed(discoveries)])].filter(id => !seeded.includes(id));
+  const candidateIds = [...seeded, ...discovered];
+  const candidateVideos = [...evergreen, ...discoveries].flatMap(result => result.data.items || []);
+  const formatPatterns = [
+    /\\bthe entire history\\b/i, /\\bhistory of\\b/i, /\\bin \\d+ minutes?\\b/i,
+    /\\bwhy .{3,} (?:crashed|failed|collapsed|won|lost|happened|matters)\\b/i,
+    /\\bhow .{3,} (?:went|became|built|changed|started|works)\\b/i,
+    /\\bcompany|companies|business|money|finance|economy|empire|civilization|kingdom|nation|country|documentary\\b/i,
+  ];
+  const scores = new Map();
+  for (const id of discovered) {
+    const titles = candidateVideos.filter(item => item.snippet?.channelId === id && isRelevantVideo(item.snippet, config)).map(item => String(item.snippet?.title || ''));
+    const matched = titles.filter(title => formatPatterns.some(pattern => pattern.test(title))).length;
+    const distinct = new Set(titles.flatMap(title => formatPatterns.filter(pattern => pattern.test(title)).map(pattern => pattern.source))).size;
+    scores.set(id, matched * 3 + distinct);
+  }
+  const rankedDiscovered = discovered.sort((a,b) => (scores.get(b) || 0) - (scores.get(a) || 0));
+  // Always retain the three reference channels, then fill remaining slots with the
+  // closest matching discovered channels. Other unrelated animation formats are not seeds.
+  const channelIds = [...seeded, ...rankedDiscovered].slice(0, 30);
   if (!channelIds.length) throw new Error('No channels found');
   // Quota: 1 evergreen search + 4 recent niche searches (100 units each), up to 30 uploads lists, plus video statistics batches.
   // Wider discovery is intentional; the sample remains restricted to the exact selected date window.
