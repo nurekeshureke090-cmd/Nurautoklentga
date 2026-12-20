@@ -112,7 +112,7 @@ test('2D reference mode samples only the three approved channels within the sele
       ? (number === 1 ? 'Why Oracle Just Crashed' : 'How Twitter Went From Disaster to a $100 Billion Win')
       : (number === 1 ? 'The ENTIRE History of Rome in 20 Minutes' : 'Church History Explained in 18 Minutes'),
     publishedAt: recentDate,
-    duration: 'PT40M',
+    duration: 'PT10M',
     thumbnail: 'https://i.ytimg.com/vi/abc00000001/mqdefault.jpg',
     viewCount: 1000 * (index + number),
   })));
