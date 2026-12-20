@@ -112,28 +112,33 @@ export default function McpMarketAnalysis() {
     finally {active.current=false;setBusy(false);}
   };
   const transfer=async()=>{
-    if (active.current || !data?.idea || !data.analysis) return;
-    // Alien Dance has its own pose-swap montage page (Flow pose stills + beat engine).
-    if (data.niche==='alien_dance') { router.push(`/dashboard/alien-dance?title=${encodeURIComponent(data.idea.title)}`); return; }
-    active.current=true; setBusy(true); setError('');
-    try {
-      if (data.niche==='roblox') {
-        // Roblox: the user records the gameplay himself; the Roblox editor cuts and voices it.
+    if (active.current || !data?.market?.research) return;
+    // The research can be saved even when the AI provider is temporarily unavailable.
+    if (data.niche==='alien_dance' && data.idea) { router.push(`/dashboard/alien-dance?title=${encodeURIComponent(data.idea.title)}`); return; }
+    if (data.niche==='roblox' && data.idea && data.analysis) {
+      active.current=true; setBusy(true); setError('');
+      try {
         const sources=(data.sources?.length ? data.sources : data.market.research.videos ?? []).slice(0,6).map(v=>({videoId:v.videoId,title:v.title,channelTitle:v.channelTitle,viewCount:v.viewCount}));
         const rw=newRobloxWork(crypto.randomUUID(),data.idea,sources,data.analysis.analysis.marketSummary);
         saveRobloxWork(rw);
         router.push(`/dashboard/roblox?work=${encodeURIComponent(rw.id)}`);
-        return;
-      }
+      } catch (e) { setError(e instanceof Error ? e.message : 'Ishni saqlab bo‘lmadi.'); active.current=false; setBusy(false); }
+      return;
+    }
+    active.current=true; setBusy(true); setError('');
+    try {
       const voice={language:'en' as const,voice:defaultGeminiVoiceId(data.niche),rate:0,pitch:0,volume:0};
       const generated = data.ideaOptions;
       const combinedIdeas = [...(generated?.ideas ?? []), ...(generated?.topIdeas ?? [])];
       const uniqueIdeas = Array.from(new Map(combinedIdeas.map(idea => [idea.id, idea])).values());
-      const ideasForStudio:VideoIdeasResponse = { ideas: uniqueIdeas.length ? uniqueIdeas : [data.idea], topIdeas: generated?.topIdeas ?? [] };
+      const fallbackIdea = data.idea ?? data.candidate;
+      const ideasForStudio:VideoIdeasResponse | undefined = uniqueIdeas.length
+        ? { ideas: uniqueIdeas, topIdeas: generated?.topIdeas ?? [] }
+        : fallbackIdea ? { ideas: [fallbackIdea], topIdeas: [] } : undefined;
       const work=studioWorkFromMarket(crypto.randomUUID(),voice,defaultFlowStyleForNiche(data.niche),data.niche,data.market.research,data.analysis,undefined,{days:data.days,publishedAfter:data.market.publishedAfter,publishedBefore:data.market.publishedBefore,channelCount:data.market.channels.length,averageChannelViews:data.market.averageChannelViews,topicQuery:data.candidate?.title.slice(0,120),topicVideos:data.topicVideos},ideasForStudio);
       await saveStudioWork(work);
       router.push(`/dashboard/studio?work=${encodeURIComponent(work.id)}`);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Ishni saqlab bo‘lmadi.'); active.current=false; setBusy(false); }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Tadqiqotni saqlab bo‘lmadi.'); active.current=false; setBusy(false); }
   };
   return <section className="card space-y-4" aria-label="Nisha va raqobatchilar tahlili">
     <div><p className="text-xs font-bold text-yellow-400">NISHA TAHLILI · YOUTUBE MARKETING MCP</p><h2 className="mt-1 text-lg font-bold text-white">Kanallarni solishtirish va video g‘oyalar</h2>
@@ -148,6 +153,11 @@ export default function McpMarketAnalysis() {
     <p className="text-xs text-gray-400">{provider === 'free' ? 'Bepul manba: ochiq YouTube sahifalaridan API kalitisiz va kunlik limitsiz o‘qiladi (YouTube.js). Layk soni qidiruvda yo‘q. ' : provider === 'shared' ? 'Umumiy sayt kaliti faqat ochiq YouTube qidiruvi uchun; shaxsiy sayt hisobi va server kvota himoyasi kerak, mehmon hisobi ishlamaydi. Saytning umumiy kvotasi sarflanadi. ' : provider === 'google' ? 'Google YouTube brauzer ruxsati kerak. ' : 'Composio orqali ulangan YouTube ruxsati kerak. '}Boshqa kanallarning yopiq analitikasi, CTR yoki tomosha davomiyligi olinmaydi. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube sozlamalari</Link>{provider === 'google' && <> · <button type="button" className="text-yellow-300 underline" disabled={busy} onClick={connect}>Google ruxsatini ulash</button></>}</p>
     {niche === 'vault_verse' && <p className="text-xs text-gray-400">2D rejimida ham davr va video turi filtri ishlaydi. Faqat @FaultlineHistory-t5l, @HistoryInMinsYT va @PaperBillionsTV kanallari tekshiriladi; boshqa kanallarga qidiruv yuborilmaydi. AI matn transkriptlarini va mavjud bo‘lsa thumbnail rasmlarini ko‘radi; bu to‘liq video kadrma-kadr tomosha qilish emas.</p>}
     {stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}{error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+    {error && data?.market?.research && !data.idea && <div className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-4 space-y-2">
+      <p className="text-sm font-semibold text-amber-200">Videolar tadqiqoti saqlandi, lekin AI tahlili xato bilan to‘xtadi.</p>
+      <p className="text-xs text-gray-300">Tadqiqotni yo‘qotmasdan studiyaga o‘tkazishingiz mumkin. AI sozlamasi tuzatilgach, studiyada “Tahlil va g‘oyalarni davom ettirish” tugmasi orqali shu ma’lumotdan davom etasiz.</p>
+      <button type="button" className="btn btn-primary w-full justify-center" disabled={busy} onClick={()=>void transfer()}>Tadqiqotni saqlash va studiyaga o‘tish →</button>
+    </div>}
     {!data && (searching || previewVideos.length > 0) && <MarketVideoGrid videos={previewVideos} searching={searching}/>}
     {data && <div className="space-y-4 rounded-lg border border-white/10 p-4">
       <p className="text-sm text-gray-200">{niches.find(n=>n.id===data.niche)?.name ?? data.niche} · {data.market.research.sampling?.mode === 'reference-channels-latest' ? 'Faqat etalon kanallarning eng so‘nggi yuklamalari · barcha davomiyliklar' : data.market.publishedAfter.slice(0,10) + ' — ' + data.market.publishedBefore.slice(0,10) + ' · ' + (data.duration === 'medium' ? '4–20 daqiqa' : data.duration === 'long' ? '20+ daqiqa' : 'Barcha davomiyliklar')} · {data.market.channels.length} ta kanal · {data.market.research.videoCount} ta video · kanal o‘rtachalarining o‘rtachasi: <strong>{fmt(data.market.averageChannelViews)}</strong> ko‘rish</p>
