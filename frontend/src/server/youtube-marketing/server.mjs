@@ -342,25 +342,25 @@ async function fetchPublicTranscript(videoId, requestFetch = fetch) {
     });
     if (!watch.ok) return null;
     const html = await watch.text();
-    const trackMatch = /"captionTracks":\\s*(\\[[\\s\\S]*?\\])/.exec(html)?.[1]
-      ?? /"playerCaptionsTracklistRenderer":\\{"captionTracks":(\\[[\\s\\S]*?\\])/.exec(html)?.[1];
+    const trackMatch = /"captionTracks":\s*(\[[\s\S]*?\])/.exec(html)?.[1]
+      ?? /"playerCaptionsTracklistRenderer":\{"captionTracks":(\[[\s\S]*?\])/.exec(html)?.[1];
     if (!trackMatch) return null;
-    const tracks = JSON.parse(trackMatch.replace(/\\\\u0026/g, '&').replace(/\\\\"/g, '"'));
+    const tracks = JSON.parse(trackMatch.replace(/\\u0026/g, '&').replace(/\\"/g, '"'));
     if (!Array.isArray(tracks) || !tracks.length) return null;
     const track = tracks.find(item => item.languageCode?.toLowerCase().startsWith('en') && item.kind !== 'asr')
       || tracks.find(item => item.languageCode?.toLowerCase().startsWith('en'))
       || tracks.find(item => item.kind !== 'asr')
       || tracks[0];
     if (!track?.baseUrl) return null;
-    const captionUrl = new URL(String(track.baseUrl).replace(/\\\\u0026/g, '&'));
-    if (captionUrl.protocol !== 'https:' || !/(^|\\.)youtube\\.com$/.test(captionUrl.hostname)) return null;
+    const captionUrl = new URL(String(track.baseUrl).replace(/\\u0026/g, '&'));
+    if (captionUrl.protocol !== 'https:' || !/(^|\.)youtube\.com$/.test(captionUrl.hostname)) return null;
     captionUrl.searchParams.set('fmt', 'json3');
     const captions = await requestFetch(captionUrl, { signal: AbortSignal.timeout(9000), redirect: 'error' });
     if (!captions.ok) return null;
     const payload = await captions.json();
     const events = Array.isArray(payload?.events) ? payload.events : [];
     const lines = events.flatMap(event => {
-      const text = (event.segs || []).map(segment => segment.utf8 || '').join('').replace(/\\s+/g, ' ').trim();
+      const text = (event.segs || []).map(segment => segment.utf8 || '').join('').replace(/\s+/g, ' ').trim();
       if (!text) return [];
       const seconds = Math.max(0, Number(event.tStartMs || 0) / 1000);
       const stamp = `${String(Math.floor(seconds / 60)).padStart(2,'0')}:${String(Math.floor(seconds % 60)).padStart(2,'0')}`;
