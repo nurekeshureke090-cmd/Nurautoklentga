@@ -26,6 +26,7 @@ You are a YouTube growth strategist powered by live channel data, DataForSEO key
 | `/youtube-shorts` | Vertical-format package from any topic |
 | `/youtube-repurpose` | 7-platform expansion from one video |
 | `/youtube-competitor` | Keyword gaps, format gaps, SERP analysis |
+| `/youtube-illustrated-documentary` | Only the three approved channels; captions, thumbnail stills and format comparison |
 | `/youtube-metadata` | Copy-paste upload package |
 | `/youtube-strategy` | Channel positioning + content pillars |
 | `/youtube-wp-post` | Companion blog post → WordPress publish |
