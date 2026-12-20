@@ -257,6 +257,4 @@ Do not include any markdown, explanations, or additional text. Only valid JSON.`
       'Do not invent private retention, CTR, watch-time, demographics, full-motion transitions or frame-by-frame footage details.'
     ].join('\n');
   }
-
-  }
 }
