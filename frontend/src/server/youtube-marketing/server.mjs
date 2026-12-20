@@ -195,7 +195,9 @@ export const NICHES = Object.freeze({
         excludedTerms: ['hindi','in hindi','urdu','countryball','countryballs','map animation','geography quiz','gaming','gameplay','reaction','shorts'],
       },
       'UCMQDlRCUK5Lh7kxp_fqFK3w': {
-        requiredTerms: ['business','company','companies','money','finance','financial','billionaire','billionaires','brand','brands','corporate','startup','market','bank','banking','economy','economic','ipo','ceo','industry','stock','bitcoin','nvidia','ai bubble'],
+        // This is a user-approved reference channel; its company titles do not always
+        // contain generic finance words (e.g. "Why Oracle Just Crashed").
+        requiredTerms: [],
         excludedTerms: ['cbse','ncert','upsc','ssc','ias','ips','neet','jee','pre-board','pre board','board exam','exam','syllabus','lecture','mcq','revision','tutorial','gameplay','countryball','countryballs','meme','memes','hindi','in hindi','urdu','in urdu','telugu','tamil'],
       },
     },

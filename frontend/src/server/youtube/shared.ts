@@ -41,7 +41,7 @@ export function createSharedYouTubeAuth(key:string, requestFetch:typeof fetch = 
 // Failed reservations or failed YouTube requests are never refunded.
 // Competitor research uses 4 recent + 2 evergreen searches (600 units), one channels
 // request, up to 35 uploads playlists and 6 video-detail pages: reserve 700 units.
-const RESERVATION: Record<string, number> = {search_niche_videos: 250, research_competitor_channels: 700, validate_topic_videos: 110};
+const RESERVATION: Record<string, number> = {search_niche_videos: 450, research_competitor_channels: 700, validate_topic_videos: 110};
 type QuotaDocument = { _id: string; total: number; users: Record<string, number>; expiresAt: Date };
 let quotaIndex: Promise<unknown> | undefined;
 async function quotaCollection(): Promise<Collection<QuotaDocument>> {

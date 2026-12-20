@@ -14,6 +14,13 @@ async function connect(auth) {
   return { client, close: async () => { await client.close(); await server.close(); } };
 }
 
+test('Paper Billions reference seed accepts company-story title formats without generic finance keywords', () => {
+  const override = NICHES.vault_verse.seedChannelOverrides['UCMQDlRCUK5Lh7kxp_fqFK3w'];
+  const paperConfig = { ...NICHES.vault_verse, ...override };
+  assert.deepEqual(paperConfig.requiredTerms, []);
+  assert.equal(isRelevantVideo({ title: 'Why Oracle Just Crashed', channelTitle: 'Paper Billions' }, paperConfig), true);
+});
+
 test('history niches reject map animation and countryball titles', () => {
   for (const niche of ['vault_verse', 'entire_history']) {
     const config = NICHES[niche];
