@@ -39,9 +39,9 @@ export function createSharedYouTubeAuth(key:string, requestFetch:typeof fetch = 
 
 // One document per UTC day makes both limits a single atomic MongoDB update.
 // Failed reservations or failed YouTube requests are never refunded.
-// Competitor research uses uploads playlists (1 unit) instead of per-channel search (100 units):
-// 2 searches + 1 all-time search (entire_history) + channels + 12 playlists + <=4 video pages is about 317 units.
-const RESERVATION: Record<string, number> = {search_niche_videos: 250, research_competitor_channels: 320, validate_topic_videos: 110};
+// Competitor research uses 4 recent + 2 evergreen searches (600 units), one channels
+// request, up to 35 uploads playlists and 6 video-detail pages: reserve 700 units.
+const RESERVATION: Record<string, number> = {search_niche_videos: 250, research_competitor_channels: 700, validate_topic_videos: 110};
 type QuotaDocument = { _id: string; total: number; users: Record<string, number>; expiresAt: Date };
 let quotaIndex: Promise<unknown> | undefined;
 async function quotaCollection(): Promise<Collection<QuotaDocument>> {
@@ -90,7 +90,7 @@ async function cacheCollection(): Promise<Collection<CacheDocument>> {
 export const SHARED_CACHE_TTL_MS = 6 * 3600_000;
 
 // Bump when the relevance filter changes so cached samples filtered by the old rules are not reused.
-const CACHE_VERSION = 'relevance-v5-2d-history-clean';
+const CACHE_VERSION = 'relevance-v6-search-results-and-format-gate';
 
 export function sharedCacheKey(tool: string, args: Record<string, unknown>): string {
   const sorted = Object.keys(args).sort().map(k => [k, args[k]]);

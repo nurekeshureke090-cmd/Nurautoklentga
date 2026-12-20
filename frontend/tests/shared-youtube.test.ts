@@ -73,9 +73,9 @@ test('Mongo quota reserves both per-user and global units atomically and fails c
   const get=async()=>collection as any;
   const user='12345678901234567890';
   const outcomes=await Promise.allSettled(Array.from({length:10},()=>reserveSharedYouTubeQuota(user,'research_competitor_channels',get)));
-  // 320 units per competitor run, 1500 per user per day: four runs fit.
-  assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,4);
-  assert.equal(total,1280);assert.equal(operations,20);
+  // 700 units per competitor run, 1500 per user per day: two runs fit.
+  assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,2);
+  assert.equal(total,1400);assert.equal(operations,20);
   await assert.rejects(()=>reserveSharedYouTubeQuota(user,'search_niche_videos',get),/QUOTA_EXCEEDED/);
   await assert.rejects(()=>reserveSharedYouTubeQuota(user,'validate_topic_videos',async()=>{throw new Error('private URI')}),/QUOTA_UNAVAILABLE/);
   await assert.rejects(()=>reserveSharedYouTubeQuota('guest-user','validate_topic_videos',get),/QUOTA_UNAVAILABLE/);
@@ -90,8 +90,8 @@ test('global quota cannot be bypassed by spreading searches across users',async(
     total+=amount;users[field]=(users[field]??0)+amount;return {acknowledged:true,matchedCount:1};
   }};
   const get=async()=>collection as any;
-  for(let i=0;i<25;i++)await reserveSharedYouTubeQuota(String(100000+i),'research_competitor_channels',get);
-  assert.equal(total,8000);
+  for(let i=0;i<11;i++)await reserveSharedYouTubeQuota(String(100000+i),'research_competitor_channels',get);
+  assert.equal(total,7700);
   await assert.rejects(()=>reserveSharedYouTubeQuota('300000','validate_topic_videos',get),/QUOTA_EXCEEDED/);
 });
 

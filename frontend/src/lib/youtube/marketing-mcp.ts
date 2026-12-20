@@ -124,7 +124,7 @@ export async function streamCompetitorResearch(niche: string, days: number, onPr
     const event = JSON.parse(line) as {type?:string; completed?:number; total?:number; data?:unknown; message?:string};
     if (event.type === 'error') throw new Error(event.message || 'MCP xatosi.');
     if (event.type === 'progress' && typeof event.completed === 'number' && typeof event.total === 'number' && event.data && typeof event.data === 'object' && 'channelId' in event.data && typeof event.data.channelId === 'string' && 'videos' in event.data && Array.isArray(event.data.videos)) {
-      const videos = event.data.videos.filter((v): v is MarketVideoPreview => !!v && typeof v === 'object' && typeof v.videoId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v.videoId) && typeof v.title === 'string' && typeof v.channelId === 'string' && typeof v.channelTitle === 'string' && typeof v.publishedAt === 'string' && typeof v.thumbnail === 'string').slice(0,5);
+      const videos = event.data.videos.filter((v): v is MarketVideoPreview => !!v && typeof v === 'object' && typeof v.videoId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v.videoId) && typeof v.title === 'string' && typeof v.channelId === 'string' && typeof v.channelTitle === 'string' && typeof v.publishedAt === 'string' && typeof v.thumbnail === 'string').slice(0,8);
       onProgress({completed:event.completed,total:event.total,channelId:event.data.channelId,videos});
     }
     if (event.type === 'result') {

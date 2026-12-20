@@ -170,18 +170,13 @@ export const NICHES = Object.freeze({
     // (Faultline History / History in Minutes) and drawn business documentaries (Paper Billions).
     queries: [
       'illustrated history documentary explained',
-      'the entire history in 20 minutes animation',
+      'the entire history in 20 minutes',
       'animated business documentary company stories',
       'drawn business finance documentary',
-      'history of countries illustrated documentary',
-      '2D illustrated explainer documentary',
-      'empire history explained animation',
-      'company stories explained animation',
     ],
     evergreenQueries: [
       'the entire history in minutes illustrated',
       'animated business documentary company story',
-      'history documentary illustrated animation',
     ],
     // The user's three channels are the only fixed reference seeds. Other channels
     // must qualify against the same format/topic filters before entering the sample.
@@ -231,10 +226,23 @@ export const NICHES = Object.freeze({
     ],
   },
   // "full documentary" alone matched travel/village clickbait; anchor on history terms.
-  entire_history: { name: 'Full History Documentaries', language: 'en', queries: ['entire history of documentary', 'history documentary'],
-    // All-time popular search: finds the big channels (Historically, Knowledgia, Fun History,
-    // History in Minutes...) that upload rarely and are missed by a 7-day window.
-    evergreenQueries: ['the entire history of'], requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'], excludedTerms: ['travel','tour','car','cars','since 19','since 20','village','traditions','vlog','aliens','alien','ufo','ufos','paranormal','conspiracy'], duration: 'long' },
+  entire_history: {
+    name: 'Full History Documentaries',
+    language: 'en',
+    queries: [
+      'the entire history in 20 minutes',
+      'history documentary explained',
+      'history of empires documentary',
+      'historical documentary in minutes',
+    ],
+    evergreenQueries: ['the entire history of', 'history documentary in minutes'],
+    requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'],
+    excludedTerms: [
+      'travel','tour','car','cars','since 19','since 20','village','traditions','vlog','aliens','alien','ufo','ufos','paranormal','conspiracy',
+      'map animation','animated map','countryball','countryballs','polandball','flag animation','geo map','mapping','evolution of',
+    ],
+    duration: 'long',
+  },
   // Roblox gameplay: evergreen "roblox but" finds the big all-time channels; recent searches show what is trending now.
   roblox: { name: 'Roblox Gaming', language: 'en', queries: ['roblox', 'roblox new game'], evergreenQueries: ['roblox but'],
     requiredTerms: ['roblox','obby','brainrot','bloxburg','brookhaven','blox fruits','adopt me','doors','bedwars','pls donate','grow a garden','99 nights','dress to impress','murder mystery','tower of hell','arsenal','jailbreak'],
@@ -297,10 +305,14 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const now = new Date();
   const after = new Date(now.getTime() - days * 86400000).toISOString();
   const before = now.toISOString();
+  // Keep fallback Google Data API usage bounded: 4 recent + 2 evergreen searches.
+  // Search hits are date-checked again below before they enter the final sample.
+  const recentQueries = config.queries.slice(0, 4);
+  const evergreenQueries = (config.evergreenQueries || []).slice(0, 2);
   const search = (q, recent) => youtube.search.list({ part:['snippet'], q, type:['video'], videoDuration:duration, maxResults:50, order:'viewCount', safeSearch:'strict', relevanceLanguage:config.language, ...(recent ? {publishedAfter:after, publishedBefore:before} : {}) });
   const [evergreen, discoveries] = await Promise.all([
-    Promise.all((config.evergreenQueries || []).map(q => search(q, false).catch(() => ({data:{items:[]}})))),
-    Promise.all(config.queries.map(q => search(q, true))),
+    Promise.all(evergreenQueries.map(q => search(q, false).catch(() => ({data:{items:[]}})))),
+    Promise.all(recentQueries.map(q => search(q, true))),
   ]);
   const seed = results => { const out = []; for (const result of results) for (const item of result.data.items || []) {
     const channel = item.snippet?.channelId;
@@ -311,13 +323,18 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   // resemble the three user-approved reference formats (not merely the word "animation").
   const seeded = config.seedChannels || [];
   const discovered = [...new Set([...seed(evergreen), ...seed(discoveries)])].filter(id => !seeded.includes(id));
-  const candidateIds = [...seeded, ...discovered];
   const candidateVideos = [...evergreen, ...discoveries].flatMap(result => result.data.items || []);
+  // A discovered channel must show a recognizable documentary format, not just
+  // contain a country name or the word "history" in one unrelated title.
   const formatPatterns = [
-    /\bthe entire history\b/i, /\bhistory of\b/i, /\bin \d+ minutes?\b/i,
-    /\bwhy .{3,} (?:crashed|failed|collapsed|won|lost|happened|matters)\b/i,
-    /\bhow .{3,} (?:went|became|built|changed|started|works)\b/i,
-    /\bcompany|companies|business|money|finance|economy|empire|civilization|kingdom|nation|country|documentary\b/i,
+    /\bthe entire history\b/i,
+    /\bhistory of\b/i,
+    /\bhistory in \d+\s+minutes?\b/i,
+    /\b(?:full|complete|untold) history\b/i,
+    /\bwhy .{3,}\b(?:crashed|failed|collapsed|went|became|changed|lost|won|happened|matters)\b/i,
+    /\bhow .{3,}\b(?:went|became|built|changed|started|works|grew|collapsed|failed)\b/i,
+    /\b(?:empire|empires|civilization|civilizations|kingdom|kingdoms|dynasty|dynasties|crusade|crusades|papacy|reformation|vikings?)\b/i,
+    /\b(?:company|companies|business|money|finance|economy|brand|startup|bank|market|stock)\b/i,
   ];
   const scores = new Map();
   for (const id of discovered) {
@@ -326,10 +343,12 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
     const distinct = new Set(titles.flatMap(title => formatPatterns.filter(pattern => pattern.test(title)).map(pattern => pattern.source))).size;
     scores.set(id, matched * 3 + distinct);
   }
-  const rankedDiscovered = discovered.sort((a,b) => (scores.get(b) || 0) - (scores.get(a) || 0));
-  // Always retain the three reference channels, then fill remaining slots with the
-  // closest matching discovered channels. Other unrelated animation formats are not seeds.
-  const channelIds = [...seeded, ...rankedDiscovered].slice(0, 30);
+  const rankedDiscovered = discovered
+    .filter(id => (scores.get(id) || 0) >= 3)
+    .sort((a,b) => (scores.get(b) || 0) - (scores.get(a) || 0));
+  // Always retain the three reference channels; other channels must pass the format gate.
+  const MAX_CHANNELS = 35;
+  const channelIds = [...seeded, ...rankedDiscovered].slice(0, MAX_CHANNELS);
   if (!channelIds.length) throw new Error('No channels found');
   // Quota: 1 evergreen search + 4 recent niche searches (100 units each), up to 30 uploads lists, plus video statistics batches.
   // Wider discovery is intentional; the sample remains restricted to the exact selected date window.
@@ -347,7 +366,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
         if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string' || !isRelevantVideo(sn, config.seedChannelOverrides?.[channelId] ? { ...config, ...config.seedChannelOverrides[channelId] } : config)) return [];
         return [{videoId, title:sn.title.slice(0,300), channelId, channelTitle:String(sn.channelTitle || sn.videoOwnerChannelTitle || '').slice(0,200), publishedAt:String(publishedAt).slice(0,40), thumbnail:String(sn.thumbnails?.medium?.url || '').slice(0,500)}];
       });
-      if (onProgress) await onProgress({channelId, videos:items.filter(v => inWindow(v.publishedAt)).slice(0,5), total:channelIds.length});
+      if (onProgress) await onProgress({channelId, videos:items.filter(v => inWindow(v.publishedAt)).slice(0,8), total:channelIds.length});
       return items;
     }),
   ]);
@@ -356,7 +375,40 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   effectiveDays = days;
   windowAfter = after;
   const MAX_VIDEOS_PER_CHANNEL = 8;
-  const inWindowUploads = uploads.map(list => list.filter(v => inWindow(v.publishedAt)).slice(0,MAX_VIDEOS_PER_CHANNEL));
+
+  // Merge actual recent search hits with channel uploads. Previously search hits
+  // discovered channels but were discarded, so sparse uploads feeds could leave
+  // the visible sample at only a handful of videos.
+  const discoveredUploadsByChannel = new Map();
+  for (const item of candidateVideos) {
+    const sn = item.snippet || {};
+    const videoId = item.id?.videoId;
+    const channelId = sn.channelId;
+    if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || !channelIds.includes(channelId) || !inWindow(sn.publishedAt)) continue;
+    const channelConfig = config.seedChannelOverrides?.[channelId] ? { ...config, ...config.seedChannelOverrides[channelId] } : config;
+    if (!isRelevantVideo(sn, channelConfig)) continue;
+    const list = discoveredUploadsByChannel.get(channelId) || [];
+    list.push({
+      videoId,
+      title: String(sn.title || '').slice(0,300),
+      channelId,
+      channelTitle: String(sn.channelTitle || '').slice(0,200),
+      publishedAt: String(sn.publishedAt).slice(0,40),
+      thumbnail: String(sn.thumbnails?.medium?.url || '').slice(0,500),
+    });
+    discoveredUploadsByChannel.set(channelId, list);
+  }
+  const inWindowUploads = uploads.map((list, index) => {
+    const channelId = channelIds[index];
+    const combined = new Map();
+    for (const video of [...list, ...(discoveredUploadsByChannel.get(channelId) || [])]) {
+      if (!inWindow(video.publishedAt) || combined.has(video.videoId)) continue;
+      combined.set(video.videoId, video);
+    }
+    return [...combined.values()]
+      .sort((a,b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+      .slice(0,MAX_VIDEOS_PER_CHANNEL);
+  });
   uploads.splice(0, uploads.length, ...inWindowUploads);
   const found = new Set(uploads.flat().map(v => v.videoId));
   const videoIds = [...found];
