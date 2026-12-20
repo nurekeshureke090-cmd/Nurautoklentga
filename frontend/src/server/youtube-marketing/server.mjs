@@ -430,7 +430,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   let windowAfter = after, effectiveDays = days;
   const inWindow = iso => {
     const t = Date.parse(iso || '');
-    return Number.isFinite(t) && t <= Date.parse(before) && (referenceOnly || t >= Date.parse(windowAfter));
+    return Number.isFinite(t) && t <= Date.parse(before) && t >= Date.parse(windowAfter);
   };
   const [channelDetails, ...uploads] = await Promise.all([
     youtube.channels.list({part:['snippet','statistics'],id:channelIds}),
@@ -498,7 +498,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
     const sn = v.snippet || {}, st = v.statistics || {};
     const channelConfig = config.seedChannelOverrides?.[sn.channelId] ? { ...config, ...config.seedChannelOverrides[sn.channelId] } : config;
     if (!v.id || !found.has(v.id) || !channelIds.includes(sn.channelId) || !sn.title || (!referenceOnly && !isRelevantVideo(sn, channelConfig)) || !st.viewCount || !Number.isFinite(Number(st.viewCount))) continue;
-    if (!inWindow(sn.publishedAt) || (!referenceOnly && !durationOk(v.contentDetails?.duration))) continue;
+    if (!inWindow(sn.publishedAt) || !durationOk(v.contentDetails?.duration)) continue;
     videoMap.set(v.id, {videoId:v.id,title:sn.title,description:(sn.description || '').slice(0,300),publishedAt:sn.publishedAt,channelId:sn.channelId,channelTitle:sn.channelTitle || '',viewCount:Number(st.viewCount),likeCount:Number(st.likeCount || 0),commentCount:Number(st.commentCount || 0),duration:v.contentDetails?.duration || '',thumbnail:sn.thumbnails?.medium?.url || ''});
   }
   const channels = [];
@@ -548,7 +548,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   };
   return {
     niche, days:effectiveDays, ...(effectiveDays !== days ? {requestedDays:days} : {}),
-    duration:referenceOnly ? 'any' : duration,
+    duration,
     samplingMode, publishedAfter:sampleAfter, publishedBefore:before,
     channels, averageChannelViews, topVideos:videos.slice(0,20), research,
   };
