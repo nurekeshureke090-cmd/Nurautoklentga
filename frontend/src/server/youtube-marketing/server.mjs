@@ -332,7 +332,7 @@ export function countReferenceFormatHits(titles, niche) {
   }).length;
 }
 
-async function fetchPublicTranscript(videoId, requestFetch = fetch) {
+export async function fetchPublicTranscript(videoId, requestFetch = fetch) {
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
   try {
     const watch = await requestFetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=en`, {
@@ -439,7 +439,8 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
       const items = (result.data.items || []).flatMap(item => {
         const sn = item.snippet || {}, videoId = item.contentDetails?.videoId || sn.resourceId?.videoId;
         const publishedAt = item.contentDetails?.videoPublishedAt || sn.publishedAt;
-        if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string' || !isRelevantVideo(sn, config.seedChannelOverrides?.[channelId] ? { ...config, ...config.seedChannelOverrides[channelId] } : config)) return [];
+        if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string') return [];
+        if (!referenceOnly && !isRelevantVideo(sn, config.seedChannelOverrides?.[channelId] ? { ...config, ...config.seedChannelOverrides[channelId] } : config)) return [];
         return [{videoId, title:sn.title.slice(0,300), channelId, channelTitle:String(sn.channelTitle || sn.videoOwnerChannelTitle || '').slice(0,200), publishedAt:String(publishedAt).slice(0,40), thumbnail:String(sn.thumbnails?.medium?.url || '').slice(0,500)}];
       });
       if (onProgress) await onProgress({channelId, videos:items.filter(v => inWindow(v.publishedAt)).slice(0,8), total:channelIds.length});
@@ -496,7 +497,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   for (const v of detailPages.flatMap(page => page.data.items || [])) {
     const sn = v.snippet || {}, st = v.statistics || {};
     const channelConfig = config.seedChannelOverrides?.[sn.channelId] ? { ...config, ...config.seedChannelOverrides[sn.channelId] } : config;
-    if (!v.id || !found.has(v.id) || !channelIds.includes(sn.channelId) || !sn.title || !isRelevantVideo(sn, channelConfig) || !st.viewCount || !Number.isFinite(Number(st.viewCount))) continue;
+    if (!v.id || !found.has(v.id) || !channelIds.includes(sn.channelId) || !sn.title || (!referenceOnly && !isRelevantVideo(sn, channelConfig)) || !st.viewCount || !Number.isFinite(Number(st.viewCount))) continue;
     if (!inWindow(sn.publishedAt) || (!referenceOnly && !durationOk(v.contentDetails?.duration))) continue;
     videoMap.set(v.id, {videoId:v.id,title:sn.title,description:(sn.description || '').slice(0,300),publishedAt:sn.publishedAt,channelId:sn.channelId,channelTitle:sn.channelTitle || '',viewCount:Number(st.viewCount),likeCount:Number(st.likeCount || 0),commentCount:Number(st.commentCount || 0),duration:v.contentDetails?.duration || '',thumbnail:sn.thumbnails?.medium?.url || ''});
   }
