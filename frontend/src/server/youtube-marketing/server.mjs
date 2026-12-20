@@ -166,18 +166,9 @@ export const NICHES = Object.freeze({
   // Metadata can suggest history-explainer relevance, not verify the visual style.
   vault_verse: {
     name: '2D Illustrated Documentary', language: 'en',
-    // Discover channels by the actual reference formats: illustrated history explainers
-    // (Faultline History / History in Minutes) and drawn business documentaries (Paper Billions).
-    queries: [
-      'history explained animation in 20 minutes',
-      'the entire history in 20 minutes',
-      'animated business documentary company stories',
-      'drawn business documentary why company',
-    ],
-    evergreenQueries: [
-      'the entire history of',
-      'animated business documentary company story',
-    ],
+    // Strict reference-only mode: no broad searches and no external competitor discovery.
+    queries: [],
+    evergreenQueries: [],
     // The user's three channels are the only fixed reference seeds. Other channels
     // must qualify against the same format/topic filters before entering the sample.
     seedChannels: [
@@ -341,17 +332,60 @@ export function countReferenceFormatHits(titles, niche) {
   }).length;
 }
 
+async function fetchPublicTranscript(videoId, requestFetch = fetch) {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
+  try {
+    const watch = await requestFetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&hl=en`, {
+      headers: { 'user-agent': 'Mozilla/5.0 (compatible; NurAuto/1.0)', 'accept-language': 'en-US,en;q=0.9' },
+      signal: AbortSignal.timeout(9000),
+      redirect: 'error',
+    });
+    if (!watch.ok) return null;
+    const html = await watch.text();
+    const trackMatch = /"captionTracks":\\s*(\\[[\\s\\S]*?\\])/.exec(html)?.[1]
+      ?? /"playerCaptionsTracklistRenderer":\\{"captionTracks":(\\[[\\s\\S]*?\\])/.exec(html)?.[1];
+    if (!trackMatch) return null;
+    const tracks = JSON.parse(trackMatch.replace(/\\\\u0026/g, '&').replace(/\\\\"/g, '"'));
+    if (!Array.isArray(tracks) || !tracks.length) return null;
+    const track = tracks.find(item => item.languageCode?.toLowerCase().startsWith('en') && item.kind !== 'asr')
+      || tracks.find(item => item.languageCode?.toLowerCase().startsWith('en'))
+      || tracks.find(item => item.kind !== 'asr')
+      || tracks[0];
+    if (!track?.baseUrl) return null;
+    const captionUrl = new URL(String(track.baseUrl).replace(/\\\\u0026/g, '&'));
+    if (captionUrl.protocol !== 'https:' || !/(^|\\.)youtube\\.com$/.test(captionUrl.hostname)) return null;
+    captionUrl.searchParams.set('fmt', 'json3');
+    const captions = await requestFetch(captionUrl, { signal: AbortSignal.timeout(9000), redirect: 'error' });
+    if (!captions.ok) return null;
+    const payload = await captions.json();
+    const events = Array.isArray(payload?.events) ? payload.events : [];
+    const lines = events.flatMap(event => {
+      const text = (event.segs || []).map(segment => segment.utf8 || '').join('').replace(/\\s+/g, ' ').trim();
+      if (!text) return [];
+      const seconds = Math.max(0, Number(event.tStartMs || 0) / 1000);
+      const stamp = `${String(Math.floor(seconds / 60)).padStart(2,'0')}:${String(Math.floor(seconds % 60)).padStart(2,'0')}`;
+      return [`[${stamp}] ${text}`];
+    });
+    const text = lines.join(' ').slice(0, 9000);
+    if (text.length < 80) return null;
+    return { videoId, language: String(track.languageCode || 'unknown'), text, source: 'youtube-captions' };
+  } catch {
+    return null;
+  }
+}
+
 async function researchCompetitorChannels(auth, niche, days, onProgress, duration = 'any') {
   const config = NICHES[niche];
   if (!config || ![7, 14, 30, 90, 365].includes(days) || !['any','medium','long'].includes(duration)) throw new Error('Invalid research arguments');
   const youtube = google.youtube({ version: 'v3', auth });
+  const referenceOnly = niche === 'vault_verse';
   const now = new Date();
   const after = new Date(now.getTime() - days * 86400000).toISOString();
   const before = now.toISOString();
   // Keep fallback Google Data API usage bounded: 4 recent + 2 evergreen searches.
   // Search hits are date-checked again below before they enter the final sample.
-  const recentQueries = config.queries.slice(0, 4);
-  const evergreenQueries = (config.evergreenQueries || []).slice(0, 2);
+  const recentQueries = referenceOnly ? [] : config.queries.slice(0, 4);
+  const evergreenQueries = referenceOnly ? [] : (config.evergreenQueries || []).slice(0, 2);
   const search = (q, recent) => youtube.search.list({ part:['snippet'], q, type:['video'], videoDuration:duration, maxResults:50, order:'viewCount', safeSearch:'strict', relevanceLanguage:config.language, ...(recent ? {publishedAfter:after, publishedBefore:before} : {}) });
   const [evergreen, discoveries] = await Promise.all([
     Promise.all(evergreenQueries.map(q => search(q, false).catch(() => ({data:{items:[]}})))),
@@ -365,7 +399,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   // Build a candidate pool, then rank channels by how closely their discovered titles
   // resemble the three user-approved reference formats (not merely the word "animation").
   const seeded = config.seedChannels || [];
-  const discovered = [...new Set([...seed(evergreen), ...seed(discoveries)])].filter(id => !seeded.includes(id));
+  const discovered = referenceOnly ? [] : [...new Set([...seed(evergreen), ...seed(discoveries)])].filter(id => !seeded.includes(id));
   const candidateVideos = [...evergreen, ...discoveries].flatMap(result => result.data.items || []);
   // Count separate videos that repeat the known history/business documentary formats.
   const titlesByChannel = new Map();
@@ -387,14 +421,17 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
     .sort((a,b) => (scores.get(b) || 0) - (scores.get(a) || 0));
   // Always retain the three reference channels; other channels must pass the format gate.
   const MAX_CHANNELS = 35;
-  const channelIds = [...seeded, ...rankedDiscovered].slice(0, MAX_CHANNELS);
+  const channelIds = referenceOnly ? [...seeded] : [...seeded, ...rankedDiscovered].slice(0, MAX_CHANNELS);
   if (!channelIds.length) throw new Error('No channels found');
   // Quota: 1 evergreen search + 4 recent niche searches (100 units each), up to 30 uploads lists, plus video statistics batches.
   // Wider discovery is intentional; the sample remains restricted to the exact selected date window.
   // Keep the exact user-selected window; additional seed channels and search queries
   // improve sample breadth without mixing in older uploads.
   let windowAfter = after, effectiveDays = days;
-  const inWindow = iso => { const t = Date.parse(iso || ''); return Number.isFinite(t) && t >= Date.parse(windowAfter) && t <= Date.parse(before); };
+  const inWindow = iso => {
+    const t = Date.parse(iso || '');
+    return Number.isFinite(t) && t <= Date.parse(before) && (referenceOnly || t >= Date.parse(windowAfter));
+  };
   const [channelDetails, ...uploads] = await Promise.all([
     youtube.channels.list({part:['snippet','statistics'],id:channelIds}),
     ...channelIds.map(async channelId => {
@@ -413,7 +450,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   // to an older window just to reach a target sample size.
   effectiveDays = days;
   windowAfter = after;
-  const MAX_VIDEOS_PER_CHANNEL = 8;
+  const MAX_VIDEOS_PER_CHANNEL = referenceOnly ? 50 : 8;
 
   // Merge actual recent search hits with channel uploads. Previously search hits
   // discovered channels but were discarded, so sparse uploads feeds could leave
@@ -460,14 +497,18 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
     const sn = v.snippet || {}, st = v.statistics || {};
     const channelConfig = config.seedChannelOverrides?.[sn.channelId] ? { ...config, ...config.seedChannelOverrides[sn.channelId] } : config;
     if (!v.id || !found.has(v.id) || !channelIds.includes(sn.channelId) || !sn.title || !isRelevantVideo(sn, channelConfig) || !st.viewCount || !Number.isFinite(Number(st.viewCount))) continue;
-    if (!inWindow(sn.publishedAt) || !durationOk(v.contentDetails?.duration)) continue;
+    if (!inWindow(sn.publishedAt) || (!referenceOnly && !durationOk(v.contentDetails?.duration))) continue;
     videoMap.set(v.id, {videoId:v.id,title:sn.title,description:(sn.description || '').slice(0,300),publishedAt:sn.publishedAt,channelId:sn.channelId,channelTitle:sn.channelTitle || '',viewCount:Number(st.viewCount),likeCount:Number(st.likeCount || 0),commentCount:Number(st.commentCount || 0),duration:v.contentDetails?.duration || '',thumbnail:sn.thumbnails?.medium?.url || ''});
   }
   const channels = [];
   for (let i=0; i<channelIds.length; i++) {
     const id=channelIds[i];
     const list = uploads[i].map(x => videoMap.get(x.videoId)).filter(v => v && v.channelId === id);
-    const unique = [...new Map(list.map(v => [v.videoId,v])).values()].sort((a,b) => b.viewCount-a.viewCount).slice(0,8);
+    const unique = [...new Map(list.map(v => [v.videoId,v])).values()]
+      .sort((a,b) => referenceOnly
+        ? Date.parse(b.publishedAt) - Date.parse(a.publishedAt)
+        : b.viewCount - a.viewCount)
+      .slice(0, referenceOnly ? 50 : 8);
     if (!unique.length) continue;
     const channel = (channelDetails.data.items || []).find(x => x.id === id);
     channels.push({id, name:channel?.snippet?.title || unique[0].channelTitle, videoCount:unique.length, averageViews:Math.round(unique.reduce((sum,v)=>sum+v.viewCount,0)/unique.length), videos:unique});
@@ -476,8 +517,40 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const videos = channels.flatMap(c=>c.videos).sort((a,b)=>b.viewCount-a.viewCount);
   const avg = key => Math.round(videos.reduce((sum,v)=>sum+(Number.isFinite(v[key])?v[key]:0),0)/videos.length);
   const averageChannelViews = Math.round(channels.reduce((sum,c)=>sum+c.videos.reduce((n,v)=>n+v.viewCount,0)/c.videos.length,0)/channels.length);
-  const research = {niche:config.name,language:config.language,videoCount:videos.length,averageViews:avg('viewCount'),averageLikes:avg('likeCount'),averageComments:avg('commentCount'),keywords:[],titlePatterns:[],competitors:channels.map(c=>({channelId:c.id,channelName:c.name,latestVideos:[],mostViewedVideos:c.videos,averageViews:c.averageViews,totalVideos:c.videoCount,uploadFrequency:'unknown'})),videos,generatedAt:before,sampling:{days:effectiveDays,publishedAfter:windowAfter,publishedBefore:before,channelCount:channels.length}};
-  return {niche, days:effectiveDays, ...(effectiveDays !== days ? {requestedDays:days} : {}), duration, publishedAfter:windowAfter, publishedBefore:before, channels, averageChannelViews, topVideos:videos.slice(0,20), research};
+  const transcriptTargets = referenceOnly
+    ? channels.flatMap(channel => {
+        const newest = [...channel.videos].sort((a,b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))[0];
+        const best = [...channel.videos].sort((a,b) => b.viewCount - a.viewCount)[0];
+        return [...new Map([newest, best].filter(Boolean).map(video => [video.videoId, video])).values()];
+      }).slice(0, 6)
+    : [];
+  const videoTranscripts = (await Promise.all(transcriptTargets.map(video => fetchPublicTranscript(video.videoId)))).filter(Boolean);
+  const visualSamples = referenceOnly
+    ? transcriptTargets.map(video => ({
+        videoId: video.videoId,
+        title: video.title,
+        channelTitle: video.channelTitle,
+        thumbnail: video.thumbnail,
+      }))
+    : [];
+  const sampleAfter = referenceOnly
+    ? videos.reduce((oldest, video) => !oldest || Date.parse(video.publishedAt) < Date.parse(oldest) ? video.publishedAt : oldest, '')
+    : windowAfter;
+  const samplingMode = referenceOnly ? 'reference-channels-latest' : 'date-window';
+  const research = {
+    niche:config.name, language:config.language, videoCount:videos.length,
+    averageViews:avg('viewCount'), averageLikes:avg('likeCount'), averageComments:avg('commentCount'),
+    keywords:[], titlePatterns:[],
+    competitors:channels.map(c=>({channelId:c.id,channelName:c.name,latestVideos:c.videos,mostViewedVideos:c.videos,averageViews:c.averageViews,totalVideos:c.videoCount,uploadFrequency:'unknown'})),
+    videos, videoTranscripts, visualSamples, generatedAt:before,
+    sampling:{mode:samplingMode,days:effectiveDays,publishedAfter:sampleAfter,publishedBefore:before,channelCount:channels.length},
+  };
+  return {
+    niche, days:effectiveDays, ...(effectiveDays !== days ? {requestedDays:days} : {}),
+    duration:referenceOnly ? 'any' : duration,
+    samplingMode, publishedAfter:sampleAfter, publishedBefore:before,
+    channels, averageChannelViews, topVideos:videos.slice(0,20), research,
+  };
 }
 
 // A fresh public search for the suggested topic, separate from the seed sample.
