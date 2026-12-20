@@ -304,7 +304,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
         if (typeof videoId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(videoId) || typeof sn.title !== 'string' || !isRelevantVideo(sn, config.seedChannelOverrides?.[channelId] ? { ...config, ...config.seedChannelOverrides[channelId] } : config)) return [];
         return [{videoId, title:sn.title.slice(0,300), channelId, channelTitle:String(sn.channelTitle || sn.videoOwnerChannelTitle || '').slice(0,200), publishedAt:String(publishedAt).slice(0,40), thumbnail:String(sn.thumbnails?.medium?.url || '').slice(0,500)}];
       });
-      if (onProgress) await onProgress({channelId, videos:items.filter(v => inWindow(v.publishedAt)).slice(0,15), total:channelIds.length});
+      if (onProgress) await onProgress({channelId, videos:items.filter(v => inWindow(v.publishedAt)).slice(0,5), total:channelIds.length});
       return items;
     }),
   ]);
