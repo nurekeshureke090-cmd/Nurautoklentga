@@ -314,10 +314,10 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const candidateIds = [...seeded, ...discovered];
   const candidateVideos = [...evergreen, ...discoveries].flatMap(result => result.data.items || []);
   const formatPatterns = [
-    /\\bthe entire history\\b/i, /\\bhistory of\\b/i, /\\bin \\d+ minutes?\\b/i,
-    /\\bwhy .{3,} (?:crashed|failed|collapsed|won|lost|happened|matters)\\b/i,
-    /\\bhow .{3,} (?:went|became|built|changed|started|works)\\b/i,
-    /\\bcompany|companies|business|money|finance|economy|empire|civilization|kingdom|nation|country|documentary\\b/i,
+    /\bthe entire history\b/i, /\bhistory of\b/i, /\bin \d+ minutes?\b/i,
+    /\bwhy .{3,} (?:crashed|failed|collapsed|won|lost|happened|matters)\b/i,
+    /\bhow .{3,} (?:went|became|built|changed|started|works)\b/i,
+    /\bcompany|companies|business|money|finance|economy|empire|civilization|kingdom|nation|country|documentary\b/i,
   ];
   const scores = new Map();
   for (const id of discovered) {
