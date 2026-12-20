@@ -169,13 +169,13 @@ export const NICHES = Object.freeze({
     // Discover channels by the actual reference formats: illustrated history explainers
     // (Faultline History / History in Minutes) and drawn business documentaries (Paper Billions).
     queries: [
-      'illustrated history documentary explained',
+      'history explained animation in 20 minutes',
       'the entire history in 20 minutes',
       'animated business documentary company stories',
-      'drawn business finance documentary',
+      'drawn business documentary why company',
     ],
     evergreenQueries: [
-      'the entire history in minutes illustrated',
+      'the entire history of',
       'animated business documentary company story',
     ],
     // The user's three channels are the only fixed reference seeds. Other channels
@@ -233,15 +233,31 @@ export const NICHES = Object.freeze({
     language: 'en',
     queries: [
       'the entire history in 20 minutes',
-      'history documentary explained',
+      'history in 20 minutes explained',
       'history of empires documentary',
-      'historical documentary in minutes',
+      'full history explained documentary',
     ],
-    evergreenQueries: ['the entire history of', 'history documentary in minutes'],
+    evergreenQueries: ['the entire history of', 'history in 20 minutes documentary'],
+    seedChannels: [
+      'UCKLr6NHQfx4KeBauxE21kUg', // Faultline History
+      'UCYjRQ6T2BxBnJtPytI9OnNg', // History in Minutes
+    ],
+    seedChannelOverrides: {
+      'UCKLr6NHQfx4KeBauxE21kUg': {
+        requiredTerms: ['history','historical','empire','empires','nation','nations','country','countries','church','christianity','religion','rome','roman','crusades','vikings','kingdom','civilization','reformation','papacy'],
+        excludedTerms: ['hindi','in hindi','urdu','countryball','countryballs','map animation','geography quiz','gaming','gameplay','reaction','shorts'],
+      },
+      'UCYjRQ6T2BxBnJtPytI9OnNg': {
+        requiredTerms: ['entire history','history of','history in','conflict','country','countries','sparta','rome','islam','christianity','japan','india','ukraine','canada','empire','civilization','religion'],
+        excludedTerms: ['hindi','in hindi','urdu','countryball','countryballs','map animation','geography quiz','gaming','gameplay','reaction','shorts'],
+      },
+    },
+    requiredInTitle: true,
     requiredTerms: ['history','historical','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'],
     excludedTerms: [
-      'travel','tour','car','cars','since 19','since 20','village','traditions','vlog','aliens','alien','ufo','ufos','paranormal','conspiracy',
+      'travel','tour','tourism','car','cars','since 19','since 20','village','traditions','vlog','aliens','alien','ufo','ufos','paranormal','conspiracy',
       'map animation','animated map','countryball','countryballs','polandball','flag animation','geo map','mapping','evolution of',
+      'moral story','moral stories','poor to rich','animal story','animal stories','kids story','kids stories','3d animated','3d animation',
     ],
     duration: 'long',
   },
@@ -300,6 +316,31 @@ export function widenWindow(publishedDates, days, before, min = 12) {
   return Math.max(days, 365);
 }
 
+const HISTORY_FORMAT_PATTERNS = [
+  /\b(?:the )?entire history of\b/i,
+  /\b(?:the )?(?:full|complete|untold) history of\b/i,
+  /\bhistory (?:of|in) .{3,}\b(?:in|within) \d+\s+minutes?\b/i,
+  /\bhistory in \d+\s+minutes?\b/i,
+  /\bchurch history\b/i,
+];
+const BUSINESS_FORMAT_PATTERNS = [
+  /\bwhy .{3,}\b(?:just )?(?:crashed|failed|collapsed|went bankrupt|lost|won|popped|popping|exploded|matters)\b/i,
+  /\bhow .{3,}\b(?:went from|became|built|changed|started|grew|collapsed|failed|created)\b/i,
+  /\bwhat happened to .{3,}\b/i,
+  /\bthe rise and fall of .{3,}\b/i,
+];
+
+/** Count distinct uploads matching reference title formats, not keywords inside one title. */
+export function countReferenceFormatHits(titles, niche) {
+  const uniqueTitles = [...new Set((titles || []).map(title => String(title || '').trim()).filter(Boolean))];
+  if (!['vault_verse', 'entire_history'].includes(niche)) return uniqueTitles.length;
+  return uniqueTitles.filter(title => {
+    const historyMatch = HISTORY_FORMAT_PATTERNS.some(pattern => pattern.test(title));
+    if (niche === 'entire_history') return historyMatch;
+    return historyMatch || BUSINESS_FORMAT_PATTERNS.some(pattern => pattern.test(title));
+  }).length;
+}
+
 async function researchCompetitorChannels(auth, niche, days, onProgress, duration = 'any') {
   const config = NICHES[niche];
   if (!config || ![7, 14, 30, 90, 365].includes(days) || !['any','medium','long'].includes(duration)) throw new Error('Invalid research arguments');
@@ -326,27 +367,23 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const seeded = config.seedChannels || [];
   const discovered = [...new Set([...seed(evergreen), ...seed(discoveries)])].filter(id => !seeded.includes(id));
   const candidateVideos = [...evergreen, ...discoveries].flatMap(result => result.data.items || []);
-  // A discovered channel must show a recognizable documentary format, not just
-  // contain a country name or the word "history" in one unrelated title.
-  const formatPatterns = [
-    /\bthe entire history\b/i,
-    /\bhistory of\b/i,
-    /\bhistory in \d+\s+minutes?\b/i,
-    /\b(?:full|complete|untold) history\b/i,
-    /\bwhy .{3,}\b(?:crashed|failed|collapsed|went|became|changed|lost|won|happened|matters)\b/i,
-    /\bhow .{3,}\b(?:went|became|built|changed|started|works|grew|collapsed|failed)\b/i,
-    /\b(?:empire|empires|civilization|civilizations|kingdom|kingdoms|dynasty|dynasties|crusade|crusades|papacy|reformation|vikings?)\b/i,
-    /\b(?:company|companies|business|money|finance|economy|brand|startup|bank|market|stock)\b/i,
-  ];
-  const scores = new Map();
-  for (const id of discovered) {
-    const titles = candidateVideos.filter(item => item.snippet?.channelId === id && isRelevantVideo(item.snippet, config)).map(item => String(item.snippet?.title || ''));
-    const matched = titles.filter(title => formatPatterns.some(pattern => pattern.test(title))).length;
-    const distinct = new Set(titles.flatMap(title => formatPatterns.filter(pattern => pattern.test(title)).map(pattern => pattern.source))).size;
-    scores.set(id, matched * 3 + distinct);
+  // Count separate videos that repeat the known history/business documentary formats.
+  const titlesByChannel = new Map();
+  for (const item of candidateVideos) {
+    const channelId = item.snippet?.channelId;
+    const title = String(item.snippet?.title || '').trim();
+    if (!channelId || !title || !isRelevantVideo(item.snippet, config)) continue;
+    const titles = titlesByChannel.get(channelId) || [];
+    titles.push(title);
+    titlesByChannel.set(channelId, titles);
   }
+  const strictDocumentaryNiche = ['vault_verse', 'entire_history'].includes(niche);
+  const scores = new Map();
+  for (const id of discovered) scores.set(id, countReferenceFormatHits(titlesByChannel.get(id) || [], niche));
+  // A new channel needs at least TWO separate matching uploads. One lucky title
+  // cannot establish that the channel consistently follows the reference format.
   const rankedDiscovered = discovered
-    .filter(id => (scores.get(id) || 0) >= 3)
+    .filter(id => (scores.get(id) || 0) >= (strictDocumentaryNiche ? 2 : 1))
     .sort((a,b) => (scores.get(b) || 0) - (scores.get(a) || 0));
   // Always retain the three reference channels; other channels must pass the format gate.
   const MAX_CHANNELS = 35;

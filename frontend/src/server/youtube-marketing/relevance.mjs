@@ -2,6 +2,8 @@
 // Mirrors backend/src/modules/research/relevance.ts (separate package, kept in sync).
 const GLOBAL_EXCLUDED = [
   'village life', 'travel vlog', 'vlog', 'urdu', 'hindi', 'restomod', 'prank',
+  'moral story', 'moral stories', 'poor to rich', 'animal story', 'animal stories',
+  'kids story', 'kids stories', '3d animated', '3d animation', 'toon world', 'sheru bhai',
   '#shorts', '18+', 'asmr', 'reaction', 'unboxing', 'tiktok', 'gameplay', 'trailer',
   // Fashion/fetish clickbait that abuses the word "history" (e.g. "hosiery history").
   'hosiery', 'pantyhose', 'stockings', 'stocking', 'nylon', 'nylons', 'tights', 'lingerie', 'bikini', 'try on', 'try-on', 'how to wear', 'outfit', 'haul', 'makeup', 'fashion', 'sexy', 'hot girls',
