@@ -166,7 +166,7 @@ export const NICHES = Object.freeze({
   // Metadata can suggest history-explainer relevance, not verify the visual style.
   vault_verse: {
     name: '2D Animation', language: 'en',
-    queries: ['animated history of countries', 'history of civilizations animated'],
+    queries: ['animated history of countries', 'history of civilizations animated', '2d animated history documentary', 'country history animation explained'],
     evergreenQueries: ['the entire history of animated', 'the entire history of in minutes'],
     // User-approved primary reference channels for illustrated 2D documentary/explainer research.
     // Keep these first so their uploads are always sampled before discovery candidates.
@@ -282,14 +282,14 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
     // Only channels whose discovered video is on-topic seed the competitor list.
     if (typeof channel === 'string' && channel && !out.includes(channel) && isRelevantVideo(item.snippet, config)) out.push(channel);
   } return out; };
-  // Curated niche seed channels first, then big all-time channels (up to 5), then active window channels.
+  // Curated niche seed channels first, then big all-time channels, then active-window channels; cap at 30 for broader channel diversity.
   const seeded = config.seedChannels || [];
   const bigChannels = seed(evergreen).slice(0, 5);
   const ids = [...new Set([...seeded, ...bigChannels, ...seed(discoveries)])];
-  const channelIds = ids.slice(0, seeded.length || bigChannels.length ? 12 : 10);
+  const channelIds = ids.slice(0, 30);
   if (!channelIds.length) throw new Error('No channels found');
-  // Quota: 2 discovery searches (100 each) + 1 unit per channel uploads list + 1 per 50 video stats.
-  // Per-channel search.list (100 units x 10) used to exhaust the shared daily limit in one run.
+  // Quota: 1 evergreen search + 4 recent niche searches (100 units each), up to 30 uploads lists, plus video statistics batches.
+  // Wider discovery is intentional; the sample remains restricted to the exact selected date window.
   // The window widens automatically (7 -> 30 -> 90 -> 365 days) when it holds too few
   // videos: big history channels upload every few weeks, so 7 days showed only 2 tiny videos.
   let windowAfter = after, effectiveDays = days;
@@ -312,7 +312,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   // to an older window just to reach a target sample size.
   effectiveDays = days;
   windowAfter = after;
-  const MAX_VIDEOS_PER_CHANNEL = 5;
+  const MAX_VIDEOS_PER_CHANNEL = 8;
   const inWindowUploads = uploads.map(list => list.filter(v => inWindow(v.publishedAt)).slice(0,MAX_VIDEOS_PER_CHANNEL));
   uploads.splice(0, uploads.length, ...inWindowUploads);
   const found = new Set(uploads.flat().map(v => v.videoId));
@@ -333,7 +333,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   for (let i=0; i<channelIds.length; i++) {
     const id=channelIds[i];
     const list = uploads[i].map(x => videoMap.get(x.videoId)).filter(v => v && v.channelId === id);
-    const unique = [...new Map(list.map(v => [v.videoId,v])).values()].sort((a,b) => b.viewCount-a.viewCount).slice(0,5);
+    const unique = [...new Map(list.map(v => [v.videoId,v])).values()].sort((a,b) => b.viewCount-a.viewCount).slice(0,8);
     if (!unique.length) continue;
     const channel = (channelDetails.data.items || []).find(x => x.id === id);
     channels.push({id, name:channel?.snippet?.title || unique[0].channelTitle, videoCount:unique.length, averageViews:Math.round(unique.reduce((sum,v)=>sum+v.viewCount,0)/unique.length), videos:unique});
@@ -343,7 +343,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   const avg = key => Math.round(videos.reduce((sum,v)=>sum+(Number.isFinite(v[key])?v[key]:0),0)/videos.length);
   const averageChannelViews = Math.round(channels.reduce((sum,c)=>sum+c.videos.reduce((n,v)=>n+v.viewCount,0)/c.videos.length,0)/channels.length);
   const research = {niche:config.name,language:config.language,videoCount:videos.length,averageViews:avg('viewCount'),averageLikes:avg('likeCount'),averageComments:avg('commentCount'),keywords:[],titlePatterns:[],competitors:channels.map(c=>({channelId:c.id,channelName:c.name,latestVideos:[],mostViewedVideos:c.videos,averageViews:c.averageViews,totalVideos:c.videoCount,uploadFrequency:'unknown'})),videos,generatedAt:before,sampling:{days:effectiveDays,publishedAfter:windowAfter,publishedBefore:before,channelCount:channels.length}};
-  return {niche, days:effectiveDays, ...(effectiveDays !== days ? {requestedDays:days} : {}), duration, publishedAfter:windowAfter, publishedBefore:before, channels, averageChannelViews, topVideos:videos.slice(0,10), research};
+  return {niche, days:effectiveDays, ...(effectiveDays !== days ? {requestedDays:days} : {}), duration, publishedAfter:windowAfter, publishedBefore:before, channels, averageChannelViews, topVideos:videos.slice(0,20), research};
 }
 
 // A fresh public search for the suggested topic, separate from the seed sample.
