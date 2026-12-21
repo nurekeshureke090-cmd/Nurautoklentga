@@ -90,6 +90,7 @@ export class ScriptController {
         research: validatedData.research as unknown as ScriptRequest['research'],
         analysis: normalizeAnalysis(validatedData.analysis),
         durationMinutes: validatedData.durationMinutes,
+        section: validatedData.section,
         language: validatedData.language,
       });
 

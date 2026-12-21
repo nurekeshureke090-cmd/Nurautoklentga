@@ -21,6 +21,8 @@ import { uz } from './translations';
 import { generateBrowserIdeas } from './pollinations-ideas';
 import { generateBrowserAnalysis } from './pollinations-analysis';
 import { generateBrowserScript } from './pollinations-script';
+import { scriptSectionPlan, previousScriptNarration, combineScriptSections, type ScriptSection } from './sectioned-script';
+import { researchNicheId } from './research-niche';
 import { fetchChannelInsight, fetchTranscript, testYouTubeKey } from '@/lib/youtube/client';
 import { fetchMyChannel, fetchMyVideos, loadToken } from '@/lib/youtube/oauth';
 import type {
@@ -791,20 +793,49 @@ export const scriptApi = {
     research: ResearchResult,
     analysis: AIAnalysisResponse['analysis'],
     durationMinutes?: number,
-    language?: AudioLanguageCode
+    language?: AudioLanguageCode,
+    options?: { resumeSections?: Script[]; onSection?: (sections: Script[]) => Promise<void>; onProgress?: (done: number, total: number) => void },
   ): Promise<{ script: Script }> {
-    try {
-      return await apiFetch('/script/generate', {
-        method: 'POST', body: JSON.stringify({ idea, research, analysis, ...(durationMinutes ? { durationMinutes } : {}), ...(language ? { language } : {}) }),
-      }, API_BASE, AI_REQUEST_TIMEOUT);
-    } catch (error) {
-      const data = error instanceof ApiError ? error.data as { code?: string } | undefined : undefined;
-      if (data?.code !== 'POLLINATIONS_SCRIPT_FALLBACK') throw error;
-      const narration = await generateBrowserScript(idea, research, analysis, durationMinutes, language);
-      return apiFetch('/script/prepare', {
-        method: 'POST', body: JSON.stringify({ idea, research, analysis, narration }),
-      });
+    const generateOne = async (minutes?: number, section?: ScriptSection): Promise<Script> => {
+      try {
+        const result = await apiFetch<{ script: Script }>('/script/generate', {
+          method: 'POST', body: JSON.stringify({ idea, research, analysis, ...(minutes ? { durationMinutes: minutes } : {}), ...(language ? { language } : {}), ...(section ? { section } : {}) }),
+        }, API_BASE, AI_REQUEST_TIMEOUT);
+        return result.script;
+      } catch (error) {
+        const data = error instanceof ApiError ? error.data as { code?: string } | undefined : undefined;
+        if (data?.code !== 'POLLINATIONS_SCRIPT_FALLBACK') throw error;
+        const narration = await generateBrowserScript(idea, research, analysis, minutes, language, section);
+        const result = await apiFetch<{ script: Script }>('/script/prepare', {
+          method: 'POST', body: JSON.stringify({ idea, research, analysis, narration }),
+        });
+        return result.script;
+      }
+    };
+    const plan = scriptSectionPlan(durationMinutes, research.niche);
+    if (!plan.length) return { script: await generateOne(durationMinutes) };
+    const sections = [...(options?.resumeSections ?? [])];
+    if (sections.length > plan.length || sections.some(s => !s?.structure?.some(p => p.audio?.trim()))) throw new Error('Saqlangan ssenariy qismlari yaroqsiz.');
+    for (let i = sections.length; i < plan.length; i++) {
+      options?.onProgress?.(i, plan.length);
+      try {
+        const previousWords = sections.reduce((sum, script) => sum + script.structure.reduce((n, p) => n + p.audio.trim().split(/\s+/).filter(Boolean).length, 0), 0);
+        const rate = researchNicheId(research.niche) === 'vault_verse' ? 120 : 156;
+        const remainingTarget = Math.round((durationMinutes! * rate - previousWords) / (plan.length - i));
+        const targetWords = Math.max(80, Math.min(900, remainingTarget));
+        sections.push(await generateOne(plan[i]!.minutes, {
+          index: i + 1, count: plan.length, totalMinutes: durationMinutes!,
+          targetWords, previousNarration: previousScriptNarration(sections),
+        }));
+        await options?.onSection?.([...sections]);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : 'Xizmat javob bermadi.';
+        throw new Error(`${i + 1}/${plan.length}-qism tayyorlanmadi: ${detail} ${options?.onSection ? 'Oldingi saqlangan qismlar saqlanadi.' : 'Tayyorlangan qismlar bu rejimda saqlanmagan.'} Qayta urinishdan avval xizmat hisobi va xarajatini tekshiring.`);
+      }
     }
+    options?.onProgress?.(plan.length, plan.length);
+    const wpm = researchNicheId(research.niche) === 'vault_verse' ? 120 : 156;
+    return { script: combineScriptSections(idea.title, sections, wpm) };
   },
 
   /**

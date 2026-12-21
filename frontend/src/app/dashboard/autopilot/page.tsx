@@ -13,6 +13,7 @@ import { buildFlowResults } from '@/lib/flow-media-results';
 import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature } from '@/lib/synchronized-timeline';
 import { defaultGeminiVoiceId, geminiStyleForNiche } from '@/lib/gemini-tts';
 import { researchNicheId } from '@/lib/research-niche';
+import { scriptWithMeasuredAudio } from '@/lib/unified-studio';
 import type { AudioLanguageCode, PrivacyStatus, Script, Thumbnail, VideoUploadResponse } from '@/types';
 
 type Repeat = 'once' | 'daily' | 'weekly';
@@ -142,10 +143,16 @@ export default function AutoPilotPage() {
       selectIdea(idea);
 
       progress('script', `“${idea.title}” mavzusida ${cfg.durationMinutes} daqiqalik ssenariy yozilmoqda…`);
-      const scriptResult = await scriptApi.generate(idea, research, aiResult.analysis, cfg.durationMinutes, cfg.language);
+      const scriptResult = await scriptApi.generate(idea, research, aiResult.analysis, cfg.durationMinutes, cfg.language, {
+        onProgress: (done, total) => progress('script', `Ssenariy: ${done}/${total} qism tayyor.`),
+      });
       const script: Script = scriptResult.script;
       if (!script?.structure?.length || !script.structure.some(p => (p.audio || p.content || '').trim())) throw new Error('AI yaroqli ssenariy qaytarmadi.');
       setScript(script);
+      const words = script.structure.reduce((sum, part) => sum + (part.audio || part.content || '').trim().split(/\s+/).filter(Boolean).length, 0);
+      const rate = script.metadata.estimatedWordsPerMinute || 156;
+      const ratio = words / (rate * cfg.durationMinutes);
+      if (ratio < 0.9 || ratio > 1.1) throw new Error(`Ssenariy maqsaddagi ${cfg.durationMinutes} daqiqadan sezilarli farq qiladi (taxminan ${(words / rate).toFixed(1)} daqiqa). Avtomatik ovoz va nashr to‘xtatildi.`);
 
       progress('thumbnail', 'Video metadata va muqova konsepsiyasi tayyorlanmoqda…');
       let thumbnail: Thumbnail | null = null;
@@ -165,6 +172,11 @@ export default function AutoPilotPage() {
         onStatus: message => progress('audio', message || 'AI Studio ovoz tayyorlamoqda…'),
       });
       setVoiceover(voiceover);
+      const measured = await scriptWithMeasuredAudio(script, voiceover, audioFileUrl, measureAudioDuration);
+      const voiceSeconds = measured.structure.reduce((sum, part) => sum + (part.durationSeconds ?? 0), 0);
+      if (Math.abs(voiceSeconds - cfg.durationMinutes * 60) > cfg.durationMinutes * 6) {
+        throw new Error(`Haqiqiy ovoz ${(voiceSeconds / 60).toFixed(1)} daqiqa, maqsad ${cfg.durationMinutes} daqiqa. Kadr yaratish va avtomatik nashr to‘xtatildi.`);
+      }
 
       progress('storyboard', 'Kadr promptlari yaratilmoqda…');
       const { prompts } = await imageApi.getPrompts(script, research, aiResult.analysis, cfg.shotsPerPart);
