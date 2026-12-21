@@ -60,3 +60,18 @@ test('browser fallback stays on the selected case and includes unverified user n
     await generateBrowserScript(idea, { ...research, vaultDirection: { thesis: '', sources: ['https://example.org'], evidence: 'A specific allegation from the user' } }, analysis, 15, 'en');
   } finally { globalThis.fetch = original; }
 });
+
+
+test('browser fallback supports a specific engaging script without user source notes', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    const prompt = JSON.parse(String(options?.body)).messages[0].content;
+    assert.match(prompt, /notes are optional/i);
+    assert.match(prompt, /meaningful turning points/i);
+    assert.match(prompt, /unverified and requiring human fact-checking/i);
+    assert.match(prompt, /never invent details/i);
+    return new Response(narration);
+  };
+  try { await generateBrowserScript(idea, research, analysis, 10, 'en'); }
+  finally { globalThis.fetch = original; }
+});

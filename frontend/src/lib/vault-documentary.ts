@@ -14,11 +14,10 @@ export function vaultSourceUrls(text: string): string[] {
   }))];
 }
 
-/** User-provided notes are not fetched or verified; require enough material for a factual draft. */
+/** Optional user-provided notes are not fetched or verified. */
 export function vaultSourceMaterial(urlText: string, noteText: string): { sources: string[]; evidence: string } {
   const sources = vaultSourceUrls(urlText);
   const evidence = noteText.trim();
-  if (!sources.length || evidence.length < 60) throw new Error('Tanlangan mavzu bo‘yicha kamida bitta manba havolasi va kamida 60 belgilik fakt qaydini kiriting. Havolaning o‘zi o‘qilmaydi.');
   if (evidence.length > 6000) throw new Error('Fakt qaydlari 6000 belgidan oshmasligi kerak.');
   return { sources, evidence };
 }

@@ -115,6 +115,9 @@ test('all server script prompts prioritize the exact topic and reject invented c
     assert.match(value, /do not have access to the contents of supplied URLs/i);
     assert.doesNotMatch(value, /Ask for a date, place and number/);
     assert.match(value, /never substitute another real-world case/i);
+    assert.match(value, /notes are optional/i);
+    assert.match(value, /turning points/i);
+    assert.match(value, /unverified/i);
   }
   assert.match(json, /authoritative TOPIC/);
   assert.match(system, /exact subject/);
