@@ -44,7 +44,8 @@
       if (lab) s += ' ' + label(lab);
       return s;
     };
-    let style = eds.find((el) => STYLE_WORDS.some((w) => context(el).includes(w)));
+    // A lone speech editor can be surrounded by a Style menu; it is not a style field.
+    let style = eds.length > 1 ? eds.find((el) => STYLE_WORDS.some((w) => context(el).includes(w))) : undefined;
     const rest = eds.filter((el) => el !== style);
     const area = (el) => { const r = el.getBoundingClientRect(); return r.width * r.height; };
     const textCandidates = rest.filter((el) => TEXT_WORDS.some((w) => context(el).includes(w)));
@@ -86,7 +87,8 @@
     const current = [...document.querySelectorAll('mat-select, [role="combobox"], [role="listbox"], button, .mat-mdc-select')].filter(visible)
       .filter((el) => VOICES.some((v) => new RegExp(`\\b${v}\\b`).test(el.textContent || '')) && (el.textContent || '').length < 120);
     if (current.some((el) => new RegExp(`\\b${name}\\b`).test(el.textContent || ''))) return true;
-    const trigger = current[0];
+    const trigger = current[0] || [...document.querySelectorAll('button, [role="combobox"]')].filter(visible)
+      .find((el) => /\bspeaker\s*\d+\s*[-–]/i.test(label(el)));
     if (!trigger) return false;
     trigger.click();
     for (let i = 0; i < 20; i++) {
@@ -99,8 +101,8 @@
     return false;
   }
 
-  function runButton() {
-    const buttons = [...document.querySelectorAll('button, [role="button"]')].filter(visible).filter((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+  function runButton(includeDisabled = false) {
+    const buttons = [...document.querySelectorAll('button, [role="button"]')].filter(visible).filter((b) => includeDisabled || (!b.disabled && b.getAttribute('aria-disabled') !== 'true'));
     const exact = buttons.find((b) => /^(run|запустить|выполнить)\b/i.test((b.textContent || '').trim()) || /^(run|запустить)\b/i.test(b.getAttribute('aria-label') || ''));
     return exact || buttons.find((b) => RUN_WORDS.some((w) => label(b).startsWith(w))) || null;
   }
@@ -142,9 +144,16 @@
 
   async function waitForPage(timeoutMs) {
     const end = Date.now() + timeoutMs;
+    let openedDialog = false;
     while (Date.now() < end) {
       if (/accounts\.google\.com/.test(location.host)) return 'login';
-      if (findFields().text && runButton()) return 'ok';
+      // The new UI disables Run until text is entered.
+      if (findFields().text && runButton(true)) return 'ok';
+      if (!openedDialog) {
+        const create = [...document.querySelectorAll('button, [role="button"]')].filter(visible)
+          .find((el) => /^(create new dialog|create new dialogue)$/i.test((el.textContent || '').trim()));
+        if (create) { openedDialog = true; create.click(); }
+      }
       await sleep(500);
     }
     return 'timeout';
@@ -156,16 +165,19 @@
     if (ready !== 'ok') return { ok: false, error: `AI Studio “Generate speech” sahifasi topilmadi. ${diagnostics()}` };
     await ensureSingleSpeaker();
     const voiceOk = await selectVoice(voice);
+    if (!voiceOk) return { ok: false, error: `AI Studio’da ${voice} ovozini tanlab bo‘lmadi. Ovozlar menyusini tekshiring; boshqa ovoz avtomatik ishlatilmadi.` };
     const { style: styleField, text: textField } = findFields();
     if (!textField) return { ok: false, error: `Matn maydoni topilmadi. ${diagnostics()}` };
     if (styleField && style) setValue(styleField, style);
-    // Without a separate style field, the docs way is a spoken-style prefix in the script itself.
-    setValue(textField, styleField || !style ? text : `${style}:\n${text}`);
+    // Never put instructions in the spoken script; new AI Studio reads them aloud.
+    // If no separate style editor exists, proceed without style rather than corrupting audio.
+    setValue(textField, text);
     await sleep(700);
     const before = new Set(audioSources());
-    const btn = runButton();
-    if (btn) btn.click();
-    else textField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    let btn = runButton();
+    for (let i = 0; !btn && i < 20; i++) { await sleep(250); btn = runButton(); }
+    if (!btn) return { ok: false, error: 'AI Studio’da Run tugmasi faollashmadi. Matn va ovozni tekshiring.' };
+    btn.click();
     const end = Date.now() + timeoutMs;
     while (Date.now() < end) {
       await sleep(1500);

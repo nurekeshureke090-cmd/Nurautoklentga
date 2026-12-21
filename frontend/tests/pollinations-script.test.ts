@@ -45,3 +45,18 @@ test('five minute fallback allocates a realistic output budget without additiona
   globalThis.fetch=async(_url, options)=>{calls++;const body=JSON.parse(String(options?.body));assert.equal(body.max_tokens,1700);assert.match(body.messages[0].content,/600 words/);assert.match(body.messages[0].content,/110–125 words per minute/);assert.match(body.messages[0].content,/compelling specific hook/);return new Response(narration);};
   try {await generateBrowserScript(idea,research,analysis,5,'en');assert.equal(calls,1);} finally {globalThis.fetch=original;}
 });
+
+test('browser fallback stays on the selected case and includes unverified user notes', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    const prompt = JSON.parse(String(options?.body)).messages[0].content;
+    assert.match(prompt, /Never ask the user for a date/);
+    assert.match(prompt, /never substitute another case/i);
+    assert.match(prompt, /never pretend you read the URLs/i);
+    assert.match(prompt, /A specific allegation from the user/);
+    return new Response(narration);
+  };
+  try {
+    await generateBrowserScript(idea, { ...research, vaultDirection: { thesis: '', sources: ['https://example.org'], evidence: 'A specific allegation from the user' } }, analysis, 15, 'en');
+  } finally { globalThis.fetch = original; }
+});

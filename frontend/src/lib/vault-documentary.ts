@@ -14,6 +14,15 @@ export function vaultSourceUrls(text: string): string[] {
   }))];
 }
 
+/** User-provided notes are not fetched or verified; require enough material for a factual draft. */
+export function vaultSourceMaterial(urlText: string, noteText: string): { sources: string[]; evidence: string } {
+  const sources = vaultSourceUrls(urlText);
+  const evidence = noteText.trim();
+  if (!sources.length || evidence.length < 60) throw new Error('Tanlangan mavzu bo‘yicha kamida bitta manba havolasi va kamida 60 belgilik fakt qaydini kiriting. Havolaning o‘zi o‘qilmaydi.');
+  if (evidence.length > 6000) throw new Error('Fakt qaydlari 6000 belgidan oshmasligi kerak.');
+  return { sources, evidence };
+}
+
 /** Split narration in order without dropping words; no pretend word timestamps. */
 export function vaultBeats(narration: string): string[] {
   const words=narration.trim().split(/\s+/).filter(Boolean);

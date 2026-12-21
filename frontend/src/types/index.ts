@@ -125,7 +125,7 @@ export interface ResearchResult {
   titlePatterns: TitlePattern[];
   competitors: CompetitorAnalysis[];
   generatedAt: string;
-  vaultDirection?: { thesis: string; sources: string[] };
+  vaultDirection?: { thesis: string; sources: string[]; evidence?: string };
   sampling?: { mode?: 'date-window' | 'reference-channels-latest'; days: number; publishedAfter: string; publishedBefore: string; channelCount: number };
   /** Free vidIQ-style metrics computed from public YouTube data. */
   insights?: NicheInsights;

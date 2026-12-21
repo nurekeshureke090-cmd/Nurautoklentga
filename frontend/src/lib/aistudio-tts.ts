@@ -1,7 +1,7 @@
 /**
  * Google AI Studio voice through the Chrome extension (no API key).
  *
- * Like Flow images: the site asks the NurAuto Flow Bridge extension (≥ 1.8.0),
+ * Like Flow images: the site asks the NurAuto Flow Bridge extension (≥ 1.14.0),
  * which opens aistudio.google.com/generate-speech in the user's own Chrome,
  * types the style + text, picks the voice, presses Run and sends the audio back.
  */
@@ -9,8 +9,8 @@
 import { extensionVersion } from '@/lib/flow-extension';
 import { GEMINI_STYLES, type GeminiStyle } from '@/lib/gemini-tts';
 
-export const AISTUDIO_BRIDGE_VERSION = '1.8.0';
-export const AISTUDIO_BACKGROUND_BRIDGE_VERSION = '1.13.0';
+export const AISTUDIO_BRIDGE_VERSION = '1.14.0';
+export const AISTUDIO_BACKGROUND_BRIDGE_VERSION = '1.14.0';
 export const AISTUDIO_BACKGROUND_ZIP = `/extension/nurauto-flow-extension-v${AISTUDIO_BACKGROUND_BRIDGE_VERSION}.zip`;
 export function aiStudioBackgroundReady(): boolean {
   const v = extensionVersion();

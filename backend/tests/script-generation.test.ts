@@ -100,3 +100,23 @@ test('long free narration keeps the ending and avoids truncating oversized parag
   assert.equal(script.metadata.wordCount,2200);
   assert.ok(script.structure.every(p=>p.audio.length<=9000));
 });
+
+test('all server script prompts prioritize the exact topic and reject invented case details and user follow-ups', async () => {
+  const { ScriptPromptBuilder } = await import('../src/modules/script/prompts/script.prompt.js');
+  const prompt = new ScriptPromptBuilder();
+  const withNotes = { ...research, vaultDirection: { thesis: 'A thesis', sources: ['https://example.org/case'], evidence: 'According to a report, an event was alleged.' } };
+  const validAnalysis = { ...analysis, successfulPatterns: [], contentGaps: [] };
+  const json = prompt.buildUserPrompt(idea as any, withNotes as any, validAnalysis as any, 15, 'en');
+  const system = prompt.buildSystemPrompt();
+  const plain = prompt.buildFreePrompt(idea as any, withNotes as any, analysis as any, 15, 'en');
+  for (const value of [json, plain]) {
+    assert.match(value, /According to a report/);
+    assert.match(value, /never ask the user for a date/i);
+    assert.match(value, /do not have access to the contents of supplied URLs/i);
+    assert.doesNotMatch(value, /Ask for a date, place and number/);
+    assert.match(value, /never substitute another real-world case/i);
+  }
+  assert.match(json, /authoritative TOPIC/);
+  assert.match(system, /exact subject/);
+  assert.match(plain, /sole case/);
+});

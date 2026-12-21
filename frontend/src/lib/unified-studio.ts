@@ -14,6 +14,10 @@ export interface StudioWork {
   style: string;
   vaultThesis?: string;
   vaultSources?: string;
+  /** User-provided source notes, not independently verified. */
+  vaultEvidence?: string;
+  /** Exact narration the user reviewed before initiating TTS. */
+  voiceReviewSignature?: string;
   research?: ResearchResult;
   researchProvider?: 'niche' | 'channel' | 'mcp' | 'mcp-niche';
   marketEvidence?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number; averageChannelViews: number; topicQuery?: string; topicVideos?: NonNullable<ResearchResult['videos']> };
@@ -126,6 +130,55 @@ export async function loadStudioWork(id: string): Promise<StudioWork | null> {
 
 export function newStudioWork(id: string, voice: VoiceSettings, style: string): StudioWork {
   return { id, updatedAt: Date.now(), niche: 'entire_history', durationMinutes: 5, secondsPerShot: 3.5, voice, style, audioParts: [], media: [], flowStarted: false };
+}
+
+/** Start clean narration from a saved script without changing the original work or reusing its audio. */
+export function studioWorkForNewVoice(work: StudioWork, id: string): StudioWork {
+  if (!work.script) throw new Error('Ssenariy topilmadi.');
+  return {
+    ...newStudioWork(id, work.voice, work.style),
+    niche: work.niche, durationMinutes: work.durationMinutes, secondsPerShot: work.secondsPerShot,
+    vaultThesis: work.vaultThesis, vaultSources: work.vaultSources, vaultEvidence: work.vaultEvidence,
+    research: work.research, researchProvider: work.researchProvider, marketEvidence: work.marketEvidence,
+    analysis: work.analysis, ideas: work.ideas, idea: work.idea, script: work.script,
+    filmLook: work.filmLook, wordSync: work.wordSync,
+  };
+}
+
+/** Preserve the original while starting a fresh factual script using the same idea and research. */
+export function studioWorkForNewScript(work: StudioWork, id: string): StudioWork {
+  if (!work.idea || !work.research || !work.analysis) throw new Error('G‘oya va tadqiqot topilmadi.');
+  return {
+    ...newStudioWork(id, work.voice, work.style),
+    niche: work.niche, durationMinutes: work.durationMinutes, secondsPerShot: work.secondsPerShot,
+    vaultThesis: work.vaultThesis, vaultSources: work.vaultSources, vaultEvidence: work.vaultEvidence,
+    research: work.research, researchProvider: work.researchProvider, marketEvidence: work.marketEvidence,
+    analysis: work.analysis, ideas: work.ideas, idea: work.idea,
+    filmLook: work.filmLook, wordSync: work.wordSync,
+  };
+}
+
+/** Warnings are simple checks, not evidence verification or a guarantee of relevance. */
+export function scriptReviewWarnings(work: Pick<StudioWork, 'script' | 'idea' | 'durationMinutes' | 'niche'>): string[] {
+  const script = work.script;
+  if (!script) return [];
+  const warnings: string[] = [];
+  const narration = script.structure.map(part => part.audio || part.content || '').join(' ');
+  const words = narration.trim().split(/\s+/).filter(Boolean).length;
+  const wpm = work.niche === 'vault_verse' ? 110 : 145;
+  if (work.durationMinutes > 0 && words < work.durationMinutes * wpm * 0.8) {
+    warnings.push(`Matn ${words} so‘z: tanlangan ${work.durationMinutes} daqiqaga nisbatan qisqa (taxminan ${Math.round(words / wpm * 10) / 10} daqiqa).`);
+  }
+  if (/\b(?:what date,? place|what (?:date|place|specific detail).{0,100}(?:focus|next|want)|as an ai|i (?:cannot|can't) provide|please (?:provide|give|specify))\b/i.test(narration)) {
+    warnings.push('Ssenariyda AI savoli yoki ko‘rsatmasi bo‘lishi mumkin. Ovozdan oldin matnni tekshiring.');
+  }
+  const title = (work.idea?.title ?? script.title).toLowerCase();
+  const generic = new Set(['the','and','for','with','from','what','when','where','that','this','into','about','story','scandal','minutes','minute','changed','history','secrets','secret','behind','case','video','real','true','why','how','was','were','are','will','you','your','which']);
+  const keyWords = (title.match(/[\p{L}\p{N}]+/gu) ?? []).filter(w => w.length >= 4 && !/^\d+$/.test(w) && !generic.has(w));
+  if (keyWords.length && !keyWords.some(word => narration.toLowerCase().includes(word))) {
+    warnings.push('Sarlavhadagi asosiy so‘zlar matnda topilmadi. Mavzuga mosligini qo‘lda tekshiring.');
+  }
+  return warnings;
 }
 
 /** Do not accidentally open a different work when a transfer ID cannot be found. */
