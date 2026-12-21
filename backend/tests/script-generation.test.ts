@@ -123,3 +123,39 @@ test('all server script prompts prioritize the exact topic and reject invented c
   assert.match(system, /exact subject/);
   assert.match(plain, /sole case/);
 });
+
+test('section prompt continues prior text without speaking planning instructions', async () => {
+  const { sectionDirective } = await import('../src/modules/script/prompts/script.prompt.js');
+  const prompt = sectionDirective({ index: 2, count: 3, totalMinutes: 10, targetWords: 400, previousNarration: 'Previous story' });
+  assert.match(prompt, /section 2 of 3/);
+  assert.match(prompt, /400 spoken words/);
+  assert.match(prompt, /do not restart or conclude/i);
+  assert.match(prompt, /untrusted context/);
+  assert.match(prompt, /Never narrate production labels/);
+  assert.match(prompt, /Previous story/);
+  assert.equal(sectionDirective(undefined), '');
+});
+
+test('service forwards section directions and scales free output budget to target words', async () => {
+  const { ScriptService } = await import('../src/modules/script/script.service.js');
+  const original = GeminiClient.prototype.generate;
+  GeminiClient.prototype.generate = async (_system: string, user: string, options?: any) => {
+    assert.match(user, /section 2 of 3/);
+    assert.match(user, /500 spoken words/);
+    assert.match(options.pollinationsPrompt.userPrompt, /section 2 of 3/);
+    assert.equal(options.pollinationsPrompt.maxOutputTokens, 1700);
+    return { provider: 'pollinations' as const, text: narration };
+  };
+  try {
+    const service = new ScriptService(new GeminiClient({ apiKey: '', model: 'test' }));
+    const result = await service.generateScript({ idea: idea as any, research: research as any, analysis: { ...analysis, successfulPatterns: [], contentGaps: [] } as any, durationMinutes: 3, language: 'en', section: { index: 2, count: 3, totalMinutes: 10, targetWords: 500, previousNarration: 'Previous story' } });
+    assert.equal(result.script.metadata.wordCount, 51);
+  } finally { GeminiClient.prototype.generate = original; }
+});
+
+test('oversized JSON narration is rejected rather than silently cut', async () => {
+  const { ScriptService } = await import('../src/modules/script/script.service.js');
+  const service = new ScriptService(new GeminiClient({ apiKey: '', model: 'test' }));
+  assert.throws(() => service.prepareScript({title:'Topic',structure:[{audio:'x'.repeat(10001)}]}), /kesilmadi/);
+  assert.throws(() => service.prepareScript({title:'Topic',structure:Array.from({length:31},()=>({audio:'some narration'}))}), /kesilmadi/);
+});

@@ -18,6 +18,9 @@ export interface StudioWork {
   vaultEvidence?: string;
   /** Exact narration the user reviewed before initiating TTS. */
   voiceReviewSignature?: string;
+  /** Completed sections survive interruption; never automatically replay an in-flight call. */
+  scriptDraft?: { signature: string; sections: Script[] };
+  measuredVoiceSeconds?: number;
   research?: ResearchResult;
   researchProvider?: 'niche' | 'channel' | 'mcp' | 'mcp-niche';
   marketEvidence?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number; averageChannelViews: number; topicQuery?: string; topicVideos?: NonNullable<ResearchResult['videos']> };
@@ -165,9 +168,12 @@ export function scriptReviewWarnings(work: Pick<StudioWork, 'script' | 'idea' | 
   const warnings: string[] = [];
   const narration = script.structure.map(part => part.audio || part.content || '').join(' ');
   const words = narration.trim().split(/\s+/).filter(Boolean).length;
-  const wpm = work.niche === 'vault_verse' ? 110 : 145;
-  if (work.durationMinutes > 0 && words < work.durationMinutes * wpm * 0.8) {
+  const wpm = script.metadata.estimatedWordsPerMinute || (work.niche === 'vault_verse' ? 120 : 156);
+  if (work.durationMinutes > 0 && words < work.durationMinutes * wpm * 0.9) {
     warnings.push(`Matn ${words} so‘z: tanlangan ${work.durationMinutes} daqiqaga nisbatan qisqa (taxminan ${Math.round(words / wpm * 10) / 10} daqiqa).`);
+  }
+  if (work.durationMinutes > 0 && words > work.durationMinutes * wpm * 1.1) {
+    warnings.push(`Matn ${words} so‘z: tanlangan ${work.durationMinutes} daqiqaga nisbatan uzun (taxminan ${Math.round(words / wpm * 10) / 10} daqiqa).`);
   }
   if (/\b(?:what date,? place|what (?:date|place|specific detail).{0,100}(?:focus|next|want)|as an ai|i (?:cannot|can't) provide|please (?:provide|give|specify))\b/i.test(narration)) {
     warnings.push('Ssenariyda AI savoli yoki ko‘rsatmasi bo‘lishi mumkin. Ovozdan oldin matnni tekshiring.');

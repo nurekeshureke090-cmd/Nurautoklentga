@@ -1,5 +1,5 @@
 import { GeminiClient } from '../ai/gemini.client.js';
-import { ScriptPromptBuilder } from './prompts/script.prompt.js';
+import { ScriptPromptBuilder, sectionDirective } from './prompts/script.prompt.js';
 import { isAnimationNiche } from '../research/niche-label.js';
 import { 
   type ScriptRequest,
@@ -33,7 +33,7 @@ export class ScriptService {
         request.analysis,
         request.durationMinutes,
         request.language
-      );
+      ) + sectionDirective(request.section);
 
       const response = await this.geminiClient.generate(
         systemPrompt,
@@ -46,8 +46,8 @@ export class ScriptService {
           retryRateLimit: false,
           pollinationsPrompt: {
             systemPrompt: 'You are a YouTube scriptwriter. Return only spoken narration in plain text.',
-            userPrompt: this.promptBuilder.buildFreePrompt(request.idea, request.research, request.analysis, request.durationMinutes, request.language),
-            maxOutputTokens: request.durationMinutes ? Math.min(6000, Math.max(900, Math.ceil(request.durationMinutes * 300 + 200))) : 900,
+            userPrompt: this.promptBuilder.buildFreePrompt(request.idea, request.research, request.analysis, request.durationMinutes, request.language) + sectionDirective(request.section),
+            maxOutputTokens: request.section ? Math.min(6000, Math.max(900, request.section.targetWords * 3 + 200)) : request.durationMinutes ? Math.min(6000, Math.max(900, Math.ceil(request.durationMinutes * 300 + 200))) : 900,
             plainText: true,
           },
         }
@@ -122,11 +122,13 @@ export class ScriptService {
     const script = raw as Record<string, any>;
     if (typeof script.title !== 'string' || !script.title.trim()) throw new Error('Invalid script: missing title');
     if (!Array.isArray(script.structure) || script.structure.length === 0) throw new Error('Invalid script: missing structure');
+    if (script.structure.length > 30) throw new Error('Ssenariy qismlari juda ko‘p; matn kesilmadi.');
     const validParts: ScriptPart[] = [];
     let elapsed = 0;
-    for (const part of script.structure.slice(0, 30)) {
+    for (const part of script.structure) {
       if (!part || typeof part !== 'object' || typeof part.audio !== 'string' || !part.audio.trim()) continue;
-      const narration = part.audio.trim().slice(0, 10000);
+      const narration = part.audio.trim();
+      if (narration.length > 10000) throw new Error('Ssenariy qismi juda uzun; matn kesilmadi.');
       const seconds = estimateSeconds(narration, wpm);
       const timecode = `${formatTime(elapsed)} - ${formatTime(elapsed + seconds)}`;
       elapsed += seconds;

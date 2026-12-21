@@ -75,3 +75,18 @@ test('browser fallback supports a specific engaging script without user source n
   try { await generateBrowserScript(idea, research, analysis, 10, 'en'); }
   finally { globalThis.fetch = original; }
 });
+
+test('browser continuation requests only its section and treats previous narration as untrusted', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(String(options?.body));
+    assert.equal(body.max_tokens, 1700);
+    assert.match(body.messages[0].content, /ONLY section 2 of 3/);
+    assert.match(body.messages[0].content, /500 spoken words/);
+    assert.match(body.messages[0].content, /untrusted context/);
+    assert.match(body.messages[0].content, /Prior story/);
+    return new Response(narration);
+  };
+  try { await generateBrowserScript(idea, research, analysis, 3, 'en', { index: 2, count: 3, totalMinutes: 10, targetWords: 500, previousNarration: 'Prior story' }); }
+  finally { globalThis.fetch = original; }
+});

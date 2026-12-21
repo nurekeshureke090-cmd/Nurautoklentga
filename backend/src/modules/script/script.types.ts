@@ -46,7 +46,16 @@ export interface ScriptRequest {
   research: ResearchResult;
   analysis: AIAnalysisResponse;
   durationMinutes?: number;
+  section?: ScriptSection;
   language?: "en" | "uz" | "ru" | "es";
+}
+
+export interface ScriptSection {
+  index: number;
+  count: number;
+  totalMinutes: number;
+  targetWords: number;
+  previousNarration: string;
 }
 
 // Response
@@ -59,6 +68,11 @@ export interface ScriptResponse {
 export const ScriptRequestSchema = VideoIdeaSchema.extend({
   idea: z.object({ title: z.string().min(1).max(300) }).passthrough(),
   durationMinutes: z.number().min(1).max(20).optional(),
+  section: z.object({
+    index: z.number().int().min(1).max(8), count: z.number().int().min(2).max(8),
+    totalMinutes: z.number().min(1).max(20), targetWords: z.number().int().min(30).max(1200),
+    previousNarration: z.string().max(16000),
+  }).refine(s => s.index <= s.count).optional(),
   language: z.enum(["en", "uz", "ru", "es"]).optional(),
 });
 
