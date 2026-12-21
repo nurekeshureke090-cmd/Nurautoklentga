@@ -32,6 +32,15 @@ jobs:
       - name: Test strict 2D reference-channel research
         working-directory: frontend
         run: node --test tests/youtube-market-sampling.test.mjs
+      - name: Test backend script topic safeguards
+        working-directory: backend
+        run: node_modules/.bin/tsx --test tests/script-generation.test.ts
+      - name: Test browser fallback and Studio review
+        working-directory: frontend
+        run: ../backend/node_modules/.bin/tsx --test tests/pollinations-script.test.ts tests/vault-documentary.test.ts tests/unified-studio.test.ts
+      - name: Test AI Studio extension compatibility
+        working-directory: frontend
+        run: node --test tests/aistudio-agent.test.mjs
       - name: Check Chrome extension syntax
         run: |
           node --check extension/background.js

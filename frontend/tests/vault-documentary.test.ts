@@ -40,3 +40,11 @@ test('sources are user-supplied HTTPS links; invalid credentials and schemes are
   assert.throws(()=>vaultSourceUrls('javascript:alert(1)'),/havola/);
   assert.throws(()=>vaultSourceUrls(Array(9).fill('https://example.org').join('\n')),/8/);
 });
+
+test('source material requires a link and substantive user notes, without claiming verification', async () => {
+  const { vaultSourceMaterial } = await import('../src/lib/vault-documentary');
+  assert.throws(() => vaultSourceMaterial('', 'x'.repeat(60)), /havolasi/);
+  assert.throws(() => vaultSourceMaterial('https://example.org/story', 'too short'), /60/);
+  const evidence = 'According to the supplied report, this particular case involves the following alleged events.';
+  assert.deepEqual(vaultSourceMaterial('https://example.org/story', evidence), { sources: ['https://example.org/story'], evidence });
+});

@@ -27,12 +27,12 @@ import { applyBeatLabels, applyFilmLook, filmLookForNiche } from '@/lib/archival
 import { buildFlowMasterTemplate, cleanSceneDescription, defaultFlowStyleForNiche, flowHeaderForTitle, isDefaultFlowStyle, outdatedBridgeMessage, outdatedChromeBridge, pingExtension, upgradeLegacyFlowStyle, runFlow, type FlowItem, type FlowMedia } from '@/lib/flow-extension';
 import { mergeSuggestedCards, suggestCinematicCards } from '@/lib/auto-cinematic-cards';
 import { buildFlowResults } from '@/lib/flow-media-results';
-import { vaultSourceUrls, vaultFlowItems } from '@/lib/vault-documentary';
+import { vaultSourceMaterial, vaultFlowItems } from '@/lib/vault-documentary';
 import { researchNicheLabel } from '@/lib/research-niche';
 import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature, type SyncTimeline } from '@/lib/synchronized-timeline';
 import { getCompetitorResearch, type YouTubeProvider, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
 import MarketVideoGrid from '@/components/analytics/MarketVideoGrid';
-import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioResearchProvider, resolveStudioWorkId, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
+import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioWorkForNewVoice, studioWorkForNewScript, scriptReviewWarnings, studioResearchProvider, resolveStudioWorkId, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
 import type { AudioLanguageCode, AudioLanguages, VideoIdea, VoiceSettings, VoiceoverPart } from '@/types';
 
 const defaultVoice: VoiceSettings = { language: 'en', voice: defaultGeminiVoiceId('entire_history'), rate: 0, pitch: 0, volume: 0 };
@@ -119,6 +119,42 @@ export default function UnifiedStudioPage() {
     } catch { setStorageError('Yangi loyiha saqlanmadi. Brauzer xotirasini tekshiring.'); }
   };
 
+  const copyForNewVoice = async () => {
+    const current = workRef.current;
+    if (!current?.script || busy || matching || operation.current || storageError) return;
+    if (!window.confirm('Ssenariy va tadqiqot bilan yangi ish yaratiladi. Ovoz noldan tayyorlanadi; eski ish va uning barcha ovozlari o‘zgarmaydi. Davom etilsinmi?')) return;
+    operation.current = true;
+    setBusy('voice-copy'); setError('');
+    try {
+      await writes.current.catch(() => {});
+      const copy = studioWorkForNewVoice(current, crypto.randomUUID());
+      await saveStudioWork(copy);
+      workRef.current = copy; setWork(copy);
+      window.history.replaceState(null, '', `${window.location.pathname}?work=${encodeURIComponent(copy.id)}`);
+      setResearchPreview([]); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset();
+      await refreshList(); setProgress('Yangi ish yaratildi. Ovoz hali yaratilmagan; eski ishingiz saqlandi.');
+    } catch { setError('Yangi ish saqlanmadi. Eski ish o‘zgarmadi.'); }
+    finally { operation.current = false; setBusy(''); }
+  };
+
+  const copyForNewScript = async () => {
+    const current = workRef.current;
+    if (!current?.script || !current.idea || !current.research || !current.analysis || busy || matching || operation.current || storageError) return;
+    if (!window.confirm('Tanlangan mavzu va tadqiqot bilan yangi ish yaratiladi. Eski ssenariy, ovoz va rasmlar avvalgi ishda saqlanadi. Davom etilsinmi?')) return;
+    operation.current = true;
+    setBusy('script-copy'); setError('');
+    try {
+      await writes.current.catch(() => {});
+      const copy = studioWorkForNewScript(current, crypto.randomUUID());
+      await saveStudioWork(copy);
+      workRef.current = copy; setWork(copy);
+      window.history.replaceState(null, '', `${window.location.pathname}?work=${encodeURIComponent(copy.id)}`);
+      setResearchPreview([]); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset();
+      await refreshList(); setProgress('Yangi ish yaratildi. Manba ma’lumotini qo‘shing va ssenariyni yarating.');
+    } catch { setError('Yangi ish saqlanmadi. Eski ish o‘zgarmadi.'); }
+    finally { operation.current = false; setBusy(''); }
+  };
+
   const switchWork = async (id: string) => {
     if (busy || matching || operation.current) return;
     try {
@@ -172,7 +208,7 @@ export default function UnifiedStudioPage() {
 
   const prepare = async (selected?: VideoIdea) => {
     if (!workRef.current || busy || matching || operation.current || storageError) return;
-    if (!workRef.current.script && !window.confirm('G‘oya, tadqiqot va kiritilgan manbalar tanlangan tashqi AI xizmatiga ssenariy uchun yuboriladi; keyin ovoz va kadr rejasi ham yaratiladi. Xizmat va hisobga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
+    if (!workRef.current.script && !window.confirm('G‘oya, tadqiqot va siz kiritgan manba qaydlari tanlangan tashqi AI xizmatiga yuboriladi. Xizmat va hisobga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
     operation.current = true;
     setBusy('prepare'); setError('');
     let stage = 'G‘oyani saqlash';
@@ -183,12 +219,23 @@ export default function UnifiedStudioPage() {
         if (!current.idea || !current.research || !current.analysis) throw new Error('G‘oya va tadqiqot kerak.');
         stage = 'Ssenariy yaratish';
         setProgress('Ssenariy yaratilmoqda…');
-        const scriptResearch = current.niche === 'vault_verse' ? { ...current.research, niche: '2D Animation', vaultDirection: { thesis: (current.vaultThesis ?? '').trim().slice(0,500), sources: vaultSourceUrls(current.vaultSources ?? '') } } : current.research;
+        const material = current.niche === 'vault_verse' ? vaultSourceMaterial(current.vaultSources ?? '', current.vaultEvidence ?? '') : undefined;
+        const scriptResearch = material ? { ...current.research, niche: '2D Animation', vaultDirection: { thesis: (current.vaultThesis ?? '').trim().slice(0,500), ...material } } : current.research;
         const { script } = await scriptApi.generate(current.idea, scriptResearch, current.analysis.analysis, current.durationMinutes, current.voice.language);
-        await update({ script }); current = workRef.current!;
+        await update({ script, voiceReviewSignature: undefined }); current = workRef.current!;
+        if (current.niche === 'vault_verse') {
+          await refreshList();
+          setProgress('Ssenariy saqlandi. Ovozdan oldin mavzu va faktlarni tekshiring.');
+          return;
+        }
       }
       if (!current.voiceover) {
         const script = current.script!;
+        if (current.niche === 'vault_verse' && current.voiceReviewSignature !== scriptSignature(script)) {
+          const warnings = scriptReviewWarnings(current);
+          if (!window.confirm(`Ssenariy mavzu va faktlarga mosligini o‘zingiz tekshirdingizmi? AI va kiritilgan manbalar avtomatik tasdiqlanmagan.${warnings.length ? `\n\nOgohlantirishlar:\n${warnings.join('\n')}` : ''}\n\nTasdiqlasangiz, ovoz yaratish boshlanadi.`)) return;
+          await update({ voiceReviewSignature: scriptSignature(script) }); current = workRef.current!;
+        }
         stage = 'Ovoz yaratish';
         setProgress('Google AI Studio ochilmoqda (Chrome kengaytmasi)…');
         await pingExtension(2500);
@@ -416,8 +463,9 @@ export default function UnifiedStudioPage() {
         </div>
         {work.niche === 'vault_verse' && <div className="space-y-3 rounded-lg border border-yellow-400/20 bg-yellow-400/5 p-3 text-sm text-gray-300"><p className="font-semibold text-yellow-200">2D Animation · 2D hujjatli tarix</p><p className="text-xs"><Link className="text-yellow-300 underline" href="/dashboard/documentary2d">Kod bilan chizilgan 2D animatsiya tajribasini ochish</Link> — mavjud ishlar o‘zgarmaydi.</p><p className="text-xs">Odatda 8–12 daqiqa, 110–125 so‘z/daqiqa. Kadrlar rivoyat bo‘laklaridan rejalashtiriladi; so‘zlarning aniq vaqt belgilari hozircha olinmaydi. Eksport 1080p/25 fps (brauzer qo‘llab-quvvatlasa).</p>
           <label className="block text-xs">Asosiy tezis (ixtiyoriy)<input className={field} maxLength={500} value={work.vaultThesis ?? ''} disabled={!!busy || !!work.script} onChange={e=>void update({vaultThesis:e.target.value})} placeholder="Masalan: bu tasodif emas, tanlov edi"/></label>
-          <label className="block text-xs">Manbalar (ixtiyoriy, har qatorda bitta https havola)<textarea className={`${field} min-h-20`} maxLength={8000} value={work.vaultSources ?? ''} disabled={!!busy || !!work.script} onChange={e=>void update({vaultSources:e.target.value})}/></label>
-          <p className="text-xs text-amber-200">Havolalar AI’ga yuboriladi, lekin sayt ularning mazmunini o‘qimaydi yoki faktlarni tasdiqlamaydi. Sana, raqam va iqtiboslarni e’lon qilishdan oldin o‘zingiz tekshiring.</p></div>}
+          <label className="block text-xs">Mavzu manbalari (kamida bitta, har qatorda bitta https havola)<textarea className={`${field} min-h-20`} maxLength={8000} value={work.vaultSources ?? ''} disabled={!!busy || !!work.script} onChange={e=>void update({vaultSources:e.target.value})}/></label>
+          <label className="block text-xs">Manbadan mavzuga oid faktlar (kamida 60 belgi)<textarea className={`${field} min-h-24`} maxLength={6000} value={work.vaultEvidence ?? ''} disabled={!!busy || !!work.script} onChange={e=>void update({vaultEvidence:e.target.value})} placeholder="Tanlangan voqea haqida ishonchli manbadan tekshirgan faktlaringizni o‘z so‘zlaringiz bilan yozing: kim, qachon, nima sodir bo‘lgan; da’vo va tasdiqlangan holatni ajrating."/></label>
+          <p className="text-xs text-amber-200">Havolalar va qaydlar AI’ga yuboriladi. Sayt havolalarni o‘qimaydi va qaydlar yoki ssenariy faktlarini avtomatik tasdiqlamaydi. Maxfiy ma’lumot kiritmang; nashrdan oldin o‘zingiz tekshiring.</p></div>}
         {work.niche !== 'vault_verse' && <label className="block max-w-48 text-xs text-gray-300">Bir kadr uchun soniya (taxminiy)<input className={field} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy || !!work.prompts || !!work.image} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label>}
         <p className="text-xs text-gray-400">Davomiylik — ssenariy uchun maqsad, kafolat emas: AI va bepul zaxira qisqaroq matn berishi mumkin. Yakuniy vaqt haqiqiy ovozdan olinadi.</p>
         {!work.research && !work.script && <label className="block max-w-xs text-xs text-gray-300">YouTube qidiruv manbasi<select className={field} disabled={!!busy} value={researchProvider} onChange={e=>setResearchProvider(e.target.value as YouTubeProvider)}><option value="free">Bepul manba (YouTube.js)</option><option value="shared">Saytning umumiy YouTube API’si</option><option value="google">Google (mavjud ulanish)</option><option value="composio">Composio (sinov)</option></select></label>}
@@ -431,8 +479,10 @@ export default function UnifiedStudioPage() {
       {work.analysis && <details className={`${section} text-sm text-gray-300`}><summary className="cursor-pointer font-semibold text-white">Nisha tahlilini ko‘rish{work.research ? ` · ${work.research.videoCount} ta video` : ''}</summary><div className="mt-3 space-y-3"><p>{work.analysis.analysis.marketSummary}</p>{work.analysis.analysis.successfulPatterns?.length > 0 && <div><strong className="text-yellow-200">Kuzatilgan yo‘nalishlar</strong><ul className="mt-1 list-inside list-disc">{work.analysis.analysis.successfulPatterns.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}{work.analysis.analysis.contentGaps?.length > 0 && <div><strong className="text-yellow-200">G‘oya imkoniyatlari</strong><ul className="mt-1 list-inside list-disc">{work.analysis.analysis.contentGaps.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}<p><strong className="text-yellow-200">Tavsiya:</strong> {work.analysis.analysis.recommendedDirection}</p><p className="text-xs text-gray-400">AI xulosalari qidiruvda topilgan ochiq videolar namunasiga asoslanadi; ular kafolatlangan natija yoki butun bozorning to‘liq o‘lchovi emas.</p></div></details>}
       {work.ideas && !work.idea && !work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">02 · TANLASH</p><h2 className="text-lg font-bold text-white">G‘oyani tanlang</h2><div className="grid gap-3 sm:grid-cols-2">{work.ideas.ideas.map((idea) => <button key={idea.id} type="button" disabled={!!busy} onClick={() => void prepare(idea)} className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-left hover:border-yellow-400/50"><strong className="block text-sm text-white">{idea.title}</strong><span className="mt-2 block text-xs text-gray-400">{idea.hook}</span><span className="mt-3 inline-flex items-center gap-1 text-xs text-yellow-300">Tanlash va davom etish <ArrowRight size={13}/></span></button>)}</div></section>}
       {work.idea && !work.script && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Tanlangan g‘oya: {work.idea.title}</h2><button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ssenariyni yaratishda davom etish</button></section>}
-      {work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">03 · SSENARIY VA OVOZ</p><h2 className="text-lg font-bold text-white">{work.script.title}</h2><p className="text-sm text-gray-300">Ssenariy: {work.script.metadata.wordCount} so‘z · {work.script.metadata.totalDuration} {work.voiceover ? `· Ovoz: ${work.voiceover.parts.length} qism` : `· Ovoz: ${work.audioParts.length}/${work.script.structure.length} qism`}</p><details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ssenariy matnini ko‘rish</summary><div className="mt-3 max-h-64 space-y-4 overflow-y-auto whitespace-pre-wrap">{work.script.structure.map(p => <p key={p.part}><strong>{p.part}-qism</strong><br/>{p.audio || p.content}</p>)}</div></details>{work.audioParts.length > 0 && <details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ovoz qismlarini tinglash yoki saqlash</summary>{work.audioParts.map(p => <div key={p.part} className="mt-3"><p className="mb-1 text-xs">{p.part}-qism</p><audio controls src={audioFileUrl(p.audioUrl)} className="max-w-full"/><a className="text-xs text-yellow-300 underline" href={audioFileUrl(p.audioUrl)} download={`ovoz-${p.part}.mp3`}>Ovozni yuklab olish</a></div>)}</details>}
+      {work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">03 · SSENARIY VA OVOZ</p><h2 className="text-lg font-bold text-white">{work.script.title}</h2>{work.niche === 'vault_verse' && <div className="space-y-1 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-200"><p>AI mavzuga moslik yoki faktlarni kafolatlamaydi. Ovozdan oldin matn va manbalarni tekshiring.</p>{scriptReviewWarnings(work).map((warning,i)=><p key={i}>⚠ {warning}</p>)}</div>}<p className="text-sm text-gray-300">Ssenariy: {work.script.metadata.wordCount} so‘z · {work.script.metadata.totalDuration} {work.voiceover ? `· Ovoz: ${work.voiceover.parts.length} qism` : `· Ovoz: ${work.audioParts.length}/${work.script.structure.length} qism`}</p><details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ssenariy matnini ko‘rish</summary><div className="mt-3 max-h-64 space-y-4 overflow-y-auto whitespace-pre-wrap">{work.script.structure.map(p => <p key={p.part}><strong>{p.part}-qism</strong><br/>{p.audio || p.content}</p>)}</div></details>{work.audioParts.length > 0 && <details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ovoz qismlarini tinglash yoki saqlash</summary>{work.audioParts.map(p => <div key={p.part} className="mt-3"><p className="mb-1 text-xs">{p.part}-qism</p><audio controls src={audioFileUrl(p.audioUrl)} className="max-w-full"/><a className="text-xs text-yellow-300 underline" href={audioFileUrl(p.audioUrl)} download={`ovoz-${p.part}.mp3`}>Ovozni yuklab olish</a></div>)}</details>}
         {!work.voiceover && <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ovozni yaratishda davom etish</button>}
+        {work.niche === 'vault_verse' && work.idea && work.research && work.analysis && <div className="space-y-1"><button className="btn btn-secondary btn-sm" disabled={!!busy || matching || !!storageError} onClick={() => void copyForNewScript()}>Mavzu bo‘yicha yangi ssenariy ishi yaratish</button><p className="text-xs text-gray-400">Eski ish va ovozlar saqlanadi; yangi ishga faqat mavzu, tadqiqot va sozlamalar ko‘chadi.</p></div>}
+        {(work.audioParts.length > 0 || !!work.voiceover) && <div className="space-y-1"><button className="btn btn-secondary btn-sm" disabled={!!busy || matching || !!storageError} onClick={() => void copyForNewVoice()}>Ovozni yangi ishda boshidan yaratish</button><p className="text-xs text-gray-400">Ssenariy va tadqiqot ko‘chiriladi; eski ish va ovozlar saqlanadi. Yangi ishda ovoz qayta yaratiladi.</p></div>}
         {imported && !work.image && <p className="text-xs text-amber-300">Kadr rejasi uchun avval tadqiqot va tahlil kerak. Mavjud loyiha alohida bo‘limda o‘zgarishsiz qoladi.</p>}
       </section>}
       <StudioThumbnail key={work.id} work={work} update={update} runTask={runThumbnailTask} disabled={!!busy || matching || !!storageError} active={busy.startsWith('thumbnail-')} progress={progress}/>

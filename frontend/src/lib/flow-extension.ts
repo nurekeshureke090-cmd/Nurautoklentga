@@ -226,7 +226,7 @@ export function extensionVersion(): string | null {
 }
 
 /** Chrome Flow Bridge version shipped in /extension/nurauto-flow-extension.zip. */
-export const CHROME_BRIDGE_VERSION = '1.13.0';
+export const CHROME_BRIDGE_VERSION = '1.14.0';
 // 1.13 adds background TTS, but existing 1.12 Flow users need not upgrade.
 export const FLOW_MIN_BRIDGE_VERSION = '1.12.0';
 /** Versiyali fayl nomi: brauzer/CDN eski ZIP'ni keshdan bermaydi, yuklangan fayl nomida versiya ko‘rinadi. */

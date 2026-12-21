@@ -31,7 +31,7 @@ test('shot planning measures all encoded chunks and rejects stale or incomplete 
   await assert.rejects(() => scriptWithMeasuredAudio(script, { ...voice, parts: [{ ...part(1), chunks: 2 }, part(2)] }, x => x, async () => 1), /bo‘laklari/);
 });
 
-/** Fake page + NurAuto extension (v1.8.0) that answers TTS_START like AI Studio would. */
+/** Fake page + NurAuto extension (v1.14.0) that answers TTS_START like AI Studio would. */
 function fakeAiStudio(onJob: (msg: any) => void) {
   const listeners = new Set<(e: any) => void>();
   const win: any = {
@@ -46,7 +46,7 @@ function fakeAiStudio(onJob: (msg: any) => void) {
       send({ type: 'TTS_DONE' });
     },
   };
-  const doc: any = { querySelector: (sel: string) => (sel.includes('nurauto-flow-extension') ? { getAttribute: () => '1.8.0' } : null) };
+  const doc: any = { querySelector: (sel: string) => (sel.includes('nurauto-flow-extension') ? { getAttribute: () => '1.14.0' } : null) };
   (globalThis as any).window = win; (globalThis as any).document = doc;
   return async () => { await new Promise((r) => setTimeout(r, 20)); delete (globalThis as any).window; delete (globalThis as any).document; };
 }
@@ -95,4 +95,49 @@ test('market recommendation creates a separate work and selects its exact id wit
   assert.deepEqual((await loadStudioWork('prior-project'))?.media,previous.media);
   const loaded=await loadStudioWork('transferred'); assert.equal(loaded?.idea?.title,'Ancient story'); assert.equal(loaded?.researchProvider,'mcp-niche'); assert.equal(loaded?.marketEvidence?.channelCount,10);
   const list=await listStudioWorks(); assert.equal(resolveStudioWorkId(list,'transferred'),'transferred'); assert.throws(()=>resolveStudioWorkId(list,'missing'),/topilmadi/);
+});
+
+
+test('new narration work preserves the original and does not reuse old audio or downstream media', async () => {
+  const { studioWorkForNewVoice } = await import('../src/lib/unified-studio');
+  const old = newStudioWork('old-voice', settings, 'style');
+  old.niche = 'vault_verse'; old.script = script; old.audioParts = [part(1)]; old.voiceover = voice;
+  old.media = [{ id: 'old-image', base64: 'YWJj', mimeType: 'image/png', isVideo: false }]; old.flowStarted = true;
+  await saveStudioWork(old);
+  const copy = studioWorkForNewVoice(old, 'clean-voice');
+  await saveStudioWork(copy);
+  assert.equal(copy.script?.title, 'Story'); assert.equal(copy.niche, 'vault_verse');
+  assert.deepEqual(copy.audioParts, []); assert.equal(copy.voiceover, undefined); assert.deepEqual(copy.media, []); assert.equal(copy.flowStarted, false);
+  assert.deepEqual((await loadStudioWork(old.id))?.audioParts, [part(1)]);
+  assert.equal((await loadStudioWork(old.id))?.flowStarted, true);
+});
+
+test('new script work preserves idea and user research without copying any media or approval', async () => {
+  const { studioWorkForNewScript } = await import('../src/lib/unified-studio');
+  const old = newStudioWork('old-script', settings, 'style');
+  old.niche = 'vault_verse'; old.idea = { title: 'Specific incident' } as any;
+  old.research = { niche: 'history' } as any; old.analysis = { analysis: {} } as any;
+  old.vaultEvidence = 'user notes'; old.vaultSources = 'https://example.org';
+  old.script = script; old.voiceReviewSignature = 'reviewed'; old.audioParts = [part(1)]; old.voiceover = voice;
+  old.media = [{ id: 'old-image', base64: 'YWJj', mimeType: 'image/png', isVideo: false }];
+  await saveStudioWork(old);
+  const copy = studioWorkForNewScript(old, 'new-script'); await saveStudioWork(copy);
+  assert.equal(copy.idea?.title, 'Specific incident'); assert.equal(copy.vaultEvidence, 'user notes');
+  assert.equal(copy.script, undefined); assert.equal(copy.voiceReviewSignature, undefined);
+  assert.equal(copy.voiceover, undefined); assert.deepEqual(copy.audioParts, []); assert.deepEqual(copy.media, []);
+  assert.deepEqual((await loadStudioWork(old.id))?.audioParts, [part(1)]);
+  assert.equal((await loadStudioWork(old.id))?.voiceReviewSignature, 'reviewed');
+});
+
+test('review warns on short narration, missing title words and possible AI follow-up without deleting anything', async () => {
+  const { scriptReviewWarnings } = await import('../src/lib/unified-studio');
+  const work = newStudioWork('review', settings, 'style');
+  work.niche = 'vault_verse'; work.durationMinutes = 15; work.idea = { title: 'Nvidia spy incident' } as any;
+  const text = 'Generic companies and history. Please provide the date and place for the next five minutes.';
+  work.script = { ...script, structure: [{ ...script.structure[0]!, audio: text }] };
+  const warnings = scriptReviewWarnings(work);
+  assert.ok(warnings.some(w => /qisqa/.test(w)));
+  assert.ok(warnings.some(w => /savoli/.test(w)));
+  assert.ok(warnings.some(w => /asosiy so‘zlar/.test(w)));
+  assert.equal(work.script.structure[0]!.audio, text);
 });

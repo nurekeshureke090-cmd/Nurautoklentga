@@ -82,3 +82,7 @@ Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limid
 - Yangi 2D sinov bo‘limida AI Studio ovozi uchun alohida minimallashgan oyna yaratiladi; mavjud AI Studio tablari yo‘naltirilmaydi yoki faollashtirilmaydi. Ovoz qismlari saytga kelganda shu brauzerda saqlanadi.
 - Pavo hook uchun ham alohida oyna ochiladi va so‘rov bir marta yuboriladi. Natijani yo‘qotmaslik uchun bu sinov oynalari avtomatik yopilmaydi. Avvalgi Pavo va AI Studio ish usullari o‘zgarmaydi.
 - Minimallashgan Google/Pavo oynalari haqiqiy hisob va sayt holatiga bog‘liq; kirish yoki sahifa faolligi talab etilishi mumkin. Qayta urinishdan oldin oynadagi natijani tekshiring.
+
+## 1.14.0: AI Studio yangi ovoz oynasi
+
+Kengaytma yangi «Create new dialog» oynasini ochishga urinadi va matnni to‘ldirgandan keyin Run faollashishini kutadi. Uslub uchun alohida matn maydoni topilmasa, uslub tashlab ketiladi — hech qachon o‘qiladigan matnga qo‘shilmaydi. Tanlangan ovoz topilmasa, boshqa ovoz bilan yashirincha davom etmaydi. Bu yangi interfeys haqiqiy Google AI Studio’da alohida sinovdan o‘tishi kerak. Oldin yaratilgan ovozlar avtomatik tuzatilmaydi; Studio’da ssenariydan yangi ovoz ishi ochib, ularni qayta yaratish mumkin.
