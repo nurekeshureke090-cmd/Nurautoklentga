@@ -11,6 +11,20 @@ let running = false;
 let runId = 0;
 let rejectActive: ((error: Error) => void) | undefined;
 
+/** WebLLM workers can reject with strings rather than Error objects. Keep a safe,
+ * bounded diagnostic so the interface does not replace the reason with a generic message. */
+export function localAIError(error: unknown): Error {
+  const raw = typeof error === 'string' ? error : error instanceof Error ? error.message : '';
+  if (!raw.trim()) return new Error('Lokal AI ishlamadi: xato sababi olinmadi. WebGPU va brauzer xotirasini tekshiring.');
+  const safe = raw.replace(/https?:\/\/[^\s"'<>]+/gi, '[havola yashirildi]')
+    .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [yashirildi]')
+    .replace(/\b(?:sk-[a-z0-9_-]+|AIza[a-z0-9_-]+)\b/gi, '[kalit yashirildi]')
+    .replace(/[A-Za-z0-9_-]{40,}/g, '[ma’lumot yashirildi]')
+    .replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240);
+  if (safe.startsWith('Lokal AI ') || safe.startsWith('Lokal model ') || safe.startsWith('WebGPU mavjud emas')) return new Error(safe);
+  return new Error(`Lokal AI ishlamadi. Texnik sabab: ${safe}`);
+}
+
 /** Interrupts the worker and releases a possibly pending model download/generation. */
 export function cancelLocalAI(): void {
   if (!running) return;
@@ -44,9 +58,9 @@ async function engine(onProgress: Progress, currentRun: number): Promise<WebWork
             listener?.(`Lokal model yuklanmoqda: ${percent}%. Birinchi marta katta hajmdagi fayllar yuklanadi.`);
           },
         });
-      } catch {
+      } catch (error) {
         if (worker === currentWorker) { currentWorker.terminate(); worker = undefined; enginePromise = undefined; }
-        throw new Error('Lokal model yuklanmadi. Internet, bo‘sh joy va WebGPU imkoniyatini tekshirib qayta urinib ko‘ring.');
+        throw localAIError(error);
       }
     })();
   }
@@ -106,7 +120,7 @@ async function complete(prompt: string, maxTokens: number, progress: Progress): 
     // A failed initialization, lost GPU or interrupted generation must not leave
     // a poisoned engine cached for the next attempt.
     if (currentRun === runId) { worker?.terminate(); worker = undefined; enginePromise = undefined; }
-    throw error;
+    throw localAIError(error);
   } finally { running = false; listener = undefined; rejectActive = undefined; }
 }
 
