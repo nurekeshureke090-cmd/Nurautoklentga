@@ -170,3 +170,25 @@ test('invalid local model output is retried once and remains validated', async (
   assert.equal(calls, 1);
   assert.equal(research.videos?.length, 10);
 });
+
+test('worker reports safe bundle locations for the disposed-object error', async () => {
+  const { disposedObjectDiagnostic, DiagnosticWorkerHandler } = await import('../src/lib/local-ai-worker-diagnostics');
+  const error = new Error('Object has already been disposed');
+  error.stack = 'Error: Object has already been disposed\n    at fn (https://example.test/_next/static/chunks/abc123.js:1:250)\n    at other (https://example.test/_next/static/chunks/def456.js:1:300)\n    at private (/home/private/token.js:2:3)';
+  const result = disposedObjectDiagnostic(error);
+  assert.equal(result, 'Error: Object has already been disposed | trace abc123.js:1:250 > def456.js:1:300');
+  assert.doesNotMatch(result!, /example\.test|home|private|token/);
+  assert.equal(disposedObjectDiagnostic(new Error('another error')), undefined);
+  assert.equal(disposedObjectDiagnostic('Object has already been disposed'), undefined);
+  const handler = new DiagnosticWorkerHandler();
+  const messages: unknown[] = [];
+  handler.postMessage = (message: unknown) => { messages.push(message); };
+  await handler.handleTask('1', async () => { throw error; });
+  await handler.handleTask('2', async () => 'ok');
+  await handler.handleTask('3', async () => { throw new Error('GPU lost'); });
+  assert.deepEqual(messages, [
+    {kind: 'throw', uuid: '1', content: result},
+    {kind: 'return', uuid: '2', content: 'ok'},
+    {kind: 'throw', uuid: '3', content: 'Error: GPU lost'},
+  ]);
+});
