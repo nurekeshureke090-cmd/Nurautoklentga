@@ -200,3 +200,23 @@ test('Wikinews snapshot reaches both prompts and its URL must match the stored p
   assert.equal(ScriptRequestSchema.safeParse({idea,research:{...both,wikinews:{...news,article:{...news.article,url:'https://evil.example/?curid=44'}}},analysis}).success,false);
   assert.equal(ScriptRequestSchema.safeParse({idea,research:{...both,wikinews:{...news,article:{...news.article,pageId:45}}},analysis}).success,false);
 });
+
+test('quality repair is bounded and reaches both server and free prompts', async () => {
+  const { ScriptService } = await import('../src/modules/script/script.service.js');
+  const { ScriptRequestSchema } = await import('../src/modules/script/script.types.js');
+  const original=GeminiClient.prototype.generate;
+  GeminiClient.prototype.generate=async (_system,user,options)=>{
+    for (const prompt of [user,options!.pollinationsPrompt!.userPrompt]) {
+      assert.match(prompt,/REWRITE THIS SECTION/);
+      assert.match(prompt,/Do not invent facts/);
+      assert.match(prompt,/insufficient-evidence instruction/);
+      assert.match(prompt,/Do not use the rejected response as evidence/);
+    }
+    return {provider:'pollinations' as const,text:narration};
+  };
+  try {
+    const service=new ScriptService(new GeminiClient({apiKey:'',model:'test'}));
+    await service.generateScript({idea:idea as any,research:research as any,analysis:{...analysis,successfulPatterns:[],contentGaps:[]} as any,qualityRepair:true});
+    assert.equal(ScriptRequestSchema.safeParse({idea,research,analysis,qualityRepair:'arbitrary instruction'}).success,false);
+  } finally {GeminiClient.prototype.generate=original;}
+});
