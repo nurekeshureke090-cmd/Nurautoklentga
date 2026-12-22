@@ -37,7 +37,7 @@ jobs:
         run: ../backend/node_modules/.bin/tsx --test ../backend/tests/script-generation.test.ts
       - name: Test browser fallback and Studio review
         working-directory: frontend
-        run: ../backend/node_modules/.bin/tsx --test tests/aistudio-bridge.test.ts tests/pollinations-script.test.ts tests/vault-documentary.test.ts tests/unified-studio.test.ts tests/sectioned-script.test.ts tests/wikipedia-sources.test.ts tests/sourced-idea.test.ts tests/local-ai.test.ts
+        run: ../backend/node_modules/.bin/tsx --test tests/manual-topic.test.tsx tests/aistudio-bridge.test.ts tests/pollinations-script.test.ts tests/vault-documentary.test.ts tests/unified-studio.test.ts tests/sectioned-script.test.ts tests/wikipedia-sources.test.ts tests/sourced-idea.test.ts tests/local-ai.test.ts
       - name: Test Studio stickman and sound effects
         working-directory: frontend
         run: ../backend/node_modules/.bin/tsx --test tests/studio-effects.test.ts tests/studio-effects-ui.test.mts tests/flow-style-colour.test.ts tests/flow-resume-review.test.ts tests/flow-media-results.test.ts tests/studio-thumbnail.test.ts

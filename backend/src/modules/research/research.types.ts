@@ -68,6 +68,8 @@ export interface TitlePattern {
 // Research result
 export interface ResearchResult {
   niche: string;
+  /** User-entered topic; no YouTube market sample was collected. */
+  manualTopic?: true;
   source?: 'channel';
   channelName?: string;
   channelId?: string;

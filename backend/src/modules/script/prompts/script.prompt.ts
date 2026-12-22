@@ -87,7 +87,7 @@ Return ONLY valid JSON. Do not include any markdown, explanations, or additional
       )
       .join('\n');
 
-    const scope = research.source === 'channel' ? 'This is the user’s own channel, not a market or competitor study. Do not invent competitor findings.' : 'Do not invent research evidence.';
+    const scope = research.manualTopic ? 'The user supplied the title directly. No market analysis or YouTube research was performed; do not invent research evidence or make claims about market performance.' : research.source === 'channel' ? 'This is the user’s own channel, not a market or competitor study. Do not invent competitor findings.' : 'Do not invent research evidence.';
     return `Create a detailed YouTube video script based on this data. ${scope}
 ${language ? `Write in the requested language ${language}, even if the idea title is in another language.` : "Match the language of the chosen idea."} For factual subjects distinguish uncertainty and do not invent facts.
 
@@ -167,7 +167,7 @@ ${isAnimationNiche(research.niche) ? `    "factCheck": ["claim to verify"],\n` :
   }
   buildFreePrompt(idea: VideoIdea, research: ResearchResult, analysis: AIAnalysisResponse, durationMinutes?: number, language?: string): string {
     const titles = research.videos.slice(0, 5).map((v) => v.title.slice(0, 120)).join('; ');
-    const scope = research.source === 'channel' ? 'These are the user’s own videos, not competitors or a market study.' : '';
+    const scope = research.manualTopic ? 'The user supplied the title directly. No market analysis or YouTube research was performed; do not invent research evidence or market performance.' : research.source === 'channel' ? 'These are the user’s own videos, not competitors or a market study.' : '';
     return `Write a complete original YouTube voiceover script, using ${language ? `the language ${language}` : "the language of the chosen title"}. ${scope}
 Topic: ${idea.title.slice(0, 200)}
 Hook: ${(idea.hook || '').slice(0, 300)}

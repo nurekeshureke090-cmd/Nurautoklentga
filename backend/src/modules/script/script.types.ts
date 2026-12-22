@@ -68,6 +68,9 @@ export interface ScriptResponse {
 // zod v4: missing key "nonoptional" xatosi olmasligi uchun .optional() shart
 export const ScriptRequestSchema = VideoIdeaSchema.extend({
   research: VideoIdeaSchema.shape.research.extend({
+    // Manual-title scripts may have no market sample. Other callers still need videos.
+    manualTopic: z.literal(true).optional(),
+    videos: z.array(z.object({ title: z.string().max(1000), viewCount: z.number().finite().nonnegative() }).passthrough()).max(180),
     wikinews: z.object({
       query: z.string().min(1).max(200), fetchedAt: z.string().max(40), ideaTitle: z.string().min(1).max(200).optional(),
       article: z.object({
@@ -84,7 +87,7 @@ export const ScriptRequestSchema = VideoIdeaSchema.extend({
         extract: z.string().min(100).max(5500),
       }).refine(a => a.url === `https://en.wikipedia.org/?curid=${a.pageId}`)).min(1).max(3),
     }).optional(),
-  }),
+  }).refine(r => r.manualTopic ? r.videoCount === 0 && r.videos.length === 0 : r.videos.length > 0, { message: 'Research sample is required unless this is an explicit manual topic.' }),
   idea: z.object({ title: z.string().min(1).max(300) }).passthrough(),
   durationMinutes: z.number().min(1).max(20).optional(),
   section: z.object({

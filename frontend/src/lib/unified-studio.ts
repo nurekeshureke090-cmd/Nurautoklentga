@@ -27,12 +27,14 @@ export interface StudioWork {
   scriptWikipedia?: import('./wikipedia-sources').WikipediaSnapshot;
   measuredVoiceSeconds?: number;
   research?: ResearchResult;
-  researchProvider?: 'niche' | 'channel' | 'mcp' | 'mcp-niche';
+  researchProvider?: 'niche' | 'channel' | 'mcp' | 'mcp-niche' | 'manual';
   marketEvidence?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number; averageChannelViews: number; topicQuery?: string; topicVideos?: NonNullable<ResearchResult['videos']> };
   topicSearch?: { query: string; videos: NonNullable<ResearchResult['videos']>; error?: string };
   analysis?: AIAnalysisResponse;
   ideas?: VideoIdeasResponse;
   idea?: VideoIdea;
+  /** Distinguishes a user-entered title from an AI recommendation. */
+  ideaOrigin?: 'manual';
   script?: Script;
   audioParts: VoiceoverPart[];
   voiceover?: VoiceoverResponse;
@@ -67,7 +69,7 @@ export interface StudioWork {
 }
 
 /** Old saved works predate the provider field; infer their original route. */
-export function studioResearchProvider(work: StudioWork): 'niche' | 'channel' | 'mcp' | 'mcp-niche' | null {
+export function studioResearchProvider(work: StudioWork): 'niche' | 'channel' | 'mcp' | 'mcp-niche' | 'manual' | null {
   if (!work.research) return null;
   return work.researchProvider ?? (work.research.source === 'channel' ? 'channel' : 'niche');
 }
@@ -169,7 +171,7 @@ export function studioWorkForNewVoice(work: StudioWork, id: string): StudioWork 
     niche: work.niche, durationMinutes: work.durationMinutes, secondsPerShot: work.secondsPerShot,
     vaultThesis: work.vaultThesis, vaultSources: work.vaultSources, vaultEvidence: work.vaultEvidence,
     research: work.research, researchProvider: work.researchProvider, marketEvidence: work.marketEvidence, topicSearch: work.topicSearch,
-    analysis: work.analysis, ideas: work.ideas, idea: work.idea, script: work.script, scriptWikipedia: work.scriptWikipedia,
+    analysis: work.analysis, ideas: work.ideas, idea: work.idea, ideaOrigin: work.ideaOrigin, script: work.script, scriptWikipedia: work.scriptWikipedia,
     filmLook: work.filmLook, wordSync: work.wordSync,
   };
 }
@@ -182,7 +184,7 @@ export function studioWorkForNewScript(work: StudioWork, id: string): StudioWork
     niche: work.niche, durationMinutes: work.durationMinutes, secondsPerShot: work.secondsPerShot,
     vaultThesis: work.vaultThesis, vaultSources: work.vaultSources, vaultEvidence: work.vaultEvidence,
     research: work.research, researchProvider: work.researchProvider, marketEvidence: work.marketEvidence, topicSearch: work.topicSearch,
-    analysis: work.analysis, ideas: work.ideas, idea: work.idea,
+    analysis: work.analysis, ideas: work.ideas, idea: work.idea, ideaOrigin: work.ideaOrigin,
     filmLook: work.filmLook, wordSync: work.wordSync,
   };
 }
