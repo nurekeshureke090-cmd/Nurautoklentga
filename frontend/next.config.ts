@@ -65,7 +65,7 @@ const nextConfig: NextConfig = {
             "img-src 'self' data: blob: https://*.googleusercontent.com https://*.google.com https://*.ytimg.com",
             "media-src 'self' data: blob: https://pyksel.com.uz http://localhost:4502 http://162.35.181.170:4502",
             "font-src 'self' https://fonts.gstatic.com",
-            "connect-src 'self' blob: data: http://localhost:4502 http://162.35.181.170:4502 https://*.e2b.app https://www.googleapis.com https://youtube.googleapis.com https://text.pollinations.ai https://cdn.jsdelivr.net https://raw.githubusercontent.com https://en.wikipedia.org https://en.wikinews.org https://huggingface.co https://*.huggingface.co https://*.hf.co",
+            "connect-src 'self' blob: data: http://localhost:4502 http://162.35.181.170:4502 https://*.e2b.app https://www.googleapis.com https://youtube.googleapis.com https://text.pollinations.ai https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://raw.githubusercontent.com https://en.wikipedia.org https://en.wikinews.org https://huggingface.co https://*.huggingface.co https://*.hf.co",
             "navigate-src 'self' http://localhost:4502 http://162.35.181.170:4502 https://accounts.google.com https://flow.google.com https://*.e2b.app",
             "frame-ancestors 'none'",
           ].join("; "),
