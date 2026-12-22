@@ -1,6 +1,7 @@
 import type { AIAnalysisResponse, ImageGenerationResponse, ResearchResult, Script, Thumbnail, VideoIdea, VideoIdeasResponse, VoiceoverPart, VoiceoverResponse, VoiceSettings } from '@/types';
 import type { CinematicCardSelection } from './cinematic-card';
-import type { FlowItem, FlowMedia } from './flow-extension';
+import type { StickSelection, StudioSfxCue, StudioMotionClip } from './studio-effects';
+import { STICKMAN_FLOW_STYLE, type FlowItem, type FlowMedia } from './flow-extension';
 import { researchNicheLabel } from './research-niche';
 import { narrationQualityIssues } from './sectioned-script';
 
@@ -52,6 +53,10 @@ export interface StudioWork {
   thumbnailFlowStarted?: boolean;
   /** 1-based timeline positions, reset when the image order changes. */
   motionFrames?: number[];
+  /** User-selected overlays and cues; originals and narration are never modified. */
+  stickFigures?: StickSelection[];
+  motionClips?: StudioMotionClip[];
+  soundEffects?: StudioSfxCue[];
   /** User-selected floating image cards; reset if the image order changes. */
   cinematicCards?: CinematicCardSelection[];
   /** Persisted before starting Flow: interrupted/ambiguous runs cannot be replayed. */
@@ -139,6 +144,18 @@ export async function loadStudioWork(id: string): Promise<StudioWork | null> {
 
 export function newStudioWork(id: string, voice: VoiceSettings, style: string): StudioWork {
   return { id, updatedAt: Date.now(), niche: 'entire_history', durationMinutes: 5, secondsPerShot: 3.5, voice, style, audioParts: [], media: [], flowStarted: false };
+}
+
+/** Explicitly create a separate image-generation work: never modify the original or send Flow. */
+export function studioWorkForStickmanImages(work: StudioWork, id: string): StudioWork {
+  if (!id || id === work.id || !work.script || !work.voiceover || !work.prompts?.length) throw new Error('Ssenariy, ovoz yoki kadr rejasi topilmadi.');
+  return {
+    ...work, id, updatedAt: Date.now(), style: STICKMAN_FLOW_STYLE,
+    prompts: work.prompts.map(p => ({ ...p, prompt: p.prompt.replace('Illustrate one clear historical subject or action from this narration, with historically plausible setting:', 'Illustrate one clear subject or action from this narration, in a setting appropriate to its people, place and time:') })),
+    media: [], image: undefined, flowStarted: false,
+    introClips: undefined, motionFrames: undefined, cinematicCards: undefined, stickFigures: undefined, motionClips: undefined, soundEffects: undefined,
+    thumbnail: undefined, thumbnailVersions: undefined, thumbnailImageSource: undefined, thumbnailFlowStarted: undefined,
+  };
 }
 
 /** Start clean narration from a saved script without changing the original work or reusing its audio. */

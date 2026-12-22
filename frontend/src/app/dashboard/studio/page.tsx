@@ -15,6 +15,9 @@ import StudioUpload from '@/components/studio/StudioUpload';
 import ExperientialSettings from '@/components/ai/ExperientialSettings';
 import StudioThumbnail from '@/components/studio/StudioThumbnail';
 import StudioFlowResume from '@/components/studio/StudioFlowResume';
+import StudioEffects from '@/components/studio/StudioEffects';
+import { applyMotionClips, applyStickFigures, planStudioSfx, type StickSelection, type StudioSfxCue, type StudioSfxTrack } from '@/lib/studio-effects';
+import { studioSfxSources } from '@/lib/studio-sfx';
 import { appendMissingFlowMedia, reuseExistingFlowMedia } from '@/lib/flow-missing';
 import StudioVeoIntro from '@/components/studio/StudioVeoIntro';
 import { placeIntroClips } from '@/lib/veo-intro';
@@ -34,7 +37,7 @@ import { researchNicheLabel } from '@/lib/research-niche';
 import { buildSynchronizedTimeline, measureAudioDuration, narrationOf, scriptSignature, type SyncTimeline } from '@/lib/synchronized-timeline';
 import { getCompetitorResearch, validateTopicVideos, type YouTubeProvider, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
 import MarketVideoGrid from '@/components/analytics/MarketVideoGrid';
-import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioWorkForNewVoice, studioWorkForNewScript, scriptReviewWarnings, studioResearchProvider, resolveStudioWorkId, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
+import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioWorkForNewVoice, studioWorkForNewScript, studioWorkForStickmanImages, scriptReviewWarnings, studioResearchProvider, resolveStudioWorkId, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
 import { optionalScriptWikipedia } from '@/lib/script-sources';
 import { findSourcedCandidates, sourceMatchesIdea } from '@/lib/sourced-idea';
 import { createCompetitorIdea, optionalCompetitorArticles, attachCompetitorResearch } from '@/lib/documentary-idea';
@@ -67,7 +70,7 @@ export default function UnifiedStudioPage() {
   const [piperSample, setPiperSample] = useState('');
   const [error, setError] = useState('');
   const [storageError, setStorageError] = useState('');
-  const [timeline, setTimeline] = useState<SyncTimeline | null>(null);
+  const [timeline, setTimeline] = useState<(SyncTimeline & { sfxTracks: StudioSfxTrack[] }) | null>(null);
   const [previewPosition, setPreviewPosition] = useState<number | null>(null);
   const [videoOutdated, setVideoOutdated] = useState(false);
   const mp4 = useMp4Export();
@@ -134,6 +137,24 @@ export default function UnifiedStudioPage() {
     operation.current = true; setBusy('piper-sample'); setError(''); setPiperSample('');
     try { setPiperSample(await generatePiperSample(setProgress)); setProgress('Ovoz namunasi tayyor.'); }
     catch (e) { setProgress(''); setError(e instanceof Error ? e.message : 'Piper namunasi yaratilmadi.'); }
+    finally { operation.current = false; setBusy(''); }
+  };
+
+  const copyForStickman = async () => {
+    const current = workRef.current;
+    if (!current || busy || matching || operation.current || storageError) return;
+    if (mp4.url && !window.confirm('Hozirgi MP4 faqat ushbu oynada vaqtincha turibdi. Yangi ishga o‘tsangiz, bu havola yo‘qoladi. Videoni yuklab oldingizmi va davom etasizmi?')) return;
+    if (!window.confirm('Yangi alohida ish yaratiladi: ssenariy, ovoz va kadr rejasi ko‘chiriladi, eski rasmlar asl ishda qoladi. Yangi stickman rasmlar faqat keyin Flow tugmasini o‘zingiz bosganingizda yaratiladi va Flow limiti yoki krediti sarflanishi mumkin. Davom etilsinmi?')) return;
+    operation.current = true; setBusy('stickman-copy'); setError('');
+    try {
+      const copy = studioWorkForStickmanImages(current, crypto.randomUUID());
+      await writes.current;
+      await saveStudioWork(copy);
+      workRef.current = copy; setWork(copy);
+      window.history.replaceState(null, '', `${window.location.pathname}?work=${encodeURIComponent(copy.id)}`);
+      setResearchPreview([]); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset();
+      await refreshList(); setProgress('Yangi alohida stickman ishi tayyor. Flow hali ishga tushirilmagan; eski ish va rasmlar saqlangan.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Yangi ish saqlanmadi; eski ish saqlangan.'); }
     finally { operation.current = false; setBusy(''); }
   };
 
@@ -450,14 +471,24 @@ export default function UnifiedStudioPage() {
       const language = current.voice.language;
       const result = await buildSynchronizedTimeline(current.script, current.voiceover, current.image, measureAudioDuration, audioFileUrl, imageFileUrl,
         current.wordSync === false ? undefined : (src) => transcribeWords(src, language), setProgress);
-      const withMotion = { ...result, frames: applyBeatLabels(applyFilmLook(placeIntroClips(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), current.introClips ?? []), filmLookForNiche(current.niche, current.filmLook))) };
+      const cues = current.soundEffects ?? [];
+      const sfxTracks = planStudioSfx(result.frames, cues, studioSfxSources(cues.map(c => c.name)));
+      const visualFrames = applyBeatLabels(applyFilmLook(applyMotionClips(placeIntroClips(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), current.introClips ?? []), current.motionClips ?? []), filmLookForNiche(current.niche, current.filmLook)));
+      const withMotion = { ...result, frames: applyStickFigures(visualFrames, current.stickFigures ?? []), sfxTracks };
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
-      const video = await mp4.start({ frames: withMotion.frames, audioTracks: withMotion.audio, fps: current.niche === 'vault_verse' ? 25 : 24, width: current.niche === 'vault_verse' ? 1920 : 1280, height: current.niche === 'vault_verse' ? 1080 : 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
+      const video = await mp4.start({ frames: withMotion.frames, audioTracks: withMotion.audio, sfxTracks: withMotion.sfxTracks, fps: current.niche === 'vault_verse' ? 25 : 24, width: current.niche === 'vault_verse' ? 1920 : 1280, height: current.niche === 'vault_verse' ? 1080 : 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
       if (video) setVideoOutdated(false);
       setProgress(video ? 'Video tayyor. MP4 faylni yuklab oling.' : '');
     } catch (e) { setError(e instanceof Error ? e.message : 'Video yig‘ilmadi.'); }
     finally { operation.current = false; setBusy(''); }
+  };
+
+  const changeEffects = (patch: { stickFigures?: StickSelection[]; soundEffects?: StudioSfxCue[] }) => {
+    if (!workRef.current || busy || matching || operation.current || storageError) return;
+    setTimeline(null);
+    if (mp4.url) setVideoOutdated(true);
+    void update(patch).catch(() => setError('Effekt sozlamalarini saqlab bo‘lmadi.'));
   };
 
   const changeMotion = (num: number, enabled: boolean) => {
@@ -589,8 +620,10 @@ export default function UnifiedStudioPage() {
         {work.flowStarted && !work.image && work.media.length < work.prompts.length && <label className="block text-xs text-gray-300">Flow oynasidan saqlangan yetishmayotgan rasmlarni qo‘shish ({work.prompts.length - work.media.length} ta kerak)<input className={field} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple disabled={!!busy || !!storageError} onChange={e => { void importMissing(Array.from(e.target.files ?? [])); e.target.value = ''; }}/><span className="mt-1 block">Rasmlarni faqat yetishmayotganlari bo‘lsa qo‘shing; joylashuvi keyin AI bilan tekshiriladi.</span></label>}
         {work.flowStarted && !work.image && work.media.length === work.prompts.length && <button className="btn btn-secondary" disabled={!!busy || !!storageError} onClick={() => void recoverImages()}>Saqlangan rasmlarni tiklash</button>}
       </section>}
+      {work.niche === 'vault_verse' && work.script && work.voiceover && work.prompts?.length && (work.flowStarted || !!work.image) && <section className={`${section} space-y-2`}><h2 className="font-bold text-white">Stickman rasmlar uchun alohida nusxa</h2><p className="text-xs text-gray-300">Hozirgi rasmlar avtomatik o‘zgarmaydi. Ssenariy, ovoz va kadr rejasi yangi ishga ko‘chiriladi; boshqa uslubdagi rasmlarni yaratish alohida Flow ishini talab qiladi.</p><button type="button" className="btn btn-secondary" disabled={!!busy || matching || !!storageError} onClick={() => void copyForStickman()}>Stickman uchun yangi ish yaratish</button></section>}
       {(partialImage || (work.image && work.image.complete === false)) && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Olingan rasmlar: {(partialImage ?? work.image)!.totalImages}</h2><p className="text-xs text-amber-200">Natija to‘liq emas. Mavjud rasmlarni saqlab oling; Flow’ga qayta yuborilmaydi.</p><div className="grid max-h-72 grid-cols-2 gap-2 overflow-auto sm:grid-cols-4">{(partialImage ?? work.image)!.images.flatMap(p => (p.shots ?? []).map((src, i) => <a key={`${p.part}-${i}`} href={imageFileUrl(src)} download={`qism-${p.part}-rasm-${i+1}.png`}><img src={imageFileUrl(src)} alt={`${p.part}-qism`} className="aspect-video w-full rounded object-cover"/><span className="text-xs text-yellow-300">Yuklab olish</span></a>))}</div></section>}
       {work.image && work.image.complete !== false && <section className="space-y-4"><div className={`${section} space-y-2`}><p className="text-xs font-bold text-yellow-400">05 · MOSLASH VA VIDEO</p><p className="text-sm text-gray-300">AI rasm mazmunini ovoz matniga moslaydi. Natija taxminiy; tartib tasdiqlangach ixtiyoriy harakatni tanlab, videoni yig‘ing.</p></div><ImageOrderReview image={work.image} script={work.script ?? null} voiceoverOverride={work.voiceover ?? null} onBusyChange={setMatching} disabled={!!busy} onChange={(image) => { setTimeline(null); setPreviewPosition(null); if (mp4.url) setVideoOutdated(true); void update({ image, motionFrames: [], cinematicCards: [] }).catch(() => {}); }}/>
+        {motionSlots && <StudioEffects key={`effects-${work.id}`} slots={motionSlots} figures={work.stickFigures ?? []} cues={work.soundEffects ?? []} clips={work.motionClips ?? []} disabled={!!busy || matching || !!storageError} onFigures={stickFigures => changeEffects({ stickFigures })} onCues={soundEffects => changeEffects({ soundEffects })} onClip={async (frame, clip) => { const current = workRef.current; if (!current || current.id !== work.id || operation.current || storageError) throw new Error('Loyiha o‘zgardi yoki xotira band. Video saqlanmadi.'); if (clip && current.motionClips?.some(c => c.frame === frame)) throw new Error('Bu kadrda video allaqachon bor.'); const motionClips = [...(current.motionClips ?? []).filter(c => c.frame !== frame), ...(clip ? [clip] : [])]; await update({ motionClips }); setTimeline(null); if (mp4.url) setVideoOutdated(true); }}/>}
         {motionSlots && <StudioCinematicCards key={work.id} slots={motionSlots} selections={work.cinematicCards ?? []} motionFrames={selectedMotion} disabled={!!busy || matching || !!storageError} onChange={changeCards} onAutoSelect={autoCards}/>}
         {motionSlots && work.script && work.voiceover && <StudioVeoIntro key={`veo-${work.id}`} title={work.script.title} niche={work.niche} clips={work.introClips ?? []} wordSync={work.wordSync !== false} disabled={!!busy || matching || !!storageError}
           getFrames={async () => { const c = workRef.current!; return (await buildSynchronizedTimeline(c.script!, c.voiceover!, c.image!, measureAudioDuration, audioFileUrl, imageFileUrl)).frames; }}
@@ -614,7 +647,7 @@ export default function UnifiedStudioPage() {
           <div className="flex flex-wrap gap-2"><button className="btn btn-secondary" disabled={!!busy || matching || !!storageError} onClick={() => void prepareTimeline('preview')}>Ovoz bilan oldindan ko‘rish</button><button className="btn btn-primary" disabled={!!busy || matching || !!storageError} onClick={() => void prepareTimeline('export')}>{mp4.url ? 'MP4 qayta yig‘ish' : 'Videoni yig‘ish'}</button></div>
         </div>}
         {mp4.state.stage === 'error' && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{mp4.state.message}</p>}
-        {timeline && !busy && <div className="space-y-2"><p className="text-sm text-gray-300">Ovoz bilan oldindan ko‘rish</p><RemotionPreview frames={timeline.frames} audioTracks={timeline.audio} aspectRatio="16:9" subtitles={false}/></div>}
+        {timeline && !busy && <div className="space-y-2"><p className="text-sm text-gray-300">Ovoz bilan oldindan ko‘rish</p><RemotionPreview frames={timeline.frames} audioTracks={timeline.audio} sfxTracks={timeline.sfxTracks} aspectRatio="16:9" subtitles={false}/></div>}
         {mp4.url && <div className={`${section} space-y-3`}><p className="flex items-center gap-2 text-emerald-300"><Check size={17}/> {videoOutdated ? 'Oldingi MP4: yangi o‘zgarishlar kiritilmagan' : 'Video tayyor'}</p><video controls src={mp4.url} className="w-full rounded-xl bg-black"/><a className="btn btn-primary" href={mp4.url} download={mp4.fileName}><Film size={16}/> MP4 yuklab olish</a><p className="text-xs text-amber-200">MP4 vaqtincha shu oynada. Sahifani yangilashdan oldin yuklab oling.</p></div>}
       </section>}
       {mp4.url && !videoOutdated && work.script && <StudioUpload key={`${work.id}-${mp4.url}`} videoUrl={mp4.url} fileName={mp4.fileName} script={work.script} thumbnailUrl={work.thumbnail?.imageUrl} disabled={!!busy || matching} onBusyChange={value => setBusy(value ? 'upload' : '')}/>}

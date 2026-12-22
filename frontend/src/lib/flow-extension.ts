@@ -42,6 +42,9 @@ const MUTED_VAULT_VERSE_STYLE = 'Documentary 2D illustration, muted sepia and sl
 
 const VAULT_VERSE_STYLE = 'Documentary 2D illustration in full colour, rich warm palette (deep teal, crimson, gold, warm skin tones) with strong light and dark contrast, soft ink outlines, painterly texture, realistic proportions, expressive faces, historically plausible settings, one clear subject per image, 16:9, never black-and-white, never sepia, never grey or washed out, no text, no letters, no watermark, nothing graphic.';
 
+/** For new 2D-animation projects only; saved style strings and images remain unchanged. */
+export const STICKMAN_FLOW_STYLE = 'Original expressive 2D stick-figure documentary illustration in full colour: large simple round heads, small expressive eyes and eyebrows, thin black stick arms and legs, simple geometric bodies and era-appropriate clothing. Clean bold outlines, flat bright colours and light cel shading. Show a clear action and reaction in each scene, with distinct characters and props, topic-specific settings, 16:9 landscape. No photorealism, painterly rendering, copied characters, text, logos, watermark or graphic violence.';
+
 const LEGACY_STYLE_UPGRADES: Record<string, string> = {
   [LEGACY_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
   [SEPIA_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
@@ -70,7 +73,7 @@ export function flowHeaderForTitle(title: string | undefined, base = 'Create the
 /** New projects choose visuals by niche; saved/custom styles are never overwritten. */
 export function defaultFlowStyleForNiche(niche: string): string {
   switch (niche) {
-    case 'vault_verse': return VAULT_VERSE_STYLE;
+    case 'vault_verse': return STICKMAN_FLOW_STYLE;
     case 'history': return 'Photorealistic historical documentary reenactment, historically plausible clothing, architecture and artifacts, cinematic natural lighting, realistic people and locations, atmospheric detail, 16:9 landscape, no text, no watermark, no gore. Clearly distinguish reenactment from archival evidence.';
     case 'entire_history': return ENTIRE_HISTORY_STYLE;
     case 'war_stories': return 'Photorealistic historical war documentary reenactment, era-appropriate uniforms and locations, cinematic natural lighting, realistic people and environments, 16:9 landscape, no text, no watermark, no graphic gore.';
@@ -79,7 +82,7 @@ export function defaultFlowStyleForNiche(niche: string): string {
   }
 }
 export function isDefaultFlowStyle(style: string): boolean {
-  return [DEFAULT_FLOW_STYLE, ...Object.keys(LEGACY_STYLE_UPGRADES), ...['vault_verse','history','war_stories','horror','horror_espanol','entire_history'].map(defaultFlowStyleForNiche)].includes(style);
+  return [DEFAULT_FLOW_STYLE, VAULT_VERSE_STYLE, ...Object.keys(LEGACY_STYLE_UPGRADES), ...['vault_verse','history','war_stories','horror','horror_espanol','entire_history'].map(defaultFlowStyleForNiche)].includes(style);
 }
 
 export const DEFAULT_FLOW_BATCH_RULE =

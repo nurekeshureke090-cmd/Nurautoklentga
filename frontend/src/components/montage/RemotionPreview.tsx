@@ -12,6 +12,8 @@ import { Player, type PlayerRef } from '@remotion/player';
 import { Audio, Video } from '@remotion/media';
 import { AbsoluteFill, Img, Sequence, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
 import { useCallback, useMemo, useRef } from 'react';
+import StickFigure from '@/components/studio/StickFigure';
+import type { StickSelection, StudioSfxTrack } from '@/lib/studio-effects';
 import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
 import { cinematicCardMotion, type CinematicCard } from '@/lib/cinematic-card';
 import { perspectiveBackground, perspectiveSweep, type DocumentaryMotion } from '@/lib/documentary-motion';
@@ -43,11 +45,14 @@ export interface MontageFrameItem {
   label?: string;
   /** Video clips only: speed so the clip fills its slot (Veo intro). */
   playbackRate?: number;
+  /** Optional user-selected vector puppet over the original image. */
+  stick?: StickSelection;
 }
 
 export interface MontageCompositionProps {
   frames: MontageFrameItem[];
   audioTracks?: SyncAudio[];
+  sfxTracks?: StudioSfxTrack[];
   aspectRatio: '16:9' | '9:16' | '1:1' | '4:5';
   voiceFileName?: string | null;
   musicFileName?: string | null;
@@ -170,6 +175,7 @@ function FrameShot({
         {flash > 0 && <AbsoluteFill style={{ backgroundColor: `rgba(255,236,200,${flash.toFixed(3)})` }} />}
       </AbsoluteFill>}
 
+      {item.stick && <StickFigure selection={item.stick} />}
       {item.label && <DateLabel label={item.label} />}
       {!archival && film && flash > 0 && <AbsoluteFill style={{ pointerEvents: 'none', backgroundColor: `rgba(255,255,255,${(flash * 0.8).toFixed(3)})` }} />}
 
@@ -264,7 +270,7 @@ export function filmDissolve(frames: MontageFrameItem[], i: number, fps: number)
   return { tail, fadeIn, fadeOut: tail > 0 ? 0 : Math.min(FILM_DISSOLVE_FRAMES, Math.floor(range.durationInFrames / 3)) };
 }
 
-export function MontageComposition({ frames, audioTracks = [], aspectRatio, subscribeReminder, reminderFrameIndexes, subtitles }: MontageCompositionProps) {
+export function MontageComposition({ frames, audioTracks = [], sfxTracks = [], aspectRatio, subscribeReminder, reminderFrameIndexes, subtitles }: MontageCompositionProps) {
   const { fps } = useVideoConfig();
 
   return (
@@ -272,6 +278,10 @@ export function MontageComposition({ frames, audioTracks = [], aspectRatio, subs
       {audioTracks.map((track, i) => {
         const range = frameRange(track.startSec, track.durationSec, fps);
         return <Sequence key={`audio-${track.part}-${i}`} {...range}><Audio src={track.src} /></Sequence>;
+      })}
+      {sfxTracks.map((track, i) => {
+        const range = frameRange(track.startSec, track.durationSec, fps);
+        return <Sequence key={`sfx-${i}`} {...range}><Audio src={track.src} volume={track.volume} /></Sequence>;
       })}
       {frames.map((item, i) => {
         const range = frameRange(item.startSec, item.durationSec, fps);
@@ -298,6 +308,7 @@ export function MontageComposition({ frames, audioTracks = [], aspectRatio, subs
 export function buildCompositionProps({
   frames,
   audioTracks,
+  sfxTracks,
   aspectRatio,
   musicFileName,
   musicEnabled,
@@ -307,6 +318,7 @@ export function buildCompositionProps({
 }: {
   frames: MontageFrameItem[];
   audioTracks?: SyncAudio[];
+  sfxTracks?: StudioSfxTrack[];
   aspectRatio: '16:9' | '9:16' | '1:1' | '4:5';
   musicFileName?: string | null;
   musicEnabled?: boolean;
@@ -321,6 +333,7 @@ export function buildCompositionProps({
   return {
     frames,
     audioTracks,
+    sfxTracks,
     aspectRatio,
     musicFileName: musicFileName ?? null,
     musicEnabled: Boolean(musicEnabled),
@@ -340,6 +353,7 @@ export interface RemotionPreviewHandle {
 export default function RemotionPreview({
   frames,
   audioTracks,
+  sfxTracks,
   aspectRatio,
   musicFileName,
   musicEnabled,
@@ -351,6 +365,7 @@ export default function RemotionPreview({
 }: {
   frames: MontageFrameItem[];
   audioTracks?: SyncAudio[];
+  sfxTracks?: StudioSfxTrack[];
   aspectRatio: MontageCompositionProps['aspectRatio'];
   musicFileName?: string | null;
   musicEnabled?: boolean;
@@ -407,6 +422,7 @@ export default function RemotionPreview({
         inputProps={{
           frames,
           audioTracks,
+          sfxTracks,
           aspectRatio,
           subscribeReminder,
           reminderFrameIndexes: reminderIndexes,
