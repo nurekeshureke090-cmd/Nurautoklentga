@@ -203,7 +203,7 @@ async function apiFetch<T>(
     'Content-Type': 'application/json',
     'X-CSRF-Token': csrfToken,
     'X-Requested-With': 'XMLHttpRequest',
-    ...(['/ai/analyze', '/ai/experiential/models', '/ai/experiential/upload-metadata', '/video-ideas/generate', '/script/generate', '/script/wizard', '/thumbnail/generate'].includes(endpoint) ? gatewayHeaders(endpoint !== '/ai/experiential/models') : {}),
+    ...(['/ai/analyze', '/ai/experiential/models', '/ai/experiential/upload-metadata', '/video-ideas/generate', '/video-ideas/competitor', '/script/generate', '/script/wizard', '/thumbnail/generate'].includes(endpoint) ? gatewayHeaders(endpoint !== '/ai/experiential/models') : {}),
     ...(options.headers as Record<string, string>),
   };
 
@@ -764,6 +764,9 @@ export const aiApi = {
 
 // ===== Video Ideas API =====
 export const videoIdeasApi = {
+  async competitor(input: { videos: { title:string; channel:string; views:number; relativeToChannelSampleMedian:number | null }[]; analysis:string; retry:boolean }): Promise<unknown> {
+    return apiFetch('/video-ideas/competitor', { method:'POST', body:JSON.stringify(input) }, API_BASE, AI_REQUEST_TIMEOUT);
+  },
   async generate(
     research: ResearchResult,
     analysis: AIAnalysisResponse['analysis']

@@ -21,6 +21,7 @@ export function localAIError(error: unknown): Error {
     .replace(/\b(?:sk-[a-z0-9_-]+|AIza[a-z0-9_-]+)\b/gi, '[kalit yashirildi]')
     .replace(/[A-Za-z0-9_-]{40,}/g, '[ma’lumot yashirildi]')
     .replace(/[\r\n\t]+/g, ' ').trim().slice(0, 240);
+  if (/unable to find a compatible gpu|no (?:suitable|compatible) (?:gpu|adapter)/i.test(safe)) return new Error('Mos GPU topilmadi. WebLLM uchun WebGPU’ni qo‘llaydigan qurilma va yangilangan Chrome/Edge hamda yoqilgan grafik tezlatish kerak. Boshqa qurilmani yoki sozlangan Server AI rejimini sinang; tadqiqot o‘chirilmaydi.');
   if (safe.startsWith('Lokal AI ') || safe.startsWith('Lokal model ') || safe.startsWith('WebGPU mavjud emas')) return new Error(safe);
   return new Error(`Lokal AI ishlamadi. Texnik sabab: ${safe}`);
 }

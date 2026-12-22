@@ -192,3 +192,11 @@ test('worker reports safe bundle locations for the disposed-object error', async
     {kind: 'throw', uuid: '3', content: 'Error: GPU lost'},
   ]);
 });
+
+test('incompatible GPU error gives actionable advice without promising a fix', async () => {
+  const { localAIError } = await import('../src/lib/local-ai');
+  const message=localAIError('Unable to find a compatible GPU').message;
+  assert.match(message, /Mos GPU topilmadi/);
+  assert.match(message, /Server AI/);
+  assert.match(message, /tadqiqot o‘chirilmaydi/);
+});

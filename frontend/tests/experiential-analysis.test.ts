@@ -103,3 +103,23 @@ test('caller cancellation is not misreported as a timeout or used for fallback',
   globalThis.fetch=async(_url,init)=>{calls++; ctrl.abort(); assert.equal(init?.signal?.aborted,true); throw new DOMException('cancelled','AbortError');};
   await assert.rejects(()=>aiApi.analyze({niche:'history'} as ResearchResult,ctrl.signal),{name:'AbortError'}); assert.equal(calls,1);
 });
+
+test('competitor idea uses authenticated server and selected gateway, with no browser fallback on errors', async () => {
+  const {videoIdeasApi} = await import('../src/lib/api');
+  const local=storage(), session=storage();
+  Object.assign(globalThis,{localStorage:local,sessionStorage:session,window:{localStorage:local,crypto:webcrypto,location:{origin:'https://example.test'}}});
+  local.setItem('nurauto_access_token','test-access-token');
+  saveGateway({enabled:true,key:'test-session-key',model:'gpt-6-luna'});
+  let calls=0;
+  globalThis.fetch=async (url,init)=>{
+    calls++; assert.equal(String(url),'/backend/video-ideas/competitor');
+    const headers=init?.headers as Record<string,string>;
+    assert.equal(headers.Authorization,'Bearer test-access-token');
+    assert.equal(headers['X-Experiential-Key'],'test-session-key');
+    assert.equal(headers['X-Experiential-Model'],'gpt-6-luna');
+    assert.doesNotMatch(String(init?.body),/test-session-key|test-access-token/);
+    return Response.json({success:false,message:'HTTP 429'},{status:429});
+  };
+  await assert.rejects(()=>videoIdeasApi.competitor({videos:[{title:'London Fire',channel:'Example',views:100,relativeToChannelSampleMedian:null}],analysis:'{}',retry:false}),/429/);
+  assert.equal(calls,1);
+});

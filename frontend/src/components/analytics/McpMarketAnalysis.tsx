@@ -39,7 +39,7 @@ export default function McpMarketAnalysis() {
     const previous=replaceIdea && saved ? {...saved,candidate:undefined,sources:undefined,topicVideos:undefined,warnings:undefined} : saved;
     const referenceOnly = niche === 'vault_verse';
     const normalConfirmation = 'Tanlangan nisha uchun 35 tagacha formatga mos kanal qidiriladi. Har biridan siz belgilagan davr ichidagi ko‘pi bilan 8 ta video olinadi. ';
-    const referenceNotice = referenceOnly ? 'Video sarlavhalari Wikinews va Wikipedia qidiruviga, maqola mavzusi alohida YouTube qidiruviga yuboriladi. Server AI rejimida g‘oya uchun video nomlari Pollinations xizmatiga yuboriladi. Maqolalar bo‘lsa qo‘shimcha kontekst sifatida qidiriladi. ' : '';
+    const referenceNotice = referenceOnly ? 'Video sarlavhalari Wikinews va Wikipedia qidiruviga, tanlangan video mavzusi alohida YouTube qidiruviga yuboriladi. Server AI rejimida video nomlari va tahlil tanlangan AI xizmatiga yuboriladi; standart rejimda Groq, sozlangan boshqa xizmat yoki Pollinations zaxira bo‘lishi mumkin. Maqolalar bo‘lsa qo‘shimcha kontekst sifatida qidiriladi. ' : '';
     const aiNotice = aiMode === 'local'
       ? 'AI tahlili va g‘oya shu brauzerda bajariladi; model fayllari internetdan yuklanadi. 8 tagacha video nomi va topilgan maqola parchalari ishlatiladi; transkript va rasmlar ko‘rilmaydi. Bu ancha sekin bo‘lishi mumkin. Ssenariy va boshqa bosqichlar alohida AI xizmatini talab qiladi. '
       : 'Ochiq ma’lumotlar tanlangan AI xizmatiga yuboriladi; YouTube yoki AI kvotasi/xarajati bo‘lishi mumkin. ';

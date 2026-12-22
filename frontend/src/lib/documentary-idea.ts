@@ -1,4 +1,5 @@
 import type { AIAnalysis, ResearchResult, VideoIdea } from '@/types';
+import { videoIdeasApi } from './api';
 import { possiblyRelated, rankReferenceVideos, referenceVideoRelativeViews, type SourcedIdea } from './sourced-idea';
 
 type Progress = (message: string) => void;
@@ -92,7 +93,7 @@ export function applyCompetitorIdea(research:ResearchResult, videos:Video[], out
   return {idea,ideas:{ideas:[idea],topIdeas:[]},video,reference:{ideaTitle:title,videoId:video.videoId,title:video.title,channelTitle:video.channelTitle}};
 }
 
-export async function createCompetitorIdea(research:ResearchResult,analysis:AIAnalysis,mode:'local'|'server',progress:Progress,fetcher:typeof fetch=fetch):Promise<CompetitorIdea> {
+export async function createCompetitorIdea(research:ResearchResult,analysis:AIAnalysis,mode:'local'|'server',progress:Progress,generate:typeof videoIdeasApi.competitor=videoIdeasApi.competitor):Promise<CompetitorIdea> {
   const videos=rankReferenceVideos(research).filter(v=>topicWords(v.title).length>=2).slice(0,8);
   if (!videos.length) throw new Error('Mavzusi aniq raqobatchi videolari topilmadi.');
   const prompt=competitorIdeaPrompt(research,analysis,videos);
@@ -100,7 +101,7 @@ export async function createCompetitorIdea(research:ResearchResult,analysis:AIAn
   for (let attempt=0; attempt<2; attempt++) {
     if (attempt) progress('AI sarlavhani tanlangan mavzu bilan qayta moslashtirmoqda…');
     const request=attempt ? `${prompt}\nPrevious answer was invalid. Keep the selected source’s concrete subject, event marker and any year in your title, and phrase allegations or questions explicitly as unverified. Return the required JSON.` : prompt;
-    const output=mode==='local' ? await (await import('./local-ai')).localDocumentaryIdea(request,progress) : await browserIdea(request,fetcher);
+    const output=mode==='local' ? await (await import('./local-ai')).localDocumentaryIdea(request,progress) : await generate({videos:videos.map(v=>({title:v.title.slice(0,200),channel:v.channelTitle.slice(0,100),views:v.viewCount,relativeToChannelSampleMedian:referenceVideoRelativeViews(research,v)})),analysis:JSON.stringify({direction:analysis.recommendedDirection,patterns:analysis.successfulPatterns}).slice(0,3000),retry:attempt > 0});
     try { return applyCompetitorIdea(research,videos,output); }
     catch (error) { lastError=error; }
   }
