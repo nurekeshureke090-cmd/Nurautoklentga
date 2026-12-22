@@ -710,6 +710,42 @@ async function resumeJob(jobId, missingIds, knownHashes, emit) {
   } finally { jobs.delete(jobId); }
 }
 
+// Read-only review: candidates are never assigned to a scene without the user's confirmation.
+// Site hashes are authoritative: a worker may have captured an image before the site saved it.
+async function reviewMissingImages(jobId, knownHashes, emit, offset = 0) {
+  const state = { cancelled: false }; jobs.set(jobId, state);
+  try {
+    const tabs = await findFlowTabs();
+    if (tabs.length !== 1) { emit({ type: 'ERROR', error: tabs.length ? 'Faqat shu ishning bitta Flow oynasini ochiq qoldiring.' : 'Rasmlaringiz turgan Flow loyihasini oching.' }); return; }
+    const tab = tabs[0];
+    emit({ type: 'PROGRESS', message: 'Flow rasmlari ko‘rilmoqda. Yangi generatsiya yuborilmaydi…' });
+    const deep = await chrome.tabs.sendMessage(tab.id, { type: 'FLOW_DEEP_SNAPSHOT' }).catch(() => null);
+    if (!deep?.ok || !Array.isArray(deep.urls)) throw new Error('Flow sahifasini yangilang va qayta urinib ko‘ring.');
+    const excluded = new Set(knownHashes), keys = new Set(), hashes = new Set();
+    let count = 0, scanned = 0, eligible = 0;
+    for (const src of deep.urls) {
+      if (state.cancelled) break;
+      const key = canonicalMediaKey(src);
+      if (keys.has(key)) continue;
+      keys.add(key); scanned++;
+      if (scanned % 5 === 0) emit({ type: 'PROGRESS', message: `${scanned} ta manba tekshirildi, ${count} ta nomzod topildi.` });
+      const img = await readFlowImage(tab.id, src);
+      if (!img?.ok) continue;
+      const hash = await sha256Text(img.base64);
+      if (excluded.has(hash) || hashes.has(hash)) continue;
+      hashes.add(hash); eligible++;
+      if (eligible <= offset) continue;
+      count++;
+      const rawLabel = Number(deep.labels?.[src]);
+      emit({ type: 'CANDIDATE', id: String(count), label: Number.isInteger(rawLabel) && rawLabel > 0 && rawLabel <= 500 ? rawLabel : 0, mimeType: img.mimeType || 'image/png', base64: img.base64 });
+      emit({ type: 'PROGRESS', message: `${scanned} ta manba tekshirildi, ${count} ta nomzod topildi.` });
+      if (count >= 12) break;
+    }
+    emit({ type: 'DONE', stats: { done: count, truncated: count >= 12, cancelled: state.cancelled } });
+  } catch (err) { emit({ type: 'ERROR', error: err?.message || 'Flow rasmlari o‘qilmadi.' }); }
+  finally { jobs.delete(jobId); }
+}
+
 // User-initiated, read-only recovery: no project creation, prompt or click.
 // Previously failed legacy jobs have no trustworthy provenance, so candidates
 // are never attached automatically; the user must choose the right one.
@@ -1261,6 +1297,16 @@ chrome.runtime.onConnect.addListener((port) => {
       if (typeof jobId !== 'string' || !/^recover-[a-zA-Z0-9-]{1,100}$/.test(jobId) || !trustedRecoverySender(port)) return;
       const emit = payload => { try { port.postMessage({ ...payload, jobId }); } catch {} };
       await recoverVisibleImages(jobId, emit);
+      return;
+    }
+
+    if (msg?.type === 'RESUME_REVIEW') {
+      const { jobId, knownHashes, offset } = msg;
+      if (typeof jobId !== 'string' || !/^resume-[a-zA-Z0-9-]{1,100}$/.test(jobId) || !trustedRecoverySender(port)) return;
+      const hashes = Array.isArray(knownHashes) ? knownHashes.filter((h) => typeof h === 'string' && /^[0-9a-f]{64}$/.test(h)).slice(0, 1000) : [];
+      const emit = payload => { try { port.postMessage({ ...payload, jobId }); } catch {} };
+      const safeOffset = Number.isInteger(offset) ? Math.min(1000, Math.max(0, offset)) : 0;
+      await reviewMissingImages(jobId, hashes, emit, safeOffset);
       return;
     }
 

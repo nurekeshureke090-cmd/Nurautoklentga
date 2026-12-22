@@ -51,3 +51,18 @@ test('thumbnail wording is requested inside AI artwork, not applied by a separat
   try { await downloadStudioThumbnail({...thumb,imageUrl:'data:image/png;base64,YQ=='}); assert.equal(draw,1); assert.equal(clicked,1); }
   finally {globalThis.Image=oldImage;globalThis.document=oldDocument;}
 });
+
+test('2D concept uses supplied script and optional person without replacing existing image or flow media', async () => {
+  const { thumbnailIdeaForWork, thumbnailConceptUpdate } = await import('../src/lib/studio-thumbnail');
+  const work = newStudioWork('context-test', settings, ''); work.niche='vault_verse';
+  work.idea = {title:'A chip story',summary:'A technology story'} as any;
+  work.script = {structure:[{audio:'Jensen Huang describes the company.'}]} as any;
+  work.thumbnail = {...newThumbnailDraft('OLD'),prompt:'old',imageUrl:'data:image/png;base64,YWJj'};
+  work.media = [{id:'slot',base64:'c2F2ZWQ=',mimeType:'image/png',isVideo:false}];
+  const input=thumbnailIdeaForWork(work,' Jensen Huang ');
+  assert.match(input.thumbnailContext,/Jensen Huang/); assert.match(input.thumbnailStyle,/2D cartoon/); assert.equal(input.thumbnailSubject,'Jensen Huang');
+  const revised = { ...newThumbnailDraft('NEW'), prompt:'new scene' };
+  const updated={...work,...thumbnailConceptUpdate(work,revised,'Jensen Huang')};
+  assert.equal(updated.thumbnail?.imageUrl,work.thumbnail.imageUrl); assert.equal(updated.thumbnail?.prompt,'new scene'); assert.deepEqual(updated.media,work.media);
+  work.niche='history'; assert.equal(thumbnailIdeaForWork(work,'').thumbnailStyle,'');
+});

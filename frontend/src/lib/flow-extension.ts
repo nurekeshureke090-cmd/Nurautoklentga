@@ -226,7 +226,7 @@ export function extensionVersion(): string | null {
 }
 
 /** Chrome Flow Bridge version shipped in /extension/nurauto-flow-extension.zip. */
-export const CHROME_BRIDGE_VERSION = '1.17.0';
+export const CHROME_BRIDGE_VERSION = '1.18.0';
 // 1.13 adds background TTS, but existing 1.12 Flow users need not upgrade.
 export const FLOW_MIN_BRIDGE_VERSION = '1.12.0';
 /** Versiyali fayl nomi: brauzer/CDN eski ZIP'ni keshdan bermaydi, yuklangan fayl nomida versiya ko‘rinadi. */
@@ -256,7 +256,7 @@ export function outdatedChromeBridge(): string | null {
 }
 
 export function outdatedBridgeMessage(version: string): string {
-  return `Chrome’da eski Flow Bridge v${version} turibdi, shuning uchun Flow’ga hech narsa yuborilmadi. 1) ${typeof window !== 'undefined' ? window.location.origin : ''}${CHROME_BRIDGE_ZIP} ni yuklab, yangi papkaga oching. 2) chrome://extensions da eski «NurAuto Flow Bridge» ni o‘chiring (Удалить). 3) «Загрузить распакованное расширение» bilan YANGI papkani tanlang — kartada v${CHROME_BRIDGE_VERSION} yoki undan yuqori yozilishi kerak. 4) Sayt va Flow sahifalarini yangilang.`;
+  return `Chrome’da eski Flow Bridge v${version} turibdi, shuning uchun Flow’ga hech narsa yuborilmadi. ${typeof window !== 'undefined' ? window.location.origin : ''}${CHROME_BRIDGE_ZIP} ni yuklab, eski kengaytmaning ayni papkasiga oching va fayllarni almashtiring. chrome://extensions da «NurAuto Flow Bridge» kartasidagi yangilash belgisini bosing: v${CHROME_BRIDGE_VERSION} ko‘rinishi kerak. Kengaytmani yoki brauzer ma’lumotlarini o‘chirmang. Sayt va Flow sahifalarini yangilang.`;
 }
 
 export function pingExtension(timeoutMs = 2000): Promise<boolean> {
