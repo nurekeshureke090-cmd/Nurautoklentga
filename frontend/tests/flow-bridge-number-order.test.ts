@@ -18,7 +18,8 @@ async function runJob(snapshot: { urls: string[]; labels: Record<string, number>
   const tab = { id: 7, status: 'complete', url: 'https://flow.google.com/project/x' };
   let sent = 0;
   const chrome = {
-    runtime: { onConnect: { addListener: (f: any) => (listeners.connect = f) }, onMessage: { addListener: () => {} }, getManifest: () => ({ version: 'test' }) },
+    runtime: { onConnect: { addListener: (f: any) => (listeners.connect = f) }, onMessage: { addListener: () => {} }, onStartup: { addListener: () => {} }, onInstalled: { addListener: () => {} }, getManifest: () => ({ version: 'test' }) },
+    alarms: { onAlarm: { addListener: () => {} } },
     storage: { local: { get: async (k: string) => ({ [k]: store[k] }), set: async (o: object) => Object.assign(store, o) } },
     tabs: {
       query: async () => [tab], update: async () => tab, get: async () => tab, create: async () => tab,

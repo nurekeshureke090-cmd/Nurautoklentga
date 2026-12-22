@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { generateThumbnailConcept } from '@/lib/thumbnail-concept';
 import { CHROME_BRIDGE_VERSION, CHROME_BRIDGE_ZIP, outdatedBridgeMessage, outdatedChromeBridge, pingExtension, recoverFlowImages, runFlow, supportsFlowImageRecovery, type FlowMedia } from '@/lib/flow-extension';
-import { downloadStudioThumbnail, newThumbnailDraft, thumbnailPromptWithText, thumbnailWithImage } from '@/lib/studio-thumbnail';
+import { downloadStudioThumbnail, newThumbnailDraft, thumbnailConceptUpdate, thumbnailIdeaForWork, thumbnailPromptWithText, thumbnailWithImage } from '@/lib/studio-thumbnail';
 import type { StudioWork } from '@/lib/unified-studio';
 import type { Thumbnail } from '@/types';
 
@@ -16,6 +16,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   const thumb = work.thumbnail;
   const [prompt, setPrompt] = useState(thumb?.prompt ?? '');
   const [primary, setPrimary] = useState(thumb?.textOverlay?.primary ?? '');
+  const [subject, setSubject] = useState(work.thumbnailSubject ?? '');
   const [secondary, setSecondary] = useState(thumb?.textOverlay?.secondary ?? '');
   const [localError, setLocalError] = useState('');
   const [info, setInfo] = useState('');
@@ -24,7 +25,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   const noticeRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { if (localError) noticeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [localError]);
   // Only reset editor on a new concept; not on an ordinary text or image save.
-  useEffect(() => { setPrompt(work.thumbnail?.prompt ?? ''); setPrimary(work.thumbnail?.textOverlay?.primary ?? ''); setSecondary(work.thumbnail?.textOverlay?.secondary ?? ''); }, [work.id, Boolean(work.thumbnail)]);
+  useEffect(() => { setPrompt(work.thumbnail?.prompt ?? ''); setPrimary(work.thumbnail?.textOverlay?.primary ?? ''); setSecondary(work.thumbnail?.textOverlay?.secondary ?? ''); setSubject(work.thumbnailSubject ?? ''); }, [work.id, Boolean(work.thumbnail)]);
   const draft = (base: Thumbnail): Thumbnail => ({ ...base, prompt, textOverlay: { primary, secondary } });
   const saveEdits = async () => {
     if (!thumb) throw new Error('Avval miniatyura rejasini tayyorlang.');
@@ -37,19 +38,22 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
     void runTask(kind, task).catch(e => { if (e instanceof DOMException && e.name === 'AbortError') setInfo('Ish to‘xtatildi. Oldingi ma’lumotlar saqlangan.'); else setLocalError(e instanceof Error ? e.message : 'Miniatyura ishi tugamadi.'); });
   };
   const concept = () => {
-    if (!window.confirm('G‘oya va tadqiqot ma’lumotlari miniatyura konsepti uchun tanlangan tashqi AI xizmatiga yuboriladi. Xizmatga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
+    if (!window.confirm('G‘oya, tadqiqot, ssenariydan qisqa parchalar va kiritilgan qahramon tavsifi miniatyura konsepti uchun tanlangan tashqi AI xizmatiga yuboriladi. Xizmatga qarab limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
     wrap('thumbnail-concept', async progress => {
     if (!work.idea || !work.research || !work.analysis) throw new Error('AI konsept uchun tanlangan g‘oya, tadqiqot va tahlil kerak. Qo‘lda boshlash ham mumkin.');
     const controller = new AbortController(); cancel.current = () => controller.abort();
     try {
       progress('Miniatyura konsepti yaratilmoqda. Bu bir daqiqagacha vaqt olishi mumkin…');
-      const thumbnail = await generateThumbnailConcept(work.idea, work.research, work.analysis.analysis, controller.signal,
+      const idea = thumbnailIdeaForWork(work, subject);
+      const thumbnail = await generateThumbnailConcept(idea, work.research, work.analysis.analysis, controller.signal,
         () => window.confirm('Serverdagi bepul Pollinations javob bermadi. Video nomi va g‘oya matnini brauzeringizdan Pollinations xizmatiga yuborib, bepul zaxirani sinashga rozimisiz? Google yoki sayt kalitlari yuborilmaydi.'),
         () => progress('Bepul Pollinations brauzer orqali miniatyura konseptini yaratmoqda…'),
       );
       if (controller.signal.aborted) return;
-      await update({ thumbnail });
-      setInfo('AI konsept tayyor. Endi rasm yaratish usulini tanlang.');
+      // Replanning never discards the old artwork or starts an image request.
+      await update(thumbnailConceptUpdate(work, thumbnail, subject));
+      setPrompt(thumbnail.prompt); setPrimary(thumbnail.textOverlay.primary); setSecondary(thumbnail.textOverlay.secondary);
+      setInfo('Yangi AI konsept tayyor. Mavjud rasm saqlandi; yangi rasm faqat alohida ruxsat bilan yaratiladi.');
     } finally { cancel.current = null; }
     });
   };
@@ -163,9 +167,12 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   </div>;
   return <section id="miniatyura" className="scroll-mt-20 space-y-4 rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6" aria-label="Miniatyura">
     <div><p className="text-xs font-bold text-yellow-400">MINIATYURA · SHU ISH JOYIDA</p><h2 className="mt-1 text-lg font-bold text-white">Video muqovasini tayyorlash</h2><p className="mt-1 text-sm text-gray-400">Konsept, rasm, matn va yuklab olish — shu yerda. Mavjud ish va boshqa bo‘limlardagi ma’lumotlar o‘zgarmaydi.</p></div>
+    <label className="block text-xs text-gray-300">Asosiy qahramon yoki muhim obyekt (ixtiyoriy)<input className={field} value={subject} maxLength={300} disabled={disabled} onChange={e => setSubject(e.target.value)} onBlur={() => { if (!disabled && subject !== (work.thumbnailSubject ?? '')) void update({ thumbnailSubject: subject.trim().slice(0, 300) }).catch(() => {}); }} placeholder="Masalan: Jensen Huang, ko‘zoynak va qora kurtka"/></label>
+    <p className="text-xs text-gray-400">Konsept ssenariydagi qahramon va vaziyatga mos bo‘lishga harakat qiladi; AI xulosasi va tasvirni tekshiring. Da’volar tasdiqlangan fakt emas.</p>
     {!thumb && notices}
     {!thumb ? <div className="space-y-3"><p className="text-sm text-gray-300">AI konsepti tayyorlashingiz yoki prompt va matnni o‘zingiz yozishingiz mumkin.</p><div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" disabled={disabled || !work.idea || !work.research || !work.analysis} onClick={concept}>AI konseptini yaratish</button><button type="button" className="btn btn-secondary" disabled={disabled} onClick={makeDraft}>Qo‘lda boshlash</button></div>{(!work.idea || !work.research || !work.analysis) && <p className="text-xs text-gray-400">AI konsept uchun g‘oya va tadqiqot kerak. Qo‘lda boshlash uchun ular shart emas.</p>}</div> : <>
       <p className="text-sm text-gray-300">{thumb.concept}</p>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={disabled || !work.idea || !work.research || !work.analysis} onClick={concept}>Mavzuga mos yangi AI konsept</button><p className="text-xs text-gray-400">Eski miniatyura saqlanadi; bu tugma yangi rasm yaratmaydi.</p>
       <div className="relative aspect-video overflow-hidden rounded-xl bg-black/50" style={{ background: `linear-gradient(135deg, ${thumb.colors?.primary || '#111827'}, ${thumb.colors?.secondary || '#1f2937'})` }}>
         {thumb.imageUrl && <img src={thumb.imageUrl} alt="Miniatyura rasmi" className="absolute inset-0 h-full w-full object-cover"/>}
         {!thumb.imageUrl && <span className="absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-xs text-amber-300">Bu hali rasm emas — oldindan ko‘rinish</span>}

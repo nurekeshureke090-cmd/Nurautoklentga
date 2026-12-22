@@ -49,3 +49,15 @@ export async function downloadStudioThumbnail(thumbnail: Thumbnail): Promise<voi
   ctx.drawImage(image, (1280 - width) / 2, (720 - height) / 2, width, height);
   const link = document.createElement('a'); link.href = canvas.toDataURL('image/png'); link.download = 'nurauto-miniatyura.png'; link.click();
 }
+
+/** Context is unverified, bounded and sent only after the user consents to a new AI concept. */
+export function thumbnailIdeaForWork(work: StudioWork, subject: string) {
+  if (!work.idea) throw new Error('Video g‘oyasi topilmadi.');
+  const thumbnailContext = (work.script?.structure ?? []).slice(0, 30).map(part => (part.audio || part.content || '').slice(0, 300)).filter(Boolean).join('\n').slice(0, 8000);
+  return { ...work.idea, thumbnailContext, thumbnailSubject: subject.trim().slice(0, 300), thumbnailStyle: work.niche === 'vault_verse' ? 'original expressive 2D cartoon documentary' : '' };
+}
+
+/** A revised plan is not a new image: retain the previous image and all media. */
+export function thumbnailConceptUpdate(work: StudioWork, concept: Thumbnail, subject: string): Partial<StudioWork> {
+  return { thumbnail: { ...concept, ...(work.thumbnail?.imageUrl ? { imageUrl: work.thumbnail.imageUrl } : {}) }, thumbnailSubject: subject.trim().slice(0, 300) };
+}

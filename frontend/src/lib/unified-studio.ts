@@ -43,6 +43,8 @@ export interface StudioWork {
   wordSync?: boolean;
   /** Veo clips for the first ~40 s (data: URLs), in order. */
   introClips?: Array<{ src: string; durationSec: number }>;
+  /** Optional user-specified subject for new thumbnail concepts; old media stays unchanged. */
+  thumbnailSubject?: string;
   thumbnail?: Thumbnail;
   thumbnailVersions?: Thumbnail[];
   thumbnailImageSource?: string;
