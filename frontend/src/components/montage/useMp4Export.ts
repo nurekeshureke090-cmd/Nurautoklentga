@@ -11,6 +11,7 @@
 import { useCallback, useRef, useState, type ComponentType } from 'react';
 import { canRenderMediaOnWeb, renderMediaOnWeb } from '@remotion/web-renderer';
 import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
+import type { StudioSfxTrack } from '@/lib/studio-effects';
 import { checkExportImages, formatMp4Error } from '@/lib/mp4-export-diagnostics';
 import {
   MontageComposition,
@@ -35,6 +36,7 @@ export interface ExportProgress {
 export interface ExportInput {
   frames: MontageFrameItem[];
   audioTracks?: SyncAudio[];
+  sfxTracks?: StudioSfxTrack[];
   width?: number;
   height?: number;
   aspectRatio: '16:9' | '9:16' | '1:1' | '4:5';
@@ -178,6 +180,7 @@ export function useMp4Export() {
         const compositionProps = buildCompositionProps({
           frames,
           audioTracks: input.audioTracks,
+          sfxTracks: input.sfxTracks,
           aspectRatio: input.aspectRatio,
           subscribeReminder: input.subscribeReminder,
           subtitles: input.subtitles ?? true,
@@ -199,7 +202,7 @@ export function useMp4Export() {
           audioCodec: 'aac',
           videoBitrate: 'high',
           audioBitrate: 'high',
-          muted: !input.audioTracks?.length,
+          muted: !input.audioTracks?.length && !input.sfxTracks?.length,
           licenseKey: process.env.NEXT_PUBLIC_REMOTION_LICENSE_KEY ?? null,
           signal: controller.signal,
           onProgress: (p) => {

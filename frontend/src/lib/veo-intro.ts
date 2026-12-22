@@ -14,6 +14,7 @@ const CARTOON_VEO = '2D animated cartoon in the style of an educational history 
 
 /** Veo look follows the niche's image style so the intro matches the rest of the video. */
 export function veoStyleForNiche(niche: string | undefined): string {
+  if (niche === 'vault_verse') return 'Original 2D stick-figure animation, simple round heads, thin black stick limbs, expressive faces, bold outlines and flat colours. Animate the character performing the described action with coherent moving arms, hands and props, no photorealism or copied characters';
   return niche === 'entire_history' ? CARTOON_VEO : REALISTIC_VEO;
 }
 

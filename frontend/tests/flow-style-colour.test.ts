@@ -15,7 +15,8 @@ test('documentary styles ask Flow for full-colour images, never sepia', () => {
 
 test('old untouched sepia defaults are upgraded; custom styles are kept', () => {
   assert.equal(upgradeLegacyFlowStyle(OLD_SEPIA), defaultFlowStyleForNiche('entire_history'));
-  assert.equal(upgradeLegacyFlowStyle(OLD_VAULT), defaultFlowStyleForNiche('vault_verse'));
+  assert.match(upgradeLegacyFlowStyle(OLD_VAULT), /Documentary 2D illustration/); // old works keep their earlier style
+  assert.match(defaultFlowStyleForNiche('vault_verse'), /stick-figure/);
   assert.equal(upgradeLegacyFlowStyle('my own sepia style'), 'my own sepia style');
   assert.ok(isDefaultFlowStyle(OLD_SEPIA));
 });

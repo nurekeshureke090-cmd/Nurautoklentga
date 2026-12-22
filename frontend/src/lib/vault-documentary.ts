@@ -48,7 +48,7 @@ export function vaultFlowItems(script: Script): FlowItem[] {
     const beats=vaultBeats(part.audio || part.content);
     for (let i=0;i<beats.length;i++) {
       const beat=beats[i]!;
-      items.push({id:`${part.part}-${i}`,mode:'image',beatText:beat,prompt:`#${String(items.length+1).padStart(2,'0')} Illustrate one clear historical subject or action from this narration, with historically plausible setting: ${beat}. No readable text, letters, logo, graphic violence or copyrighted characters.`});
+      items.push({id:`${part.part}-${i}`,mode:'image',beatText:beat,prompt:`#${String(items.length+1).padStart(2,'0')} Illustrate one clear subject or action from this narration, in a setting appropriate to its people, place and time: ${beat}. Do not invent evidence or present an unverified allegation as established fact. No readable text, letters, logo, graphic violence or copyrighted characters.`});
     }
   }
   if (!items.length || items.length > 200) throw new Error('2D Animation kadr rejasi bo‘sh yoki 200 dan ko‘p. Ssenariyni qisqartiring.');

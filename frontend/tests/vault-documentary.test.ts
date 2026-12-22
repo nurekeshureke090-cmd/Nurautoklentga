@@ -13,7 +13,7 @@ const script:Script={title:'Story',hook:'',structure:[{part:1,timecode:'',type:'
 const voice:VoiceoverResponse={parts:[{part:1,text:narration,audioUrl:'a',audioPath:'',voice:'v',language:'en',format:'mp3',size:1}],totalParts:1,totalSize:1,language:'en',generatedAt:''};
 
 test('2D Animation uses its own 2D style without changing realistic history',()=>{
-  assert.match(defaultFlowStyleForNiche('vault_verse'),/Documentary 2D illustration/);
+  assert.match(defaultFlowStyleForNiche('vault_verse'),/stick-figure documentary/);
   assert.match(defaultFlowStyleForNiche('history'),/Photorealistic/);
   const settings={language:'en' as const,voice:'v',rate:0,pitch:0,volume:0};
   const old=newStudioWork('old',settings,'custom'); const work=studioWorkFromMarket('new',settings,defaultFlowStyleForNiche('vault_verse'),'vault_verse',{} as any,{} as any,{} as any,{days:30,publishedAfter:'a',publishedBefore:'b',channelCount:1,averageChannelViews:1});

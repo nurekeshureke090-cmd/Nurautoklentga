@@ -54,7 +54,7 @@ export async function downloadStudioThumbnail(thumbnail: Thumbnail): Promise<voi
 export function thumbnailIdeaForWork(work: StudioWork, subject: string) {
   if (!work.idea) throw new Error('Video g‘oyasi topilmadi.');
   const thumbnailContext = (work.script?.structure ?? []).slice(0, 30).map(part => (part.audio || part.content || '').slice(0, 300)).filter(Boolean).join('\n').slice(0, 8000);
-  return { ...work.idea, thumbnailContext, thumbnailSubject: subject.trim().slice(0, 300), thumbnailStyle: work.niche === 'vault_verse' ? 'original expressive 2D cartoon documentary' : '' };
+  return { ...work.idea, thumbnailContext, thumbnailSubject: subject.trim().slice(0, 300), thumbnailStyle: work.niche === 'vault_verse' ? 'original expressive 2D cartoon documentary, simple round-headed stick figures with thin limbs and bold outlines' : '' };
 }
 
 /** A revised plan is not a new image: retain the previous image and all media. */
