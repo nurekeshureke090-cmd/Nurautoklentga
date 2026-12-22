@@ -62,13 +62,14 @@ test('speaks every item in order with the chosen voice and style, then returns t
   assert.equal(b.activated.at(-1), 3);
 });
 
-test('untrusted sites cannot use the AI Studio account; unknown voices are dropped', async () => {
+test('untrusted sites cannot use the AI Studio account; unknown voices are rejected', async () => {
   const b = load(() => ({ ok: true, base64: 'UklGRg==' }));
   const denied = await b.run('https://evil.vercel.app/', { type: 'TTS_START', jobId: 'tts-2', voice: 'Puck', items: [{ id: '0', text: 'hi' }] });
   assert.deepEqual(denied.map((m) => m.type), ['TTS_ERROR']);
   assert.equal(b.spoken.length, 0);
-  await b.run('http://localhost:3000/dashboard/audio', { type: 'TTS_START', jobId: 'tts-3', voice: '<script>', items: [{ id: '0', text: 'hi' }] });
-  assert.equal(b.spoken[0].voice, '');
+  const unknown = await b.run('http://localhost:3000/dashboard/audio', { type: 'TTS_START', jobId: 'tts-3', voice: '<script>', items: [{ id: '0', text: 'hi' }] });
+  assert.equal(unknown.at(-1).type, 'TTS_ERROR');
+  assert.equal(b.spoken.length, 0);
 });
 
 test('quota error waits and retries; other errors stop with the page diagnostics', async () => {
@@ -105,4 +106,11 @@ test('concurrent speech jobs are rejected rather than changing an active job', a
   assert.match(second.at(-1).error,/Boshqa AI Studio/);
   complete!({ok:true,base64:'UklGRg=='});
   assert.equal((await first).at(-1).type,'TTS_DONE');
+});
+
+test('Bodi is forwarded as the explicit voice, never replaced by a default', async () => {
+  const b = load(() => ({ ok: true, base64: 'UklGRg==' }));
+  const out = await b.run('https://nurautoklentga.vercel.app/', { type: 'TTS_START', jobId: 'tts-bodi', voice: 'Bodi', items: [{ id: '0', text: 'hi' }] });
+  assert.equal(out.at(-1).type, 'TTS_DONE');
+  assert.equal(b.spoken[0].voice, 'Bodi');
 });

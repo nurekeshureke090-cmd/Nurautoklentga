@@ -37,7 +37,7 @@ jobs:
         run: ../backend/node_modules/.bin/tsx --test ../backend/tests/script-generation.test.ts
       - name: Test browser fallback and Studio review
         working-directory: frontend
-        run: ../backend/node_modules/.bin/tsx --test tests/pollinations-script.test.ts tests/vault-documentary.test.ts tests/unified-studio.test.ts tests/sectioned-script.test.ts tests/wikipedia-sources.test.ts tests/local-ai.test.ts
+        run: ../backend/node_modules/.bin/tsx --test tests/aistudio-bridge.test.ts tests/pollinations-script.test.ts tests/vault-documentary.test.ts tests/unified-studio.test.ts tests/sectioned-script.test.ts tests/wikipedia-sources.test.ts tests/local-ai.test.ts
       - name: Test AI Studio extension compatibility
         working-directory: frontend
         run: node --test tests/aistudio-agent.test.mjs

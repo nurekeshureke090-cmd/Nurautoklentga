@@ -762,7 +762,7 @@ function trustedRecoverySender(port) {
 
 // ---------- Google AI Studio "Generate speech" (v1.8.0) ----------
 const AISTUDIO_URL = 'https://aistudio.google.com/generate-speech';
-const AISTUDIO_VOICES = ['Zephyr','Puck','Charon','Kore','Fenrir','Leda','Orus','Aoede','Callirrhoe','Autonoe','Enceladus','Iapetus','Umbriel','Algieba','Despina','Erinome','Algenib','Rasalgethi','Laomedeia','Achernar','Alnilam','Schedar','Gacrux','Pulcherrima','Achird','Zubenelgenubi','Vindemiatrix','Sadachbia','Sadaltager','Sulafat'];
+const AISTUDIO_VOICES = ['Bodi','Zephyr','Puck','Charon','Kore','Fenrir','Leda','Orus','Aoede','Callirrhoe','Autonoe','Enceladus','Iapetus','Umbriel','Algieba','Despina','Erinome','Algenib','Rasalgethi','Laomedeia','Achernar','Alnilam','Schedar','Gacrux','Pulcherrima','Achird','Zubenelgenubi','Vindemiatrix','Sadachbia','Sadaltager','Sulafat'];
 
 function trustedSiteSender(port) {
   try {
@@ -1237,6 +1237,7 @@ chrome.runtime.onConnect.addListener((port) => {
       if (!trustedSiteSender(port)) { emit({ type: 'TTS_ERROR', error: 'Bu sayt AI Studio ko‘prigidan foydalana olmaydi.' }); return; }
       if (!Array.isArray(items) || !items.length || items.length > 300 || items.some((i) => typeof i?.id !== 'string' || i.id.length > 100 || typeof i.text !== 'string' || !i.text.trim() || i.text.length > 6000)) { emit({ type: 'TTS_ERROR', error: 'Ovoz matnlari noto‘g‘ri.' }); return; }
       const safeVoice = AISTUDIO_VOICES.includes(voice) ? voice : '';
+      if (!safeVoice) { emit({ type: 'TTS_ERROR', error: 'Tanlangan ovoz qo‘llab-quvvatlanmaydi. Boshqa ovoz avtomatik ishlatilmadi.' }); return; }
       const safeStyle = typeof style === 'string' ? style.slice(0, 600) : '';
       if (ttsInProgress) { emit({ type: 'TTS_ERROR', error: 'Boshqa AI Studio ovoz ishi davom etmoqda. Tugashini kuting.' }); return; }
       ttsInProgress = true;
