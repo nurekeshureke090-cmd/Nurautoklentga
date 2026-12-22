@@ -156,24 +156,27 @@ test('Bodi maps to itself instead of silently becoming a default voice', async (
 test('Bodi requires the new extension and sends the exact voice when installed', async () => {
   const jobs: any[] = [];
   let restore = fakeAiStudio(job => jobs.push(job));
-  try { await assert.rejects(() => audioApi.generateVoiceover(script, { ...settings, voice: 'gemini-Bodi' }), /v1\.16\.0/); assert.equal(jobs.length, 0); }
+  try { await assert.rejects(() => audioApi.generateVoiceover(script, { ...settings, voice: 'gemini-Bodi' }), /v1\.17\.0/); assert.equal(jobs.length, 0); }
   finally { await restore(); }
-  restore = fakeAiStudio(job => jobs.push(job), '1.16.0');
+  restore = fakeAiStudio(job => jobs.push(job), '1.17.0');
   try { await audioApi.generateVoiceover(script, { ...settings, voice: 'gemini-Bodi' }); assert.equal(jobs[0].voice, 'Bodi'); }
   finally { await restore(); }
 });
 
 test('source snapshots survive market transfer and a new script without overwriting the original', async () => {
   const { studioWorkFromMarket, studioWorkForNewScript } = await import('../src/lib/unified-studio');
-  const news={query:'london fire',fetchedAt:'2026-01-01',article:{pageId:44,title:'London Fire',url:'https://en.wikinews.org/?curid=44',extract:'Source text '.repeat(30)}};
+  const news={query:'london fire',fetchedAt:'2026-01-01',ideaTitle:'London Fire: The Story',article:{pageId:44,title:'London Fire',url:'https://en.wikinews.org/?curid=44',extract:'Source text '.repeat(30)}};
   const wiki={query:'london fire',fetchedAt:'2026-01-01',articles:[{pageId:42,title:'London Fire',url:'https://en.wikipedia.org/?curid=42',extract:'Context '.repeat(20)}]};
   const research={niche:'2D Animation',wikinews:news,wikipedia:wiki} as any;
-  const analysis={analysis:{}} as any, idea={id:1,title:'London Fire'} as any;
+  const analysis={analysis:{}} as any, idea={id:1,title:'London Fire: The Story'} as any;
   const work=studioWorkFromMarket('sourced-work',settings,'style','vault_verse',research,analysis,idea,{days:30,publishedAfter:'2026-01-01',publishedBefore:'2026-01-31',channelCount:3,averageChannelViews:1});
-  work.script=script; await saveStudioWork(work);
+  work.script=script; work.topicSearch={query:'London Fire',videos:[]}; await saveStudioWork(work);
   const copy=studioWorkForNewScript(work,'sourced-copy'); await saveStudioWork(copy);
   assert.deepEqual((await loadStudioWork(copy.id))?.research?.wikinews,news);
   assert.deepEqual((await loadStudioWork(copy.id))?.research?.wikipedia,wiki);
+  assert.deepEqual((await loadStudioWork(copy.id))?.topicSearch,work.topicSearch);
+  const {sourceMatchesIdea} = await import('../src/lib/sourced-idea');
+  assert.equal(sourceMatchesIdea((await loadStudioWork(copy.id))?.research?.wikinews,idea),true);
   assert.equal((await loadStudioWork(work.id))?.script?.title,'Story');
   assert.equal(copy.script,undefined);
 });

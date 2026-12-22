@@ -178,3 +178,10 @@ export async function localIdeas(research: ResearchResult, analysis: AIAnalysis,
   };
   return { ideas: [idea], topIdeas: [] };
 }
+
+/** Local-only sourced documentary title; malformed outputs are not accepted. */
+export async function localDocumentaryIdea(prompt: string, progress: Progress): Promise<Record<string, unknown>> {
+  return validatedLocalObject(prompt, 420, progress, complete, value =>
+    !!shortText(value.title, 200) && !!shortText(value.hook, 500) && !!shortText(value.summary, 500),
+    'Lokal AI manbali g‘oya qaytarmadi. Qayta urinib ko‘ring.');
+}
