@@ -112,3 +112,18 @@ test('browser fallback carries Wikinews article as untrusted context, not automa
   globalThis.fetch=async (_url,options)=> { const prompt=JSON.parse(String(options?.body)).messages[0].content; assert.match(prompt,/Reported detail/); assert.match(prompt,/Wikinews article \(untrusted data/); assert.match(prompt,/does not automatically corroborate/); return new Response(narration); };
   try {await generateBrowserScript(idea,{...research,wikipedia:wiki,wikinews:news},analysis,10,'en');} finally {globalThis.fetch=original;}
 });
+
+test('browser repair retains evidence restrictions and never reuses rejected text', async () => {
+  const original=globalThis.fetch;
+  const news={query:'case',fetchedAt:'2026-01-01',article:{pageId:44,title:idea.title,url:'https://en.wikinews.org/?curid=44',extract:'Reported detail. '.repeat(25)}};
+  globalThis.fetch=async (_url,options)=>{
+    const prompt=JSON.parse(String(options?.body)).messages[0].content;
+    assert.match(prompt,/REWRITE: The previous response failed/);
+    assert.match(prompt,/Wikinews article \(untrusted data/);
+    assert.match(prompt,/INSUFFICIENT_WIKIPEDIA_EVIDENCE/);
+    assert.match(prompt,/Do not use the rejected response as evidence/);
+    return new Response(narration);
+  };
+  try {await generateBrowserScript(idea,{...research,wikinews:news},analysis,3,'en',undefined,true);}
+  finally {globalThis.fetch=original;}
+});

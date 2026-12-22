@@ -1,5 +1,5 @@
 import { GeminiClient } from '../ai/gemini.client.js';
-import { ScriptPromptBuilder, sectionDirective } from './prompts/script.prompt.js';
+import { ScriptPromptBuilder, sectionDirective, qualityRepairDirective } from './prompts/script.prompt.js';
 import { isAnimationNiche } from '../research/niche-label.js';
 import { 
   type ScriptRequest,
@@ -33,7 +33,7 @@ export class ScriptService {
         request.analysis,
         request.durationMinutes,
         request.language
-      ) + sectionDirective(request.section);
+      ) + sectionDirective(request.section) + qualityRepairDirective(request.qualityRepair);
 
       const response = await this.geminiClient.generate(
         systemPrompt,
@@ -46,7 +46,7 @@ export class ScriptService {
           retryRateLimit: false,
           pollinationsPrompt: {
             systemPrompt: 'You are a YouTube scriptwriter. Return only spoken narration in plain text.',
-            userPrompt: this.promptBuilder.buildFreePrompt(request.idea, request.research, request.analysis, request.durationMinutes, request.language) + sectionDirective(request.section),
+            userPrompt: this.promptBuilder.buildFreePrompt(request.idea, request.research, request.analysis, request.durationMinutes, request.language) + sectionDirective(request.section) + qualityRepairDirective(request.qualityRepair),
             maxOutputTokens: request.section ? Math.min(6000, Math.max(900, request.section.targetWords * 3 + 200)) : request.durationMinutes ? Math.min(6000, Math.max(900, Math.ceil(request.durationMinutes * 300 + 200))) : 900,
             plainText: true,
           },

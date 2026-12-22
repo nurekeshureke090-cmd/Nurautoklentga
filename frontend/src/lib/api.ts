@@ -797,33 +797,40 @@ export const scriptApi = {
     analysis: AIAnalysisResponse['analysis'],
     durationMinutes?: number,
     language?: AudioLanguageCode,
-    options?: { resumeSections?: Script[]; onSection?: (sections: Script[]) => Promise<void>; onProgress?: (done: number, total: number) => void },
+    options?: { resumeSections?: Script[]; onSection?: (sections: Script[]) => Promise<void>; onProgress?: (done: number, total: number) => void; onQualityRetry?: (issues: string[]) => boolean | Promise<boolean> },
   ): Promise<{ script: Script }> {
-    const generateOne = async (minutes?: number, section?: ScriptSection): Promise<Script> => {
+    const generateOne = async (minutes?: number, section?: ScriptSection, qualityRepair = false): Promise<Script> => {
       try {
         const result = await apiFetch<{ script: Script }>('/script/generate', {
-          method: 'POST', body: JSON.stringify({ idea, research, analysis, ...(minutes ? { durationMinutes: minutes } : {}), ...(language ? { language } : {}), ...(section ? { section } : {}) }),
+          method: 'POST', body: JSON.stringify({ idea, research, analysis, ...(minutes ? { durationMinutes: minutes } : {}), ...(language ? { language } : {}), ...(section ? { section } : {}), ...(qualityRepair ? { qualityRepair: true } : {}) }),
         }, API_BASE, AI_REQUEST_TIMEOUT);
         return result.script;
       } catch (error) {
         const data = error instanceof ApiError ? error.data as { code?: string } | undefined : undefined;
         if (data?.code !== 'POLLINATIONS_SCRIPT_FALLBACK') throw error;
-        const narration = await generateBrowserScript(idea, research, analysis, minutes, language, section);
+        const narration = await generateBrowserScript(idea, research, analysis, minutes, language, section, qualityRepair);
         const result = await apiFetch<{ script: Script }>('/script/prepare', {
           method: 'POST', body: JSON.stringify({ idea, research, analysis, narration }),
         });
         return result.script;
       }
     };
-    const plan = scriptSectionPlan(durationMinutes, research.niche);
-    if (!plan.length) {
-      const script = await generateOne(durationMinutes);
-      if (research.wikipedia) {
-        const issues = narrationQualityIssues(script.structure.map(p => p.audio).join(' '));
-        if (issues.length) throw new Error(`${issues.join(' ')} Matn ovozga yuborilmadi.`);
+    // Retry only a completed but mechanically rejected response, and only with
+    // explicit consent. Never replay timeouts, provider errors, or accepted sections.
+    const generateChecked = async (minutes?: number, section?: ScriptSection): Promise<Script> => {
+      const check = (script: Script) => (research.wikipedia || research.wikinews || researchNicheId(research.niche) === 'vault_verse')
+        ? narrationQualityIssues(script.structure.map(p => p.audio).join(' '), section?.previousNarration ?? '') : [];
+      let script = await generateOne(minutes, section);
+      let issues = check(script);
+      if (issues.length && options?.onQualityRetry && await options.onQualityRetry(issues)) {
+        script = await generateOne(minutes, section, true);
+        issues = check(script);
       }
-      return { script };
-    }
+      if (issues.length) throw new Error(`${issues.join(' ')} Matn ovozga yuborilmadi.`);
+      return script;
+    };
+    const plan = scriptSectionPlan(durationMinutes, research.niche);
+    if (!plan.length) return { script: await generateChecked(durationMinutes) };
     const sections = [...(options?.resumeSections ?? [])];
     if (sections.length > plan.length || sections.some(s => !s?.structure?.some(p => p.audio?.trim()))) throw new Error('Saqlangan ssenariy qismlari yaroqsiz.');
     for (let i = sections.length; i < plan.length; i++) {
@@ -833,14 +840,10 @@ export const scriptApi = {
         const rate = researchNicheId(research.niche) === 'vault_verse' ? 120 : 156;
         const remainingTarget = Math.round((durationMinutes! * rate - previousWords) / (plan.length - i));
         const targetWords = Math.max(80, Math.min(900, remainingTarget));
-        const next = await generateOne(plan[i]!.minutes, {
+        const next = await generateChecked(plan[i]!.minutes, {
           index: i + 1, count: plan.length, totalMinutes: durationMinutes!,
           targetWords, previousNarration: previousScriptNarration(sections),
         });
-        if (research.wikipedia) {
-          const issues = narrationQualityIssues(next.structure.map(p => p.audio).join(' '), previousScriptNarration(sections));
-          if (issues.length) throw new Error(`${issues.join(' ')} Matn ovozga yuborilmadi.`);
-        }
         sections.push(next);
         await options?.onSection?.([...sections]);
       } catch (error) {

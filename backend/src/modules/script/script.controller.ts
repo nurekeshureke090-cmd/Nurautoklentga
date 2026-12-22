@@ -91,6 +91,7 @@ export class ScriptController {
         analysis: normalizeAnalysis(validatedData.analysis),
         durationMinutes: validatedData.durationMinutes,
         section: validatedData.section,
+        qualityRepair: validatedData.qualityRepair,
         language: validatedData.language,
       });
 

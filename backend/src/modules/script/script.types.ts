@@ -47,6 +47,7 @@ export interface ScriptRequest {
   analysis: AIAnalysisResponse;
   durationMinutes?: number;
   section?: ScriptSection;
+  qualityRepair?: boolean;
   language?: "en" | "uz" | "ru" | "es";
 }
 
@@ -91,6 +92,7 @@ export const ScriptRequestSchema = VideoIdeaSchema.extend({
     totalMinutes: z.number().min(1).max(20), targetWords: z.number().int().min(30).max(1200),
     previousNarration: z.string().max(16000),
   }).refine(s => s.index <= s.count).optional(),
+  qualityRepair: z.boolean().optional(),
   language: z.enum(["en", "uz", "ru", "es"]).optional(),
 });
 

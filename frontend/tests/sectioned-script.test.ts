@@ -94,3 +94,40 @@ test('narration rejects meta commentary addressed to the user about provided exc
   assert.ok(narrationQualityIssues('Based on the provided excerpts, we cannot confirm what happened.').length);
   assert.equal(narrationQualityIssues('The fire spread through London in the early hours of Sunday.').length,0);
 });
+
+test('quality repair asks consent and retries only the rejected section, preserving saved parts', async () => {
+  setup(); const calls: any[] = []; let saved: Script[] = []; let approvals = 0;
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(String(options?.body)); calls.push(body);
+    const index = body.section.index;
+    const text = index === 2 && !body.qualityRepair
+      ? 'Based on the provided excerpts, we cannot confirm what happened.'
+      : Array.from({length:80}, (_, i) => `section${index}word${i}`).join(' ');
+    return Response.json({success:true,data:{script:chapter(text)}});
+  };
+  const idea={title:'The London Fire'} as any, research={niche:'2D Animation'} as any;
+  const result=await scriptApi.generate(idea,research,{} as any,10,'en',{
+    onSection:async sections=>{saved=sections;},
+    onQualityRetry:issues=>{approvals++; assert.match(issues.join(' '),/manbalarni/); assert.equal(saved.length,1); return true;},
+  });
+  assert.deepEqual(calls.map(c=>[c.section.index,!!c.qualityRepair]),[[1,false],[2,false],[2,true],[3,false]]);
+  assert.equal(approvals,1); assert.equal(saved.length,3);
+  assert.match(result.script.structure.map(p=>p.audio).join(' '),/section1word0/);
+  assert.doesNotMatch(result.script.structure.map(p=>p.audio).join(' '),/provided excerpts/);
+});
+
+test('quality repair needs consent, is limited to one, and never retries provider errors', async () => {
+  setup(); let calls=0, approvals=0;
+  const invalid=()=>Response.json({success:true,data:{script:chapter('Based on the provided excerpts, we cannot confirm what happened.')}});
+  globalThis.fetch=async()=>{calls++;return invalid();};
+  const args=[{title:'Topic'} as any,{niche:'2D Animation'} as any,{} as any,10,'en'] as const;
+  await assert.rejects(()=>scriptApi.generate(...args,{onQualityRetry:()=>{approvals++;return false;}}),/manbalarni/);
+  assert.equal(calls,1); assert.equal(approvals,1);
+  calls=0; approvals=0;
+  await assert.rejects(()=>scriptApi.generate(...args,{onQualityRetry:()=>{approvals++;return true;}}),/manbalarni/);
+  assert.equal(calls,2); assert.equal(approvals,1);
+  calls=0; approvals=0;
+  globalThis.fetch=async()=>{calls++; return Response.json({success:false,message:'timeout'}, {status:504});};
+  await assert.rejects(()=>scriptApi.generate(...args,{onQualityRetry:()=>{approvals++;return true;}}),/timeout/);
+  assert.equal(calls,1); assert.equal(approvals,0);
+});
