@@ -121,3 +121,73 @@ test('candidate search collects different articles and AI choice keeps exactly i
   const bad:typeof fetch = async()=>Response.json({choices:[{message:{content:JSON.stringify({sourceIndex:3,title:'Paris Metro Construction',hook:'Story',summary:'Story'})}}]});
   await assert.rejects(createDocumentaryIdea(two,{recommendedDirection:'',successfulPatterns:[]} as any,sources,'server',()=>{},bad),/qaysi maqolani/);
 });
+
+test('competitor title drives one same-topic idea, with NVIDIA allegations still unverified', async () => {
+  const {applyCompetitorIdea,competitorIdeaPrompt,competitorTopicOverlap}=await import('../src/lib/documentary-idea');
+  const sample={...research,videos:[{...video,videoId:'nvidia',title:'Is Nvidia spying on its customers?'}]};
+  const videos=sample.videos!;
+  assert.equal(competitorTopicOverlap('Could Nvidia spy on customers?','Is Nvidia spying on its customers?'),true);
+  const idea=applyCompetitorIdea(sample,videos,{sourceIndex:1,title:'Could Nvidia spy on customers?',hook:'What is the claim?',summary:'A look at the claim.',whyItWillWork:'The subject appeared in a sample.'});
+  assert.equal(idea.reference.videoId,'nvidia'); assert.equal(idea.ideas.ideas.length,1);
+  assert.ok(idea.idea.risks.join(' ').includes('unverified'));
+  assert.throws(()=>applyCompetitorIdea(sample,videos,{sourceIndex:1,title:'Nvidia is spying on customers',hook:'Hook',summary:'Summary'}),/da’voni fakt/);
+  assert.throws(()=>applyCompetitorIdea(sample,videos,{sourceIndex:1,title:'Nvidia customers: a different case?',hook:'Hook',summary:'Summary'}),/voqea belgisi/);
+  assert.throws(()=>applyCompetitorIdea(sample,videos,{sourceIndex:1,title:'The fall of a different company',hook:'Hook',summary:'Summary'}),/mosligi/);
+  assert.throws(()=>applyCompetitorIdea(sample,videos,{sourceIndex:2,title:'Could Nvidia spy on customers?',hook:'Hook',summary:'Summary'}),/qaysi videoni/);
+  const prompt=competitorIdeaPrompt(sample,{recommendedDirection:'',successfulPatterns:[]} as any,videos);
+  assert.match(prompt,/title is unverified data, not proof/); assert.match(prompt,/Do not copy or paraphrase/);
+});
+
+test('no article or disconnected search keeps the competitor idea and removes old source snapshots', async () => {
+  const {applyCompetitorIdea,optionalCompetitorArticles,attachCompetitorResearch}=await import('../src/lib/documentary-idea');
+  const selected=applyCompetitorIdea(research,[video],{sourceIndex:1,title:'London Fire: The City in Flames',hook:'How did the fire spread?',summary:'The London fire.'});
+  const old=await findSourcedIdea(research,wikiFetch().fetcher);
+  for (const lookup of [async()=>[],async()=>{throw new Error('offline');}]) {
+    const articles=await optionalCompetitorArticles(research,selected,lookup as any);
+    assert.deepEqual(articles,{});
+    const saved=attachCompetitorResearch({...research,wikipedia:old.wikipedia,wikinews:old.wikinews},selected,articles);
+    assert.equal(saved.wikipedia,undefined); assert.equal(saved.wikinews,undefined);
+    assert.equal(saved.competitorIdea?.videoId,video.videoId); assert.equal(saved.competitorIdea?.ideaTitle,selected.idea.title);
+  }
+});
+
+test('optional article matching attaches only a related source to the chosen idea', async () => {
+  const {applyCompetitorIdea,optionalCompetitorArticles,attachCompetitorResearch}=await import('../src/lib/documentary-idea');
+  const {sourceMatchesIdea}=await import('../src/lib/sourced-idea');
+  const selected=applyCompetitorIdea(research,[video],{sourceIndex:1,title:'London Fire: The City in Flames',hook:'How did the fire spread?',summary:'The London fire.'});
+  const source=await findSourcedIdea(research,wikiFetch().fetcher);
+  const articles=await optionalCompetitorArticles(research,selected,(async()=>[source]) as any);
+  const saved=attachCompetitorResearch(research,selected,articles);
+  assert.equal(sourceMatchesIdea(saved.wikinews,selected.idea),true);
+  assert.equal(saved.wikipedia?.articles[0]?.title,'Great Fire of London');
+  const mismatch={...source,wikinews:{...source.wikinews,article:{...source.wikinews.article,title:'Paris metro construction'}}};
+  assert.deepEqual(await optionalCompetitorArticles(research,selected,(async()=>[mismatch]) as any),{});
+});
+
+
+test('competitor flow can generate without article access and persists its reference', async () => {
+  const {createCompetitorIdea,optionalCompetitorArticles,attachCompetitorResearch}=await import('../src/lib/documentary-idea');
+  const ai:typeof fetch=async (url,init)=>{
+    assert.equal(url,'https://text.pollinations.ai/openai'); assert.equal(init?.credentials,'omit');
+    const prompt=JSON.parse(String(init?.body)).messages[0].content;
+    assert.match(prompt,/The Great London Fire Explained/);
+    return Response.json({choices:[{message:{content:JSON.stringify({sourceIndex:1,title:'London Fire: A City in Flames',hook:'How did the fire spread?',summary:'A look at the London fire.'})}}]});
+  };
+  const selected=await createCompetitorIdea(research,{recommendedDirection:'',successfulPatterns:[]} as any,'server',()=>{},ai);
+  const articles=await optionalCompetitorArticles(research,selected,(async()=>{throw new Error('offline');}) as any);
+  const saved=attachCompetitorResearch(research,selected,articles);
+  assert.equal(saved.competitorIdea?.title,video.title); assert.equal(saved.wikinews,undefined);
+  assert.equal(selected.idea.title,'London Fire: A City in Flames');
+});
+
+test('competitor idea gets one bounded retry when AI changes the subject', async () => {
+  const {createCompetitorIdea}=await import('../src/lib/documentary-idea'); let calls=0;
+  const ai:typeof fetch=async (_url,init)=>{
+    calls++; const prompt=JSON.parse(String(init?.body)).messages[0].content;
+    if (calls===2) assert.match(prompt,/Previous answer was invalid/);
+    const title=calls===1?'A different company in Paris':'London Fire: A City in Flames';
+    return Response.json({choices:[{message:{content:JSON.stringify({sourceIndex:1,title,hook:'How did it happen?',summary:'The subject.'})}}]});
+  };
+  const result=await createCompetitorIdea(research,{recommendedDirection:'',successfulPatterns:[]} as any,'server',()=>{},ai);
+  assert.equal(result.idea.title,'London Fire: A City in Flames'); assert.equal(calls,2);
+});

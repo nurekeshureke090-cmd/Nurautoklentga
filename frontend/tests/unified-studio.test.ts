@@ -180,3 +180,15 @@ test('source snapshots survive market transfer and a new script without overwrit
   assert.equal((await loadStudioWork(work.id))?.script?.title,'Story');
   assert.equal(copy.script,undefined);
 });
+
+test('competitor idea provenance survives saving and creating a new script without overwriting old media', async () => {
+  const { studioWorkFromMarket, studioWorkForNewScript } = await import('../src/lib/unified-studio');
+  const reference={ideaTitle:'Could Nvidia spy on customers?',videoId:'video1',title:'Is Nvidia spying on customers?',channelTitle:'Reference'};
+  const research={niche:'2D Animation',competitorIdea:reference} as any;
+  const work=studioWorkFromMarket('competitor-work',settings,'style','vault_verse',research,{analysis:{}} as any,{id:1,title:reference.ideaTitle} as any,{days:30,publishedAfter:'2026-01-01',publishedBefore:'2026-01-31',channelCount:3,averageChannelViews:1});
+  work.script=script; await saveStudioWork(work);
+  const copy=studioWorkForNewScript(work,'competitor-copy'); await saveStudioWork(copy);
+  assert.deepEqual((await loadStudioWork(copy.id))?.research?.competitorIdea,reference);
+  assert.equal((await loadStudioWork(work.id))?.script?.title,'Story');
+  assert.equal(copy.script,undefined);
+});
