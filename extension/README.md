@@ -90,3 +90,8 @@ Kengaytma yangi «Create new dialog» oynasini ochishga urinadi va matnni to‘l
 ## 1.15.0: Bodi ovozi
 
 Studio ovoz ro‘yxatida Bodi mavjud. Kengaytma yangi Speaker settings oynasidagi “Current voice” qiymatini tekshiradi; tasdiqlay olmasa, boshqa ovoz bilan davom etmaydi. Kerak bo‘lsa AI Studio’da Bodi’ni qo‘lda tanlang. Google interfeysi o‘zgarishi mumkin: haqiqiy hisobda ishlashi alohida tekshirilishi kerak. Avval saqlangan ovozlar o‘zgarmaydi.
+
+
+## 1.16.0: Bodi tashxisi
+
+Bodi tasdiqlanmasa, tekshiruv kodi qaysi bosqichda to‘xtaganini ko‘rsatadi. Kod faqat bosqich nomi: matn, ovoz, hisob yoki sahifa ma’lumotlari kiritilmaydi. Tasdiqlanmagan ovoz bilan yozish boshlanmaydi.
