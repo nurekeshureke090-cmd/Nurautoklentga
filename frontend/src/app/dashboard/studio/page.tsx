@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { ArrowRight, Check, Film, FolderPlus, Loader2, Sparkles } from 'lucide-react';
 import { aiApi, audioApi, audioFileUrl, imageApi, imageFileUrl, scriptApi, toAiStudioVoiceId, videoIdeasApi } from '@/lib/api';
 import { cancelLocalAI } from '@/lib/local-ai';
-import { defaultGeminiVoiceId, geminiStyleForNiche } from '@/lib/gemini-tts';
+import { geminiStyleForNiche } from '@/lib/gemini-tts';
+import { generatePiperSample, generatePiperVoiceover, PIPER_VOICE } from '@/lib/piper-tts';
 import { aiStudioBridgeMessage, aiStudioBridgeReady } from '@/lib/aistudio-tts';
 import { usePipeline } from '@/context/PipelineContext';
 import ImageOrderReview from '@/components/dashboard/ImageOrderReview';
@@ -29,7 +30,7 @@ import { mergeSuggestedCards, suggestCinematicCards } from '@/lib/auto-cinematic
 import { buildFlowResults } from '@/lib/flow-media-results';
 import { vaultSourceMaterial, vaultFlowItems } from '@/lib/vault-documentary';
 import { researchNicheLabel } from '@/lib/research-niche';
-import { buildSynchronizedTimeline, measureAudioDuration, scriptSignature, type SyncTimeline } from '@/lib/synchronized-timeline';
+import { buildSynchronizedTimeline, measureAudioDuration, narrationOf, scriptSignature, type SyncTimeline } from '@/lib/synchronized-timeline';
 import { getCompetitorResearch, validateTopicVideos, type YouTubeProvider, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
 import MarketVideoGrid from '@/components/analytics/MarketVideoGrid';
 import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioWorkForNewVoice, studioWorkForNewScript, scriptReviewWarnings, studioResearchProvider, resolveStudioWorkId, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
@@ -39,7 +40,7 @@ import { createCompetitorIdea, optionalCompetitorArticles, attachCompetitorResea
 import { matchingTopicVideos } from '@/lib/grounded-idea';
 import type { AudioLanguageCode, AudioLanguages, VideoIdea, VoiceSettings, VoiceoverPart } from '@/types';
 
-const defaultVoice: VoiceSettings = { language: 'en', voice: defaultGeminiVoiceId('entire_history'), rate: 0, pitch: 0, volume: 0 };
+const defaultVoice: VoiceSettings = { language: 'en', voice: PIPER_VOICE, rate: 0, pitch: 0, volume: 0 };
 const niches = [
   { id: 'entire_history', label: 'To‘liq tarix (hujjatli film)' }, { id: 'vault_verse', label: '2D Animation' }, { id: 'horror', label: 'Qo‘rqinchli hikoyalar' },
   { id: 'horror_espanol', label: 'Ispancha qo‘rqinchli hikoyalar' }, { id: 'war_stories', label: 'Urush hikoyalari' },
@@ -62,6 +63,7 @@ export default function UnifiedStudioPage() {
   const [languages, setLanguages] = useState<AudioLanguages | null>(null);
   const [busy, setBusy] = useState('');
   const [progress, setProgress] = useState('');
+  const [piperSample, setPiperSample] = useState('');
   const [error, setError] = useState('');
   const [storageError, setStorageError] = useState('');
   const [timeline, setTimeline] = useState<SyncTimeline | null>(null);
@@ -107,8 +109,11 @@ export default function UnifiedStudioPage() {
     if (copyExisting && !pipeline.script) { setError('Avval mavjud ssenariyni oching.'); return; }
     setError(''); setResearchPreview([]); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset();
     const base = newStudioWork(crypto.randomUUID(), defaultVoice, defaultFlowStyleForNiche('entire_history'));
+    const importedPart = pipeline.voiceover?.parts[0];
+    const importedLanguage = importedPart?.language;
+    const importedVoice: VoiceSettings = importedPart ? { ...defaultVoice, voice: importedPart.voice, language: importedLanguage === 'en' || importedLanguage === 'uz' || importedLanguage === 'ru' || importedLanguage === 'es' ? importedLanguage : defaultVoice.language } : defaultVoice;
     const next: StudioWork = copyExisting ? {
-      ...base, research: pipeline.research ?? undefined, analysis: pipeline.analysis ?? undefined,
+      ...base, voice: importedVoice, research: pipeline.research ?? undefined, analysis: pipeline.analysis ?? undefined,
       ideas: pipeline.ideas ?? undefined, idea: pipeline.selectedIdea ?? undefined,
       script: pipeline.script ?? undefined, voiceover: pipeline.voiceover ?? undefined,
       audioParts: pipeline.voiceover?.parts ?? [], image: pipeline.image ?? undefined,
@@ -121,6 +126,14 @@ export default function UnifiedStudioPage() {
       workRef.current = next; setWork(next); await refreshList();
       setStorageError('');
     } catch { setStorageError('Yangi loyiha saqlanmadi. Brauzer xotirasini tekshiring.'); }
+  };
+
+  const testPiper = async () => {
+    if (busy || matching || operation.current) return;
+    operation.current = true; setBusy('piper-sample'); setError(''); setPiperSample('');
+    try { setPiperSample(await generatePiperSample(setProgress)); setProgress('Ovoz namunasi tayyor.'); }
+    catch (e) { setProgress(''); setError(e instanceof Error ? e.message : 'Piper namunasi yaratilmadi.'); }
+    finally { operation.current = false; setBusy(''); }
   };
 
   const copyForNewVoice = async () => {
@@ -291,19 +304,29 @@ export default function UnifiedStudioPage() {
           await update({ voiceReviewSignature: scriptSignature(script) }); current = workRef.current!;
         }
         stage = 'Ovoz yaratish';
-        setProgress('Google AI Studio ochilmoqda (Chrome kengaytmasi)…');
-        await pingExtension(2500);
-        if (!aiStudioBridgeReady()) throw new Error(aiStudioBridgeMessage());
-        const voice = { ...current.voice, voice: toAiStudioVoiceId(current.voice.voice) };
-        const voiceover = await audioApi.generateVoiceover(script, voice, (done, total) => setProgress(`Google AI Studio ovozi: ${done}/${total} qism`), {
-          resumeParts: current.audioParts,
-          style: geminiStyleForNiche(current.niche),
-          onStatus: (msg) => { if (msg) setProgress(msg); },
-          onPart: (part: VoiceoverPart) => {
-            const saved = workRef.current?.audioParts ?? [];
-            return update({ audioParts: [...saved.filter((p) => p.part !== part.part), part] });
-          },
-        });
+        const onPart = (part: VoiceoverPart) => {
+          const saved = workRef.current?.audioParts ?? [];
+          return update({ audioParts: [...saved.filter((p) => p.part !== part.part), part] });
+        };
+        let voiceover;
+        if (current.voice.voice === PIPER_VOICE) {
+          voiceover = await generatePiperVoiceover(script, current.voice, {
+            resumeParts: current.audioParts, onPart,
+            onProgress: (done, total) => setProgress(`Piper ovozi: ${done}/${total} qism`),
+            onStatus: msg => setProgress(msg),
+          });
+        } else {
+          const voiceId = toAiStudioVoiceId(current.voice.voice);
+          if (current.audioParts.some(p => p.engine !== 'google-ai-studio' || p.voice !== voiceId || p.language !== current.voice.language || !p.audioUrl || !script.structure.some(item => item.part === p.part && narrationOf(item) === p.text))) throw new Error('Avvalgi ovoz yoki matn joriy sozlamalarga mos emas. Ovozlarni aralashtirmaslik uchun yangi ish yarating.');
+          setProgress('Google AI Studio ochilmoqda (Chrome kengaytmasi)…');
+          await pingExtension(2500);
+          if (!aiStudioBridgeReady()) throw new Error(aiStudioBridgeMessage());
+          const voice = { ...current.voice, voice: toAiStudioVoiceId(current.voice.voice) };
+          voiceover = await audioApi.generateVoiceover(script, voice, (done, total) => setProgress(`Google AI Studio ovozi: ${done}/${total} qism`), {
+            resumeParts: current.audioParts, style: geminiStyleForNiche(current.niche),
+            onStatus: msg => { if (msg) setProgress(msg); }, onPart,
+          });
+        }
         await update({ voiceover, audioParts: voiceover.parts }); current = workRef.current!;
       }
       if (!current.prompts && !current.image) {
@@ -513,9 +536,10 @@ export default function UnifiedStudioPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-xs text-gray-300">Nisha<select className={field} value={work.niche} disabled={!!busy || !!work.research || !!work.script} onChange={(e) => { const niche = e.target.value; void update({ niche, ...(niche === 'vault_verse' && work.durationMinutes === 5 ? { durationMinutes: 10 } : {}), ...(niche === 'vault_verse' && work.secondsPerShot === 3.5 ? { secondsPerShot: 7 } : {}), ...(isDefaultFlowStyle(work.style) && !work.prompts && !work.image && !work.flowStarted ? { style: defaultFlowStyleForNiche(niche) } : {}) }); }}>{niches.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}</select></label>
           <label className="text-xs text-gray-300">Maqsadli davomiylik (daqiqa)<input className={field} type="number" min="1" max="20" step="1" disabled={!!busy || !!work.script} value={work.durationMinutes} onChange={(e) => { const n = Number(e.target.value); if (n >= 1 && n <= 20) void update({ durationMinutes: n }); }}/></label>
-          <label className="text-xs text-gray-300">Ssenariy va ovoz tili<select className={field} disabled={!!busy || (!!work.script && !imported) || work.audioParts.length > 0} value={work.voice.language} onChange={(e) => { const language = e.target.value as AudioLanguageCode; void update({ voice: { ...work.voice, language, voice: toAiStudioVoiceId(work.voice.voice) } }); }}>{(['en','uz','ru','es'] as const).map((l) => <option key={l} value={l}>{languages?.[l]?.name ?? l.toUpperCase()}</option>)}</select></label>
-          <label className="text-xs text-gray-300">Ovoz (Google AI Studio, Chrome kengaytmasi orqali)<select className={field} disabled={!!busy || work.audioParts.length > 0} value={toAiStudioVoiceId(work.voice.voice)} onChange={(e) => void update({ voice: { ...work.voice, voice: e.target.value } })}><option value="gemini-Bodi">Bodi · Google AI Studio</option>{currentVoices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+          <label className="text-xs text-gray-300">Ssenariy va ovoz tili<select className={field} disabled={!!busy || (!!work.script && !imported) || work.audioParts.length > 0} value={work.voice.language} onChange={(e) => { const language = e.target.value as AudioLanguageCode; void update({ voice: { ...work.voice, language, voice: language === 'en' && work.voice.voice === PIPER_VOICE ? PIPER_VOICE : toAiStudioVoiceId(work.voice.voice) } }); }}>{(['en','uz','ru','es'] as const).map((l) => <option key={l} value={l}>{languages?.[l]?.name ?? l.toUpperCase()}</option>)}</select></label>
+          <label className="text-xs text-gray-300">Ovoz<select className={field} disabled={!!busy || work.audioParts.length > 0} value={work.voice.voice === PIPER_VOICE ? PIPER_VOICE : toAiStudioVoiceId(work.voice.voice)} onChange={(e) => void update({ voice: { ...work.voice, voice: e.target.value } })}><option value={PIPER_VOICE} disabled={work.voice.language !== 'en'}>Norman · Piper · inglizcha erkak (kalitsiz)</option><option value="gemini-Bodi">Bodi · Google AI Studio</option>{currentVoices.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
         </div>
+        {work.voice.voice === PIPER_VOICE && <div className="space-y-2 text-xs text-amber-200"><p>Piper inglizcha Norman ovozi brauzerda ishlaydi, API kaliti va Google AI Studio kerak emas. Birinchi yuklashda taxminan 63 MB model va qo‘shimcha fayllar yuklanadi; HTTPS, yetarli xotira va internet kerak. Keyingi ishlash tezligi qurilmaga bog‘liq. Brauzer xotirasi tozalansa ishlar va model o‘chishi mumkin.</p><button className="btn btn-secondary btn-sm" disabled={!!busy || matching} onClick={() => void testPiper()}>Piper ovozini sinash</button>{piperSample && <audio controls src={piperSample} className="max-w-full" />}</div>}
         {work.niche === 'vault_verse' && <div className="space-y-3 rounded-lg border border-yellow-400/20 bg-yellow-400/5 p-3 text-sm text-gray-300"><p className="font-semibold text-yellow-200">2D Animation · 2D hujjatli tarix</p><p className="text-xs"><Link className="text-yellow-300 underline" href="/dashboard/documentary2d">Kod bilan chizilgan 2D animatsiya tajribasini ochish</Link> — mavjud ishlar o‘zgarmaydi.</p><p className="text-xs">Odatda 8–12 daqiqa, 110–125 so‘z/daqiqa. Kadrlar rivoyat bo‘laklaridan rejalashtiriladi; so‘zlarning aniq vaqt belgilari hozircha olinmaydi. Eksport 1080p/25 fps (brauzer qo‘llab-quvvatlasa).</p>
           <label className="block text-xs">Asosiy tezis (ixtiyoriy)<input className={field} maxLength={500} value={work.vaultThesis ?? ''} disabled={!!busy || !!work.script} onChange={e=>void update({vaultThesis:e.target.value})} placeholder="Masalan: bu tasodif emas, tanlov edi"/></label>
           <details className="space-y-3"><summary className="cursor-pointer text-xs text-yellow-200">Qo‘shimcha manba yoki fakt kiritish (ixtiyoriy)</summary><label className="block text-xs">Mavzu manbalari (har qatorda bitta https havola)<textarea className={`${field} min-h-20`} maxLength={8000} value={work.vaultSources ?? ''} disabled={!!busy || !!work.script} onChange={e=>void update({vaultSources:e.target.value})}/></label>
@@ -539,7 +563,7 @@ export default function UnifiedStudioPage() {
       {work.analysis && <details className={`${section} text-sm text-gray-300`}><summary className="cursor-pointer font-semibold text-white">Nisha tahlilini ko‘rish{work.research ? ` · ${work.research.videoCount} ta video` : ''}</summary><div className="mt-3 space-y-3"><p>{work.analysis.analysis.marketSummary}</p>{work.analysis.analysis.successfulPatterns?.length > 0 && <div><strong className="text-yellow-200">Kuzatilgan yo‘nalishlar</strong><ul className="mt-1 list-inside list-disc">{work.analysis.analysis.successfulPatterns.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}{work.analysis.analysis.contentGaps?.length > 0 && <div><strong className="text-yellow-200">G‘oya imkoniyatlari</strong><ul className="mt-1 list-inside list-disc">{work.analysis.analysis.contentGaps.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}<p><strong className="text-yellow-200">Tavsiya:</strong> {work.analysis.analysis.recommendedDirection}</p><p className="text-xs text-gray-400">AI xulosalari qidiruvda topilgan ochiq videolar namunasiga asoslanadi; ular kafolatlangan natija yoki butun bozorning to‘liq o‘lchovi emas.</p></div></details>}
       {work.ideas && !work.idea && !work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">02 · TANLASH</p><h2 className="text-lg font-bold text-white">G‘oyani tanlang</h2><div className="grid gap-3 sm:grid-cols-2">{work.ideas.ideas.map((idea) => <button key={idea.id} type="button" disabled={!!busy} onClick={() => void prepare(idea)} className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-left hover:border-yellow-400/50"><strong className="block text-sm text-white">{idea.title}</strong><span className="mt-2 block text-xs text-gray-400">{idea.hook}</span>{work.niche === 'vault_verse' && idea.whyItWillWork && <span className="mt-2 block text-xs text-gray-400">AI taxmini: {idea.whyItWillWork}</span>}<span className="mt-3 inline-flex items-center gap-1 text-xs text-yellow-300">Tanlash va davom etish <ArrowRight size={13}/></span></button>)}</div></section>}
       {work.idea && !work.script && <section className={`${section} space-y-3`}><h2 className="text-lg font-bold text-white">Tanlangan g‘oya: {work.idea.title}</h2><button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ssenariyni yaratishda davom etish</button></section>}
-      {work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">03 · SSENARIY VA OVOZ</p><h2 className="text-lg font-bold text-white">{work.script.title}</h2><div className="space-y-1 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-200"><p>AI mavzuga moslik yoki faktlarni kafolatlamaydi. Ovozdan oldin matn va manbalarni tekshiring.</p>{scriptReviewWarnings(work).map((warning,i)=><p key={i}>⚠ {warning}</p>)}</div><p className="text-sm text-gray-300">Ssenariy: {work.script.metadata.wordCount} so‘z · {work.script.metadata.totalDuration} {work.voiceover ? `· Ovoz: ${work.voiceover.parts.length} qism` : `· Ovoz: ${work.audioParts.length}/${work.script.structure.length} qism`}</p>{work.measuredVoiceSeconds != null && <p className="text-xs text-amber-200">Haqiqiy ovoz: {Math.floor(Math.round(work.measuredVoiceSeconds) / 60)}:{String(Math.round(work.measuredVoiceSeconds) % 60).padStart(2, '0')} · Maqsad: {work.durationMinutes} daqiqa{Math.abs(work.measuredVoiceSeconds - work.durationMinutes * 60) > work.durationMinutes * 6 ? ' — davomiylik maqsaddan farq qiladi.' : ''}</p>}<details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ssenariy matnini ko‘rish</summary><div className="mt-3 max-h-64 space-y-4 overflow-y-auto whitespace-pre-wrap">{work.script.structure.map(p => <p key={p.part}><strong>{p.part}-qism</strong><br/>{p.audio || p.content}</p>)}</div></details>{work.audioParts.length > 0 && <details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ovoz qismlarini tinglash yoki saqlash</summary>{work.audioParts.map(p => <div key={p.part} className="mt-3"><p className="mb-1 text-xs">{p.part}-qism</p><audio controls src={audioFileUrl(p.audioUrl)} className="max-w-full"/><a className="text-xs text-yellow-300 underline" href={audioFileUrl(p.audioUrl)} download={`ovoz-${p.part}.mp3`}>Ovozni yuklab olish</a></div>)}</details>}
+      {work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">03 · SSENARIY VA OVOZ</p><h2 className="text-lg font-bold text-white">{work.script.title}</h2><div className="space-y-1 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-200"><p>AI mavzuga moslik yoki faktlarni kafolatlamaydi. Ovozdan oldin matn va manbalarni tekshiring.</p>{scriptReviewWarnings(work).map((warning,i)=><p key={i}>⚠ {warning}</p>)}</div><p className="text-sm text-gray-300">Ssenariy: {work.script.metadata.wordCount} so‘z · {work.script.metadata.totalDuration} {work.voiceover ? `· Ovoz: ${work.voiceover.parts.length} qism` : `· Ovoz: ${work.audioParts.length}/${work.script.structure.length} qism`}</p>{work.measuredVoiceSeconds != null && <p className="text-xs text-amber-200">Haqiqiy ovoz: {Math.floor(Math.round(work.measuredVoiceSeconds) / 60)}:{String(Math.round(work.measuredVoiceSeconds) % 60).padStart(2, '0')} · Maqsad: {work.durationMinutes} daqiqa{Math.abs(work.measuredVoiceSeconds - work.durationMinutes * 60) > work.durationMinutes * 6 ? ' — davomiylik maqsaddan farq qiladi.' : ''}</p>}<details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ssenariy matnini ko‘rish</summary><div className="mt-3 max-h-64 space-y-4 overflow-y-auto whitespace-pre-wrap">{work.script.structure.map(p => <p key={p.part}><strong>{p.part}-qism</strong><br/>{p.audio || p.content}</p>)}</div></details>{work.audioParts.length > 0 && <details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ovoz qismlarini tinglash yoki saqlash</summary>{work.audioParts.map(p => <div key={p.part} className="mt-3"><p className="mb-1 text-xs">{p.part}-qism</p><audio controls src={audioFileUrl(p.audioUrl)} className="max-w-full"/><a className="text-xs text-yellow-300 underline" href={audioFileUrl(p.audioUrl)} download={`ovoz-${p.part}.${p.format === 'wav' ? 'wav' : 'mp3'}`}>Ovozni yuklab olish</a></div>)}</details>}
         {!work.voiceover && <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ovozni yaratishda davom etish</button>}
         {work.idea && work.research && work.analysis && <div className="space-y-1"><button className="btn btn-secondary btn-sm" disabled={!!busy || matching || !!storageError} onClick={() => void copyForNewScript()}>Mavzu bo‘yicha yangi ssenariy ishi yaratish</button><p className="text-xs text-gray-400">Eski ish va ovozlar saqlanadi; yangi ishga faqat mavzu, tadqiqot va sozlamalar ko‘chadi.</p></div>}
         {(work.audioParts.length > 0 || !!work.voiceover) && <div className="space-y-1"><button className="btn btn-secondary btn-sm" disabled={!!busy || matching || !!storageError} onClick={() => void copyForNewVoice()}>Ovozni yangi ishda boshidan yaratish</button><p className="text-xs text-gray-400">Ssenariy va tadqiqot ko‘chiriladi; eski ish va ovozlar saqlanadi. Yangi ishda ovoz qayta yaratiladi.</p></div>}
