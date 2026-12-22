@@ -67,6 +67,14 @@ export interface ScriptResponse {
 // zod v4: missing key "nonoptional" xatosi olmasligi uchun .optional() shart
 export const ScriptRequestSchema = VideoIdeaSchema.extend({
   research: VideoIdeaSchema.shape.research.extend({
+    wikinews: z.object({
+      query: z.string().min(1).max(200), fetchedAt: z.string().max(40),
+      article: z.object({
+        pageId: z.number().int().positive().safe(), title: z.string().min(1).max(200),
+        url: z.string().max(100).regex(/^https:\/\/en\.wikinews\.org\/\?curid=\d+$/),
+        extract: z.string().min(300).max(5500),
+      }).refine(a => a.url === `https://en.wikinews.org/?curid=${a.pageId}`),
+    }).optional(),
     wikipedia: z.object({
       query: z.string().min(3).max(200), fetchedAt: z.string().max(40),
       articles: z.array(z.object({

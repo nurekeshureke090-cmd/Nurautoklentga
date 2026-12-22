@@ -67,6 +67,9 @@ export function narrationQualityIssues(narration: string, prior = ''): string[] 
   if (/\b(?:in 2d terms|(?:the |an? )?animation (?:zooms|shows|depicts)|(?:in|with) (?:a |an? )?(?:calm |slow |2d )?(?:corporate )?(?:process )?animation|imagine a diagram|(?:camera|scene) (?:zooms|cuts|pans))\b/i.test(narration)) {
     issues.push('Ovoz matniga animatsiya yoki kadr ko‘rsatmasi aralashgan.');
   }
+  if (/\b(?:the (?:provided|supplied) (?:excerpts?|material|sources?|evidence)|(?:based on|in) (?:the )?(?:provided|supplied) (?:excerpts?|material|sources?|evidence)|you(?:'|’)ve supplied|the evidence you(?:'|’)ve supplied)\b/i.test(narration)) {
+    issues.push('Ovoz matni hikoya o‘rniga foydalanuvchiga manbalarni muhokama qilmoqda.');
+  }
   const grams = (text: string) => {
     const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
     const out = new Set<string>();

@@ -34,6 +34,7 @@ import { getCompetitorResearch, type YouTubeProvider, type MarketVideoPreview } 
 import MarketVideoGrid from '@/components/analytics/MarketVideoGrid';
 import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptWithMeasuredAudio, studioWorkForNewVoice, studioWorkForNewScript, scriptReviewWarnings, studioResearchProvider, resolveStudioWorkId, type StudioWork, type StudioWorkSummary } from '@/lib/unified-studio';
 import { findWikipediaSources } from '@/lib/wikipedia-sources';
+import { findSourcedIdea } from '@/lib/sourced-idea';
 import type { AudioLanguageCode, AudioLanguages, VideoIdea, VoiceSettings, VoiceoverPart } from '@/types';
 
 const defaultVoice: VoiceSettings = { language: 'en', voice: defaultGeminiVoiceId('entire_history'), rate: 0, pitch: 0, volume: 0 };
@@ -172,7 +173,8 @@ export default function UnifiedStudioPage() {
       : (researchProvider === 'shared' ? 'Saytning umumiy YouTube API kvotasi sarflanadi. ' : researchProvider === 'composio' ? 'Composio so‘rovlar va natijalarni qayta ishlaydi. ' : 'Google hisobingiz kvotasi ishlatiladi. ') + 'Tanlangan nisha MCP orqali YouTube’da 10 tagacha kanal va har biridan 5 tagacha video bilan qidiriladi (12 tagacha qidiruv, 1200+ Google API kvotasi sarflanishi mumkin). Topilgan video ma’lumotlari tahlil va g‘oyalar uchun tanlangan tashqi AI xizmatiga yuboriladi; standart AI ishlamasa Pollinations ishlatilishi mumkin. Davom etilsinmi?';
     const sourceNotice = workRef.current.research ? 'Avval saqlangan tadqiqot ishlatiladi. ' : researchProvider === 'shared' ? 'YouTube tadqiqotida saytning umumiy kvotasi sarflanadi. ' : researchProvider === 'composio' ? 'YouTube tadqiqoti Composio orqali bajariladi; hisob kvotasi yoki xarajat bo‘lishi mumkin. ' : researchProvider === 'google' ? 'YouTube tadqiqotida Google hisobi kvotasi ishlatiladi. ' : 'Ochiq YouTube videolari qidiriladi. ';
     const localNotice = sourceNotice + 'AI tahlili va g‘oya brauzerda bajariladi; model internetdan yuklanadi. Faqat 8 tagacha video nomi ishlatiladi, transkript va rasmlar ko‘rilmaydi. Jarayon sekin bo‘lishi mumkin. Ssenariy va boshqa bosqichlar alohida AI xizmatini talab qiladi. Davom etilsinmi?';
-    if (!window.confirm(aiMode === 'local' ? localNotice : notice)) return;
+    const articleNotice = workRef.current.niche === 'vault_verse' && !workRef.current.ideas ? 'Video sarlavhalari Wikinews va Wikipedia qidiruviga yuboriladi. ' : '';
+    if (!window.confirm(articleNotice + (aiMode === 'local' ? localNotice : notice))) return;
     operation.current = true;
     setBusy('research'); setError('');
     let stage = 'Nisha qidiruvi';
@@ -199,8 +201,15 @@ export default function UnifiedStudioPage() {
       if (!current.ideas) {
         stage = 'G‘oya yaratish';
         setProgress(aiMode === 'local' ? 'Lokal AI ishga tushmoqda…' : 'G‘oyalar yaratilmoqda…');
-        const ideas = aiMode === 'local' ? await (await import('@/lib/local-ai')).localIdeas(research, analysis.analysis, setProgress) : await videoIdeasApi.generate(research, analysis.analysis);
-        await update({ ideas });
+        if (current.niche === 'vault_verse') {
+          setProgress('Wikinews va Wikipedia maqolalari qidirilmoqda…');
+          const sourced = await findSourcedIdea(research);
+          research = { ...research, wikipedia: sourced.wikipedia, wikinews: sourced.wikinews };
+          await update({ research, ideas: sourced.ideas });
+        } else {
+          const ideas = aiMode === 'local' ? await (await import('@/lib/local-ai')).localIdeas(research, analysis.analysis, setProgress) : await videoIdeasApi.generate(research, analysis.analysis);
+          await update({ ideas });
+        }
       }
       await refreshList(); setProgress('G‘oyalardan birini tanlang.');
     } catch (e) { setProgress(''); setError(`${stage}: ${e instanceof Error ? e.message : 'Bosqich tugamadi.'} Avval saqlangan ma’lumotlar o‘chirilmaydi; shu ishni davom ettirishingiz mumkin.`); }
@@ -218,12 +227,21 @@ export default function UnifiedStudioPage() {
       if (selected && !current.idea) { await update({ idea: selected }); current = workRef.current!; }
       if (!current.script) {
         if (!current.idea || !current.research || !current.analysis) throw new Error('G‘oya va tadqiqot kerak.');
-        let wikipedia = current.niche === 'vault_verse' && current.scriptWikipedia?.query === current.idea.title.trim().slice(0, 200) ? current.scriptWikipedia : undefined;
+        const sourceIdeaMatches = current.niche === 'vault_verse' && current.research.wikinews?.article.title === current.idea.title;
+        const savedWikiMatchesIdea = current.scriptWikipedia?.query === current.idea.title.trim().slice(0, 200)
+          || (sourceIdeaMatches && !!current.scriptWikipedia && JSON.stringify(current.scriptWikipedia) === JSON.stringify(current.research.wikipedia));
+        let wikipedia = current.niche === 'vault_verse' && savedWikiMatchesIdea ? current.scriptWikipedia : undefined;
+        if (!wikipedia && sourceIdeaMatches && current.research.wikipedia?.articles.length) {
+          wikipedia = current.research.wikipedia;
+          if (current.scriptDraft?.sections.length) throw new Error('Oldingi qisman ssenariy saqlangan. Manbalar bilan yangi ssenariy ishi yarating.');
+          await update({ scriptWikipedia: wikipedia });
+          current = workRef.current!;
+        }
         if (current.niche === 'vault_verse' && !wikipedia) {
           if (current.scriptDraft?.sections.length) throw new Error('Oldingi qisman ssenariy saqlangan. Uni o‘zgartirmaslik uchun Wikipedia bilan yangi ssenariy ishini yarating.');
           stage = 'Wikipedia qidiruvi';
           setProgress('Tanlangan mavzu Wikipedia’da qidirilmoqda…');
-          wikipedia = await findWikipediaSources(current.idea.title);
+          wikipedia = await findWikipediaSources(current.idea!.title);
           const summary = wikipedia.articles.map(a => `• ${a.title}: ${a.extract.slice(0, 180).replace(/\s+/g, ' ')}…`).join('\n');
           if (!window.confirm(`Wikipedia quyidagi maqolalarni topdi. Ular aynan siz tanlagan voqeaga mosligini tekshiring; umumiy kompaniya maqolasi alohida hodisani isbotlamaydi. Mos bo‘lmasa Bekor qilishni bosing.\n\n${summary}\n\nManbalar to‘liq yoki to‘g‘ri bo‘lishi kafolatlanmaydi. Davom etilsinmi?`)) throw new Error('Wikipedia natijalari tasdiqlanmadi. Tadqiqot saqlandi.');
           await update({ scriptWikipedia: wikipedia });
@@ -232,7 +250,10 @@ export default function UnifiedStudioPage() {
         stage = 'Ssenariy yaratish';
         setProgress('Ssenariy yaratilmoqda…');
         const material = current.niche === 'vault_verse' ? vaultSourceMaterial(current.vaultSources ?? '', current.vaultEvidence ?? '') : undefined;
-        const baseResearch = material ? { ...current.research!, niche: '2D Animation', vaultDirection: { thesis: (current.vaultThesis ?? '').trim().slice(0,500), ...material } } : current.research!;
+        // Never attach an old article snapshot to a different selected idea.
+        const { wikinews: priorNews, wikipedia: _priorWiki, ...researchWithoutSources } = current.research!;
+        const sourceResearch = current.niche !== 'vault_verse' ? current.research! : sourceIdeaMatches && priorNews ? { ...researchWithoutSources, wikinews: priorNews } : researchWithoutSources;
+        const baseResearch = material ? { ...sourceResearch, niche: '2D Animation', vaultDirection: { thesis: (current.vaultThesis ?? '').trim().slice(0,500), ...material } } : sourceResearch;
         const scriptResearch = wikipedia ? { ...baseResearch, wikipedia } : baseResearch;
         const signature = JSON.stringify({ idea: current.idea, research: scriptResearch, analysis: current.analysis!.analysis, minutes: current.durationMinutes, language: current.voice.language });
         const draft = current.scriptDraft;
@@ -495,6 +516,7 @@ export default function UnifiedStudioPage() {
       {researchPreview.length>0 && <MarketVideoGrid videos={researchPreview} searching={busy === 'research'}/>}
       {work.marketEvidence && <p className="text-xs text-gray-400">MCP: {work.marketEvidence.channelCount} ta kanal, {work.marketEvidence.days} kun ichida chiqqan videolar; kanal o‘rtachalarining o‘rtachasi {work.marketEvidence.averageChannelViews.toLocaleString()} ko‘rish. Bu videolarning hozirgacha jami ko‘rishlari, davr ichidagi ko‘rishlar emas.</p>}
       {work.marketEvidence?.topicQuery && <details className="text-xs text-gray-300"><summary className="cursor-pointer text-yellow-200">G‘oya mavzusi uchun YouTube qidiruvi: {work.marketEvidence.topicQuery}</summary><p className="mt-2">Ochiq qidiruv namunasi; bu trend yoki natija kafolati emas.</p><ul className="mt-2 space-y-1">{work.marketEvidence.topicVideos?.map(v=><li key={v.videoId}><a className="text-yellow-200 underline" href={`https://www.youtube.com/watch?v=${encodeURIComponent(v.videoId)}`} target="_blank" rel="noopener noreferrer">{v.title}</a> · {v.channelTitle} · {v.viewCount.toLocaleString()} jami ko‘rish</li>)}</ul></details>}
+      {work.research?.wikinews && work.research.wikipedia && <details className={`${section} text-sm text-gray-300`}><summary className="cursor-pointer font-semibold text-yellow-200">G‘oya manbalari · Wikinews va Wikipedia</summary><p className="mt-2 text-xs text-amber-200">Wikinews — arxiv xabari; Wikipedia — kontekst. Bir mavzu chiqishi faktlar tasdiqlanganini anglatmaydi. Nashrdan oldin manbalar va sanalarni tekshiring; mualliflarni, havolalarni va tegishli CC litsenziya talablarini saqlang.</p><ul className="mt-2 list-inside list-disc"><li><a className="text-yellow-300 underline" href={work.research.wikinews.article.url} target="_blank" rel="noopener noreferrer">{work.research.wikinews.article.title} · Wikinews</a></li>{work.research.wikipedia.articles.map(a=><li key={a.pageId}><a className="text-yellow-300 underline" href={a.url} target="_blank" rel="noopener noreferrer">{a.title} · Wikipedia</a></li>)}</ul></details>}
       {work.scriptWikipedia?.articles.length ? <details className={`${section} text-sm text-gray-300`}><summary className="cursor-pointer font-semibold text-yellow-200">Wikipedia manbalari ({work.scriptWikipedia.articles.length})</summary><p className="mt-2 text-xs text-amber-200">Avtomatik qidirilgan maqolalar: ular tanlangan hodisaga mos yoki to‘liq ekanligi kafolatlanmaydi. Wikipedia va AI matnidagi faktlarni mustaqil tekshiring. Wikipedia matni CC BY-SA asosida; havolalarni saqlang.</p><ul className="mt-2 list-inside list-disc">{work.scriptWikipedia.articles.map(a => <li key={a.pageId}><a href={a.url} target="_blank" rel="noopener noreferrer" className="text-yellow-300 underline">{a.title} · Wikipedia</a></li>)}</ul></details> : null}
       {work.niche === 'vault_verse' && work.script && <details className={`${section} text-sm text-gray-300`}><summary className="cursor-pointer font-semibold text-yellow-200">Faktlarni va manbalarni tekshirish</summary><p className="mt-2 text-xs text-amber-200">AI matni va sanalar avtomatik tasdiqlanmagan. Nashrdan oldin har bir sana, joy, raqam va iqtibosni mustaqil manbada tekshiring; afsona yoki taxminni belgilang.</p>{work.script.factCheck?.length ? <ul className="mt-2 list-inside list-disc">{work.script.factCheck.map((claim,i)=><li key={i}>{claim}</li>)}</ul> : <p className="mt-2">Avtomatik fakt ro‘yxati mavjud emas — ssenariyni qo‘lda tekshiring.</p>}<p className="mt-3 whitespace-pre-wrap break-all text-xs">{work.vaultSources || 'Manba havolalari kiritilmagan.'}</p></details>}
       {work.analysis && <details className={`${section} text-sm text-gray-300`}><summary className="cursor-pointer font-semibold text-white">Nisha tahlilini ko‘rish{work.research ? ` · ${work.research.videoCount} ta video` : ''}</summary><div className="mt-3 space-y-3"><p>{work.analysis.analysis.marketSummary}</p>{work.analysis.analysis.successfulPatterns?.length > 0 && <div><strong className="text-yellow-200">Kuzatilgan yo‘nalishlar</strong><ul className="mt-1 list-inside list-disc">{work.analysis.analysis.successfulPatterns.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}{work.analysis.analysis.contentGaps?.length > 0 && <div><strong className="text-yellow-200">G‘oya imkoniyatlari</strong><ul className="mt-1 list-inside list-disc">{work.analysis.analysis.contentGaps.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}<p><strong className="text-yellow-200">Tavsiya:</strong> {work.analysis.analysis.recommendedDirection}</p><p className="text-xs text-gray-400">AI xulosalari qidiruvda topilgan ochiq videolar namunasiga asoslanadi; ular kafolatlangan natija yoki butun bozorning to‘liq o‘lchovi emas.</p></div></details>}
