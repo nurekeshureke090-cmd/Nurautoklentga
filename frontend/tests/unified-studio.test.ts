@@ -102,11 +102,14 @@ test('new narration work preserves the original and does not reuse old audio or 
   const { studioWorkForNewVoice } = await import('../src/lib/unified-studio');
   const old = newStudioWork('old-voice', settings, 'style');
   old.niche = 'vault_verse'; old.script = script; old.audioParts = [part(1)]; old.voiceover = voice;
+  old.scriptWikipedia = { query: 'Story', fetchedAt: '2026-01-01', articles: [{ pageId: 1, title: 'Story', url: 'https://en.wikipedia.org/?curid=1', extract: 'Source text' }] };
   old.media = [{ id: 'old-image', base64: 'YWJj', mimeType: 'image/png', isVideo: false }]; old.flowStarted = true;
   await saveStudioWork(old);
   const copy = studioWorkForNewVoice(old, 'clean-voice');
   await saveStudioWork(copy);
   assert.equal(copy.script?.title, 'Story'); assert.equal(copy.niche, 'vault_verse');
+  assert.deepEqual(copy.scriptWikipedia, old.scriptWikipedia);
+  assert.deepEqual((await loadStudioWork(copy.id))?.scriptWikipedia, old.scriptWikipedia);
   assert.deepEqual(copy.audioParts, []); assert.equal(copy.voiceover, undefined); assert.deepEqual(copy.media, []); assert.equal(copy.flowStarted, false);
   assert.deepEqual((await loadStudioWork(old.id))?.audioParts, [part(1)]);
   assert.equal((await loadStudioWork(old.id))?.flowStarted, true);

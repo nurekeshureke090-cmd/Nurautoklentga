@@ -59,6 +59,7 @@ export class ScriptService {
         validatedScript = this.prepareNarration(request.idea, response.text, wpm);
       } else {
         const parsed = this.geminiClient.parseJSON<{ script: Script }>(response);
+        if ((parsed as { insufficientEvidence?: boolean }).insufficientEvidence) throw new Error('WIKIPEDIA_INSUFFICIENT_EVIDENCE');
         if (!parsed.script) throw new Error('Failed to generate script');
         validatedScript = this.prepareScript(parsed.script, wpm);
       }
@@ -86,6 +87,7 @@ export class ScriptService {
   prepareNarration(idea: ScriptRequest['idea'], input: unknown, wpm = 156): Script {
     if (typeof input !== 'string' || input.length > 30000) throw new Error('Invalid script: missing narration');
     const narration = input.trim();
+    if (/INSUFFICIENT_WIKIPEDIA_EVIDENCE/i.test(narration)) throw new Error('WIKIPEDIA_INSUFFICIENT_EVIDENCE');
     if (countWords(narration) < 30 || /^[{[]/.test(narration) || /^(?:i(?:'|’)m sorry|i cannot|i can(?:'|’)t|as an ai)/i.test(narration)) {
       throw new Error('Invalid script: no usable narration');
     }

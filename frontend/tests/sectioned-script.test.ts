@@ -66,3 +66,25 @@ test('unconfigured short generation stays a single request', async () => {
   await scriptApi.generate({title:'Topic'} as any, {niche:'history'} as any, {} as any, 3, 'en');
   assert.equal(calls,1);
 });
+
+test('mechanical narration checks catch production directions and repeated sections', async () => {
+  const { narrationQualityIssues } = await import('../src/lib/sectioned-script');
+  assert.match(narrationQualityIssues('In 2D terms, imagine a diagram of a company.').join(' '), /kadr/);
+  assert.match(narrationQualityIssues('In a calm corporate process animation, a file moves.').join(' '), /kadr/);
+  const text = Array.from({length: 70}, (_, i) => `word${i}`).join(' ');
+  assert.match(narrationQualityIssues(text, text).join(' '), /takrorlayapti/);
+  assert.deepEqual(narrationQualityIssues('The battle took place near the city.', 'An unrelated account of an earlier event.'), []);
+});
+
+test('a repeated or stage-directed Wiki section stops before it overwrites saved chapters', async () => {
+  setup(); let calls = 0, saved: Script[] = [];
+  globalThis.fetch = async () => {
+    calls++;
+    const audio = calls === 1 ? Array.from({length: 75}, (_, i) => `term${i}`).join(' ') : 'In 2D terms, imagine a diagram of the company.';
+    return Response.json({success: true, data: {script: chapter(audio)}});
+  };
+  const wiki = {query:'Topic', fetchedAt:'2026-01-01', articles:[{pageId:1,title:'Topic',url:'https://en.wikipedia.org/?curid=1',extract:'x'.repeat(100)}]};
+  await assert.rejects(scriptApi.generate({title:'Topic'} as any, {niche:'2D Animation', wikipedia:wiki} as any, {} as any, 10, 'en', {onSection: async sections => { saved = sections; }}), /kadr/);
+  assert.equal(calls, 2); assert.equal(saved.length, 1);
+  assert.match(saved[0]!.structure[0]!.audio, /term0/);
+});

@@ -2,6 +2,7 @@ import type { AIAnalysisResponse, ImageGenerationResponse, ResearchResult, Scrip
 import type { CinematicCardSelection } from './cinematic-card';
 import type { FlowItem, FlowMedia } from './flow-extension';
 import { researchNicheLabel } from './research-niche';
+import { narrationQualityIssues } from './sectioned-script';
 
 /** A studio work item is independent of the existing pipeline and its media. */
 export interface StudioWork {
@@ -20,6 +21,8 @@ export interface StudioWork {
   voiceReviewSignature?: string;
   /** Completed sections survive interruption; never automatically replay an in-flight call. */
   scriptDraft?: { signature: string; sections: Script[] };
+  /** Snapshot selected for this work; retained across resumptions. */
+  scriptWikipedia?: import('./wikipedia-sources').WikipediaSnapshot;
   measuredVoiceSeconds?: number;
   research?: ResearchResult;
   researchProvider?: 'niche' | 'channel' | 'mcp' | 'mcp-niche';
@@ -143,7 +146,7 @@ export function studioWorkForNewVoice(work: StudioWork, id: string): StudioWork 
     niche: work.niche, durationMinutes: work.durationMinutes, secondsPerShot: work.secondsPerShot,
     vaultThesis: work.vaultThesis, vaultSources: work.vaultSources, vaultEvidence: work.vaultEvidence,
     research: work.research, researchProvider: work.researchProvider, marketEvidence: work.marketEvidence,
-    analysis: work.analysis, ideas: work.ideas, idea: work.idea, script: work.script,
+    analysis: work.analysis, ideas: work.ideas, idea: work.idea, script: work.script, scriptWikipedia: work.scriptWikipedia,
     filmLook: work.filmLook, wordSync: work.wordSync,
   };
 }
@@ -167,6 +170,7 @@ export function scriptReviewWarnings(work: Pick<StudioWork, 'script' | 'idea' | 
   if (!script) return [];
   const warnings: string[] = [];
   const narration = script.structure.map(part => part.audio || part.content || '').join(' ');
+  warnings.push(...narrationQualityIssues(narration));
   const words = narration.trim().split(/\s+/).filter(Boolean).length;
   const wpm = script.metadata.estimatedWordsPerMinute || (work.niche === 'vault_verse' ? 120 : 156);
   if (work.durationMinutes > 0 && words < work.durationMinutes * wpm * 0.9) {
