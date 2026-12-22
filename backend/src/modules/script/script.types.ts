@@ -68,7 +68,7 @@ export interface ScriptResponse {
 export const ScriptRequestSchema = VideoIdeaSchema.extend({
   research: VideoIdeaSchema.shape.research.extend({
     wikinews: z.object({
-      query: z.string().min(1).max(200), fetchedAt: z.string().max(40),
+      query: z.string().min(1).max(200), fetchedAt: z.string().max(40), ideaTitle: z.string().min(1).max(200).optional(),
       article: z.object({
         pageId: z.number().int().positive().safe(), title: z.string().min(1).max(200),
         url: z.string().max(100).regex(/^https:\/\/en\.wikinews\.org\/\?curid=\d+$/),

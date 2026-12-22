@@ -64,7 +64,7 @@ test('refuses to generate with an unverified wrong voice', async () => {
   assert.equal(a.clicks, 0);
 });
 
-function setupCatalog({ selected = 'Bodi', canSelect = true, canClose = true, hasTrigger = true, hasPanel = true } = {}) {
+function setupCatalog({ selected = 'Bodi', canSelect = true, canClose = true, hasTrigger = true, hasPanel = true, siblingClose = false, escapeCloses = false, symbolClose = false } = {}) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://aistudio.google.com/generate-speech', runScripts: 'outside-only' });
   const w = dom.window;
   w.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 100, height: 100 });
@@ -81,9 +81,17 @@ function setupCatalog({ selected = 'Bodi', canSelect = true, canClose = true, ha
     if (!hasPanel) return;
     const panel = w.document.createElement('aside');
     panel.innerHTML = `<h2>Speaker settings</h2><button aria-label="Close">×</button><div><span>Current voice</span><span id="current">${selected}</span></div><input placeholder="Search 2,000+ voices"><section><div id="result"><span>Bodi</span><span>Quiet and intimate · Low pitch</span></div></section>`;
-    if (canClose) panel.querySelector('button').addEventListener('click', () => panel.remove());
+    let wrapper = panel;
+    if (siblingClose) {
+      wrapper = w.document.createElement('aside');
+      const close = panel.querySelector('button'); close.remove();
+      if (symbolClose) close.removeAttribute('aria-label');
+      wrapper.append(close, panel);
+      if (canClose) close.addEventListener('click', () => wrapper.remove());
+    } else if (canClose) panel.querySelector('button').addEventListener('click', () => wrapper.remove());
+    if (escapeCloses) w.document.body.addEventListener('keydown', e => { if (e.key === 'Escape') wrapper.remove(); });
     if (canSelect) panel.querySelector('#result').addEventListener('click', () => { panel.querySelector('#current').textContent = 'Bodi'; });
-    w.document.body.appendChild(panel);
+    w.document.body.appendChild(wrapper);
   });
   run.addEventListener('click', () => { clicks++; const audio = w.document.createElement('audio'); audio.src = 'blob:generated'; w.document.body.appendChild(audio); });
   w.eval(source);
@@ -132,4 +140,27 @@ test('Bodi diagnostics identify the failure stage without leaking speech text', 
     assert.ok(!result.error.includes('confidential'));
     assert.equal(a.clicks, 0);
   }
+});
+
+
+test('Bodi closes a sibling header control without weakening selection verification', async () => {
+  const a = setupCatalog({ siblingClose:true });
+  const result = await a.speak({text:'A true story.',voice:'Bodi'});
+  assert.equal(result.ok,true); assert.equal(a.clicks,1);
+  const wrong = setupCatalog({siblingClose:true,selected:'Lumi',canSelect:false});
+  const failed = await wrong.speak({text:'A true story.',voice:'Bodi'});
+  assert.equal(failed.ok,false); assert.match(failed.error,/BODI-CURRENT/); assert.equal(wrong.clicks,0);
+});
+
+test('Bodi retries with Escape if a close button does not close the panel', async () => {
+  const a = setupCatalog({canClose:false,escapeCloses:true});
+  const result=await a.speak({text:'A true story.',voice:'Bodi'});
+  assert.equal(result.ok,true); assert.equal(a.clicks,1);
+});
+
+
+test('Bodi can close an unlabeled unique icon beside the settings heading', async () => {
+  const a=setupCatalog({siblingClose:true,symbolClose:true});
+  const result=await a.speak({text:'A true story.',voice:'Bodi'});
+  assert.equal(result.ok,true); assert.equal(a.clicks,1);
 });

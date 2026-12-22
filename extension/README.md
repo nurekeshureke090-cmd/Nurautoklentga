@@ -95,3 +95,7 @@ Studio ovoz ro‘yxatida Bodi mavjud. Kengaytma yangi Speaker settings oynasidag
 ## 1.16.0: Bodi tashxisi
 
 Bodi tasdiqlanmasa, tekshiruv kodi qaysi bosqichda to‘xtaganini ko‘rsatadi. Kod faqat bosqich nomi: matn, ovoz, hisob yoki sahifa ma’lumotlari kiritilmaydi. Tasdiqlanmagan ovoz bilan yozish boshlanmaydi.
+
+## 1.17.0: Bodi panelini yopish
+
+Speaker settings yopish tugmasi panel sarlavhasi atrofidagi yaqin konteynerlarda ham qidiriladi; tugma ishlamasa Escape sinab ko'riladi. Bodi joriy ovoz sifatida va panel yopilganligi tasdiqlanmasa ovoz generatsiyasi boshlanmaydi. Google AI Studio'ning real interfeysi o'zgarishi mumkin.

@@ -2,7 +2,7 @@ import { findWikipediaSources, type WikipediaSnapshot } from './wikipedia-source
 import type { ResearchResult, VideoIdea, VideoIdeasResponse } from '@/types';
 
 /** These are retrieved references, not independently checked or necessarily complete evidence. */
-export interface WikinewsSnapshot { query: string; fetchedAt: string; article: { pageId: number; title: string; url: string; extract: string } }
+export interface WikinewsSnapshot { query: string; fetchedAt: string; ideaTitle?: string; article: { pageId: number; title: string; url: string; extract: string } }
 type Video = NonNullable<ResearchResult['videos']>[number];
 export interface SourcedIdea { idea: VideoIdea; ideas: VideoIdeasResponse; video: Video; wikipedia: WikipediaSnapshot; wikinews: WikinewsSnapshot }
 
@@ -14,6 +14,39 @@ function terms(text: string): string[] {
 export function possiblyRelated(a: string, b: string): boolean {
   const words = new Set(terms(a));
   return terms(b).filter(w => words.has(w)).length >= 2;
+}
+
+/** Public lifetime views compared with each sampled channel's median; not search demand. */
+export function rankReferenceVideos(research: ResearchResult): Video[] {
+  const groups = new Map<string, Video[]>();
+  for (const video of research.videos ?? []) {
+    if (!video.channelId || !Number.isFinite(video.viewCount) || video.viewCount < 0) continue;
+    const group = groups.get(video.channelId) ?? [];
+    group.push(video); groups.set(video.channelId, group);
+  }
+  const ranked = [...groups.values()].map(group => {
+    const sorted = group.map(v => v.viewCount).sort((a,b) => a-b);
+    const middle = Math.floor(sorted.length / 2);
+    const median = sorted.length % 2 ? sorted[middle]! : (sorted[middle-1]! + sorted[middle]!) / 2;
+    return [...group].sort((a,b) => (b.viewCount / Math.max(1,median)) - (a.viewCount / Math.max(1,median)));
+  });
+  // Round-robin ensures a busy first channel does not crowd out other channels.
+  const result: Video[] = [];
+  for (let i=0; i<6; i++) for (const group of ranked) if (group[i]) result.push(group[i]!);
+  return result;
+}
+
+/** Relative lifetime views within this sampled channel, not its private analytics. */
+export function referenceVideoRelativeViews(research: ResearchResult, video: Video): number | null {
+  const views = (research.videos ?? []).filter(v => v.channelId === video.channelId && Number.isFinite(v.viewCount) && v.viewCount >= 0).map(v => v.viewCount).sort((a,b) => a-b);
+  if (views.length < 2 || !Number.isFinite(video.viewCount) || video.viewCount < 0) return null;
+  const mid = Math.floor(views.length / 2);
+  const median = views.length % 2 ? views[mid]! : (views[mid-1]! + views[mid]!) / 2;
+  return median > 0 ? Math.round(video.viewCount / median * 10) / 10 : null;
+}
+
+export function sourceMatchesIdea(news: WikinewsSnapshot | undefined, idea: VideoIdea): boolean {
+  return !!news && (news.ideaTitle ?? news.article.title) === idea.title;
 }
 
 async function newsRequest(params: Record<string,string>, fetcher: typeof fetch): Promise<any> {
@@ -49,8 +82,11 @@ export function newsParagraphs(html: string): string {
 
 /** Find a specific Wikinews article from video subjects, then Wikipedia context.
  * YouTube titles are search hints, not evidence. No BBC content is used. */
-export async function findSourcedIdea(research: ResearchResult, fetcher: typeof fetch = fetch): Promise<SourcedIdea> {
-  const videos = (research.videos ?? []).filter(v => typeof v.title === 'string' && terms(v.title).length >= 2).slice(0,5);
+export async function findSourcedCandidates(research: ResearchResult, fetcher: typeof fetch = fetch, limit = 3): Promise<SourcedIdea[]> {
+  const candidatesFound: SourcedIdea[] = [];
+  const seen = new Set<number>();
+  limit = Math.max(1, Math.min(3, limit));
+  const videos = rankReferenceVideos(research).filter(v => typeof v.title === 'string' && terms(v.title).length >= 2).slice(0,6);
   if (!videos.length) throw new Error('Mavzusi aniq videolar topilmadi. Tadqiqot saqlandi.');
   let lastConnectivityError: Error | undefined;
   for (const video of videos) {
@@ -60,6 +96,8 @@ export async function findSourcedIdea(research: ResearchResult, fetcher: typeof 
     catch (e) { lastConnectivityError = e instanceof Error ? e : undefined; continue; }
     const candidates = (Array.isArray(results?.query?.search) ? results.query.search : []).filter((x: any) => Number.isSafeInteger(x?.pageid) && x.pageid > 0 && typeof x.title === 'string' && x.title.length <= 200 && possiblyRelated(video.title,x.title)).slice(0,2);
     for (const hit of candidates) {
+      if (seen.has(hit.pageid)) continue;
+      seen.add(hit.pageid);
       try {
         const page = await newsRequest({ action:'parse', pageid:String(hit.pageid), prop:'text' },fetcher);
         if (page?.parse?.pageid !== hit.pageid || page?.parse?.title !== hit.title || typeof page?.parse?.text !== 'string') continue;
@@ -79,10 +117,17 @@ export async function findSourcedIdea(research: ResearchResult, fetcher: typeof 
         const wikinews: WikinewsSnapshot = { query, fetchedAt:new Date().toISOString(), article:{ pageId:hit.pageid, title:hit.title, url:`https://en.wikinews.org/?curid=${hit.pageid}`, extract } };
         // Preserve the exact reported subject; no model-generated allegation or embellished title.
         const idea: VideoIdea = { id:1,title:hit.title,hook:'',summary:'',whyItWillWork:'Related to a sampled video; interest is not guaranteed.',targetEmotion:'Curiosity',viralScore:0,estimatedCTR:'Unknown',estimatedRetention:'Unknown',competition:'Medium',difficulty:'Medium',estimatedDuration:'To be determined from available evidence',thumbnailConcept:'A factual visual related to the article',thumbnailText:'',searchKeywords:terms(hit.title).slice(0,5),targetAudience:'Documentary viewers',seriesPotential:0,contentGapUsed:'',risks:['Sources may be incomplete or inaccurate; verify independently.'],nextPossibleVideos:[],inspiredByVideos:[(research.videos ?? []).indexOf(video)+1] };
-        return {idea,ideas:{ideas:[idea],topIdeas:[]},video,wikipedia:wiki,wikinews};
+        candidatesFound.push({idea,ideas:{ideas:[idea],topIdeas:[]},video,wikipedia:wiki,wikinews});
+        if (candidatesFound.length >= limit) return candidatesFound;
       } catch (e) { lastConnectivityError = e instanceof Error ? e : undefined; }
     }
   }
+  if (candidatesFound.length) return candidatesFound;
   if (lastConnectivityError && /bog‘lanib bo‘lmadi/.test(lastConnectivityError.message)) throw lastConnectivityError;
   throw new Error('Wikinews va Wikipedia’da shu video mavzulariga yetarlicha mos maqola topilmadi. Taxminiy g‘oya yaratilmagan; boshqa mavzu bilan qayta urinib ko‘ring.');
+}
+
+/** Backward-compatible single-article lookup for callers that explicitly need one. */
+export async function findSourcedIdea(research: ResearchResult, fetcher: typeof fetch = fetch): Promise<SourcedIdea> {
+  return (await findSourcedCandidates(research,fetcher,1))[0]!;
 }

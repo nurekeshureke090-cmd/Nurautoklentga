@@ -106,11 +106,35 @@
     });
   }
   async function closeVoicePanel(panel) {
-    const close = [...panel.querySelectorAll('button, [role="button"]')].filter(visible)
-      .find(el => /^(close|close speaker settings|закрыть)$/i.test((el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim()));
+    // The heading and close control can be siblings of the search/content wrapper.
+    // Search only nearby ancestors that still contain this panel, never the whole page.
+    let scope = panel, close = null;
+    for (let level = 0; scope && scope !== document.body && level < 4 && !close; level++, scope = scope.parentElement) {
+      close = [...scope.querySelectorAll('button, [role="button"]')].filter(visible).find(el => {
+        const labels = [el.getAttribute('aria-label'), el.getAttribute('title'), el.textContent];
+        return labels.some(value => /^(close|close speaker settings|close panel|закрыть)$/i.test((value || '').trim()));
+      });
+    }
+    if (!close) {
+      // Some catalog versions expose a bare × icon without an accessible label.
+      // Only use a unique icon adjacent to the Speaker settings heading.
+      const heading = [...panel.querySelectorAll('*')].filter(visible).find(el =>
+        (el.textContent || '').trim().toLowerCase() === 'speaker settings' && !el.children.length);
+      let header = heading?.parentElement;
+      for (let level = 0; header && header !== document.body && level < 2 && !close; level++, header = header.parentElement) {
+        const icons = [...header.querySelectorAll('button, [role="button"]')].filter(visible).filter(el =>
+          /^[×✕✖]$/.test((el.textContent || '').trim()));
+        if (icons.length === 1) close = icons[0];
+      }
+    }
     if (close) close.click();
-    else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    await sleep(500);
+    for (let i = 0; i < 8 && voicePanel(); i++) await sleep(250);
+    if (voicePanel()) {
+      // Dispatch on the focused element so frameworks listening on the overlay receive it.
+      (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+      for (let i = 0; i < 8 && voicePanel(); i++) await sleep(250);
+    }
+    // Do not generate while any recognizable speaker panel remains visible.
     return !voicePanel();
   }
   // Fixed diagnostic codes only; never include speech text, page content or account data.

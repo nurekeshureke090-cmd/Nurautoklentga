@@ -27,6 +27,7 @@ export interface StudioWork {
   research?: ResearchResult;
   researchProvider?: 'niche' | 'channel' | 'mcp' | 'mcp-niche';
   marketEvidence?: { days: number; publishedAfter: string; publishedBefore: string; channelCount: number; averageChannelViews: number; topicQuery?: string; topicVideos?: NonNullable<ResearchResult['videos']> };
+  topicSearch?: { query: string; videos: NonNullable<ResearchResult['videos']>; error?: string };
   analysis?: AIAnalysisResponse;
   ideas?: VideoIdeasResponse;
   idea?: VideoIdea;
@@ -145,7 +146,7 @@ export function studioWorkForNewVoice(work: StudioWork, id: string): StudioWork 
     ...newStudioWork(id, work.voice, work.style),
     niche: work.niche, durationMinutes: work.durationMinutes, secondsPerShot: work.secondsPerShot,
     vaultThesis: work.vaultThesis, vaultSources: work.vaultSources, vaultEvidence: work.vaultEvidence,
-    research: work.research, researchProvider: work.researchProvider, marketEvidence: work.marketEvidence,
+    research: work.research, researchProvider: work.researchProvider, marketEvidence: work.marketEvidence, topicSearch: work.topicSearch,
     analysis: work.analysis, ideas: work.ideas, idea: work.idea, script: work.script, scriptWikipedia: work.scriptWikipedia,
     filmLook: work.filmLook, wordSync: work.wordSync,
   };
@@ -158,7 +159,7 @@ export function studioWorkForNewScript(work: StudioWork, id: string): StudioWork
     ...newStudioWork(id, work.voice, work.style),
     niche: work.niche, durationMinutes: work.durationMinutes, secondsPerShot: work.secondsPerShot,
     vaultThesis: work.vaultThesis, vaultSources: work.vaultSources, vaultEvidence: work.vaultEvidence,
-    research: work.research, researchProvider: work.researchProvider, marketEvidence: work.marketEvidence,
+    research: work.research, researchProvider: work.researchProvider, marketEvidence: work.marketEvidence, topicSearch: work.topicSearch,
     analysis: work.analysis, ideas: work.ideas, idea: work.idea,
     filmLook: work.filmLook, wordSync: work.wordSync,
   };
