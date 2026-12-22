@@ -128,6 +128,8 @@ export interface ResearchResult {
   vaultDirection?: { thesis: string; sources: string[]; evidence?: string };
   /** Fetched Wikipedia excerpts are context, not independently verified facts. */
   wikipedia?: import('@/lib/wikipedia-sources').WikipediaSnapshot;
+  /** Reference video used to pick this idea's topic; not factual verification. */
+  competitorIdea?: import('@/lib/documentary-idea').CompetitorIdeaReference;
   /** Source snapshot for the selected exact Wikinews headline. */
   wikinews?: import('@/lib/sourced-idea').WikinewsSnapshot;
   sampling?: { mode?: 'date-window' | 'reference-channels-latest'; days: number; publishedAfter: string; publishedBefore: string; channelCount: number };
