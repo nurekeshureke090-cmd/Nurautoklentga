@@ -104,7 +104,7 @@ export class ScriptController {
         stack: error instanceof Error ? error.stack : undefined,
       });
 
-      if (error instanceof Error && error.message === 'WIKIPEDIA_INSUFFICIENT_EVIDENCE') { res.status(422).json({ success: false, message: 'Wikipedia maqolalarida aynan tanlangan voqea uchun yetarli dalil yo‘q. Umumiy yoki to‘qima ssenariy yaratilmadi.' }); return; }
+      if (error instanceof Error && error.message === 'WIKIPEDIA_INSUFFICIENT_EVIDENCE') { res.status(422).json({ success: false, message: 'Olingan maqolalarda aynan tanlangan voqea uchun yetarli dalil yo‘q. Umumiy yoki to‘qima ssenariy yaratilmadi.' }); return; }
       if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
       if (error instanceof AIProviderTimeout) { res.status(504).json({ success: false, code: 'AI_PROVIDER_TIMEOUT', message: error.message }); return; }
       if (error instanceof ZodError) {

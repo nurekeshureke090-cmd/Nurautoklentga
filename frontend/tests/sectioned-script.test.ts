@@ -88,3 +88,9 @@ test('a repeated or stage-directed Wiki section stops before it overwrites saved
   assert.equal(calls, 2); assert.equal(saved.length, 1);
   assert.match(saved[0]!.structure[0]!.audio, /term0/);
 });
+
+test('narration rejects meta commentary addressed to the user about provided excerpts', async () => {
+  const { narrationQualityIssues } = await import('../src/lib/sectioned-script');
+  assert.ok(narrationQualityIssues('Based on the provided excerpts, we cannot confirm what happened.').length);
+  assert.equal(narrationQualityIssues('The fire spread through London in the early hours of Sunday.').length,0);
+});

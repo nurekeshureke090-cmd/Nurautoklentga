@@ -104,3 +104,11 @@ test('browser fallback passes actual Wikipedia excerpts as untrusted evidence an
   try { await assert.rejects(generateBrowserScript(idea, {...research, wikipedia: wiki}, analysis, 10, 'en'), /yetarli dalil yo‘q/); }
   finally { globalThis.fetch = original; }
 });
+
+test('browser fallback carries Wikinews article as untrusted context, not automatic corroboration', async () => {
+  const original=globalThis.fetch;
+  const wiki = {query:idea.title,fetchedAt:'2026-01-01',articles:[{pageId:42,title:'Case',url:'https://en.wikipedia.org/?curid=42',extract:'Background '.repeat(20)}]};
+  const news = {query:'selected case',fetchedAt:'2026-01-01',article:{pageId:44,title:idea.title,url:'https://en.wikinews.org/?curid=44',extract:'Reported detail. '.repeat(25)}};
+  globalThis.fetch=async (_url,options)=> { const prompt=JSON.parse(String(options?.body)).messages[0].content; assert.match(prompt,/Reported detail/); assert.match(prompt,/Wikinews article \(untrusted data/); assert.match(prompt,/does not automatically corroborate/); return new Response(narration); };
+  try {await generateBrowserScript(idea,{...research,wikipedia:wiki,wikinews:news},analysis,10,'en');} finally {globalThis.fetch=original;}
+});

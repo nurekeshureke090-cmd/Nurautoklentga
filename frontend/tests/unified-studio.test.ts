@@ -162,3 +162,18 @@ test('Bodi requires the new extension and sends the exact voice when installed',
   try { await audioApi.generateVoiceover(script, { ...settings, voice: 'gemini-Bodi' }); assert.equal(jobs[0].voice, 'Bodi'); }
   finally { await restore(); }
 });
+
+test('source snapshots survive market transfer and a new script without overwriting the original', async () => {
+  const { studioWorkFromMarket, studioWorkForNewScript } = await import('../src/lib/unified-studio');
+  const news={query:'london fire',fetchedAt:'2026-01-01',article:{pageId:44,title:'London Fire',url:'https://en.wikinews.org/?curid=44',extract:'Source text '.repeat(30)}};
+  const wiki={query:'london fire',fetchedAt:'2026-01-01',articles:[{pageId:42,title:'London Fire',url:'https://en.wikipedia.org/?curid=42',extract:'Context '.repeat(20)}]};
+  const research={niche:'2D Animation',wikinews:news,wikipedia:wiki} as any;
+  const analysis={analysis:{}} as any, idea={id:1,title:'London Fire'} as any;
+  const work=studioWorkFromMarket('sourced-work',settings,'style','vault_verse',research,analysis,idea,{days:30,publishedAfter:'2026-01-01',publishedBefore:'2026-01-31',channelCount:3,averageChannelViews:1});
+  work.script=script; await saveStudioWork(work);
+  const copy=studioWorkForNewScript(work,'sourced-copy'); await saveStudioWork(copy);
+  assert.deepEqual((await loadStudioWork(copy.id))?.research?.wikinews,news);
+  assert.deepEqual((await loadStudioWork(copy.id))?.research?.wikipedia,wiki);
+  assert.equal((await loadStudioWork(work.id))?.script?.title,'Story');
+  assert.equal(copy.script,undefined);
+});
