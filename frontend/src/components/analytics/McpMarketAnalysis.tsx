@@ -6,7 +6,9 @@ import { aiApi, videoIdeasApi, setYouTubeConnected } from '@/lib/api';
 import { cancelLocalAI } from '@/lib/local-ai';
 import { googleClientId, startGoogleOAuth } from '@/lib/youtube/oauth';
 import { defaultFlowStyleForNiche } from '@/lib/flow-extension';
-import { studioWorkFromMarket, saveStudioWork } from '@/lib/unified-studio';
+import { studioWorkFromMarket, saveStudioWork, restoreStudioWorkIfMissing } from '@/lib/unified-studio';
+import { manualTitleWork } from '@/lib/manual-topic';
+import ManualTopicEntry from '@/components/studio/ManualTopicEntry';
 import { newRobloxWork, saveRobloxWork } from '@/lib/roblox/work';
 import { streamCompetitorResearch, validateTopicVideos, composioYouTube, connectComposioWithConsent, type YouTubeProvider, type CompetitorAnalysis, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
 import MarketVideoGrid from './MarketVideoGrid';
@@ -153,6 +155,17 @@ export default function McpMarketAnalysis() {
       router.push(`/dashboard/studio?work=${encodeURIComponent(work.id)}`);
     } catch (e) { setError(e instanceof Error ? e.message : 'Tadqiqotni saqlab bo‘lmadi.'); active.current=false; setBusy(false); }
   };
+  const startManualTitle = async (title: string) => {
+    if (active.current) throw new Error('Avval joriy ish tugashini kuting.');
+    if (niche === 'roblox' || niche === 'alien_dance') throw new Error('Bu yo‘nalish uchun alohida ish joyidan foydalaning.');
+    active.current = true; setBusy(true); setError('');
+    try {
+      const voice = { language: 'en' as const, voice: defaultGeminiVoiceId(niche), rate: 0, pitch: 0, volume: 0 };
+      const work = manualTitleWork(crypto.randomUUID(), voice, defaultFlowStyleForNiche(niche), niche, title);
+      if (!await restoreStudioWorkIfMissing(work)) throw new Error('Yangi ish saqlanmadi; mavjud ish almashtirilmadi.');
+      router.push(`/dashboard/studio?work=${encodeURIComponent(work.id)}`);
+    } finally { active.current = false; setBusy(false); }
+  };
   return <section className="card space-y-4" aria-label="Nisha va raqobatchilar tahlili">
     <div><p className="text-xs font-bold text-yellow-400">NISHA TAHLILI · YOUTUBE MARKETING MCP</p><h2 className="mt-1 text-lg font-bold text-white">Kanallarni solishtirish va video g‘oyalar</h2>
       <p className="mt-2 text-sm text-gray-300">2D Illustrated Documentary rejimida faqat sen tasdiqlagan uchta kanal — Faultline History, History in Minutes va Paper Billions — olinadi. Har birining ochiq yuklamalari tanlangan davr va davomiylik filtri bilan tekshiriladi; kanal statistikasi, Server AI bilan 6 tagacha transkript va thumbnail ko‘rib chiqilishi mumkin; lokal AI faqat video nomlarini oladi. Sana yoki davomiylik bo‘yicha tashqi qidiruv va boshqa kanal qo‘shish yo‘q.</p></div>
@@ -165,6 +178,7 @@ export default function McpMarketAnalysis() {
       <label className="text-xs text-gray-300">Video turi<select className="field-input mt-1 block" value={duration} disabled={busy} onChange={e=>setDuration(e.target.value as Duration)}><option value="medium">4–20 daqiqa (Shorts emas)</option><option value="long">20 daqiqadan uzun</option><option value="any">Barcha davomiyliklar, jumladan Shorts</option></select></label>
       <button type="button" className="btn btn-primary" disabled={busy} onClick={()=>void run()}>{data?.provider===provider && data.niche===niche && data.days===days && data.duration===duration && !data.idea?'Tahlilni davom ettirish':'Nishani tahlil qilish'}</button></div>
     <p className="text-xs text-gray-400">{provider === 'free' ? 'Bepul manba: ochiq YouTube sahifalaridan API kalitisiz o‘qiladi; xizmat cheklashi mumkin (YouTube.js). Layk soni qidiruvda yo‘q. ' : provider === 'shared' ? 'Umumiy sayt kaliti faqat ochiq YouTube qidiruvi uchun; shaxsiy sayt hisobi va server kvota himoyasi kerak, mehmon hisobi ishlamaydi. Saytning umumiy kvotasi sarflanadi. ' : provider === 'google' ? 'Google YouTube brauzer ruxsati kerak. ' : 'Composio orqali ulangan YouTube ruxsati kerak. '}Boshqa kanallarning yopiq analitikasi, CTR yoki tomosha davomiyligi olinmaydi. <Link className="text-yellow-300 underline" href="/dashboard/youtube">YouTube sozlamalari</Link>{provider === 'google' && <> · <button type="button" className="text-yellow-300 underline" disabled={busy} onClick={connect}>Google ruxsatini ulash</button></>}</p>
+    {niche !== 'roblox' && niche !== 'alien_dance' ? <ManualTopicEntry disabled={busy} onContinue={startManualTitle}/> : <p className="text-xs text-gray-400">Bu yo‘nalish alohida ish joyidan foydalanadi; qo‘lda sarlavha kiritish u yerda mavjud imkoniyatlarga bog‘liq.</p>}
     {niche === 'vault_verse' && <p className="text-xs text-gray-400">2D rejimida ham davr va video turi filtri ishlaydi. Faqat @FaultlineHistory-t5l, @HistoryInMinsYT va @PaperBillionsTV kanallari raqobatchi sifatida tekshiriladi; g‘oya mavzusi alohida butun YouTube qidiruviga yuboriladi. Qidiruv hajmi noma’lum. {aiMode === 'local' ? 'Lokal AI faqat birinchi 8 ta video nomidan foydalanadi; transkript va rasmlarni ko‘rmaydi.' : 'AI matn transkriptlarini va mavjud bo‘lsa thumbnail rasmlarini ko‘rishi mumkin; bu to‘liq video kadrma-kadr tomosha qilish emas.'}</p>}
     {stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}{busy && aiMode === 'local' && stage.startsWith('Lokal') && <button type="button" className="btn btn-secondary btn-sm" onClick={cancelLocalAI}>Lokal AI’ni bekor qilish</button>}{error && <p role="alert" className="text-sm text-red-300">{error}</p>}
     {error && data?.market?.research && !data.idea && <div className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-4 space-y-2">

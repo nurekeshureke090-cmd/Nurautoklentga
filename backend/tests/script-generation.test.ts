@@ -220,3 +220,41 @@ test('quality repair is bounded and reaches both server and free prompts', async
     assert.equal(ScriptRequestSchema.safeParse({idea,research,analysis,qualityRepair:'arbitrary instruction'}).success,false);
   } finally {GeminiClient.prototype.generate=original;}
 });
+
+test('a manual title can generate a script without inventing a YouTube sample', async () => {
+  const original = GeminiClient.prototype.generate;
+  const oldGuest = process.env.GUEST_MODE; process.env.GUEST_MODE = 'true';
+  let aiCalls = 0;
+  GeminiClient.prototype.generate = async (_system: string, user: string, options?: any) => {
+    aiCalls++;
+    assert.match(user, /Title \(the authoritative TOPIC, not verified factual evidence\): My chosen historical topic/);
+    assert.match(user, /No market analysis or YouTube research was performed/);
+    assert.match(options.pollinationsPrompt.userPrompt, /No market analysis or YouTube research was performed/);
+    return { provider: 'pollinations' as const, text: narration };
+  };
+  const token = generateAccessToken({ userId: 1, email: 'guest@nurauto.local', googleId: 'guest-user' });
+  const server = createApp().listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  try {
+    const address = server.address(); assert.ok(address && typeof address !== 'string');
+    const base = `http://127.0.0.1:${address.port}/script`;
+    const post = (path: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    const ownIdea = { title: 'My chosen historical topic', hook: '', summary: '' };
+    const manual = { niche: 'Full History Documentaries', language: 'en', manualTopic: true, videoCount: 0, averageViews: 0, videos: [], competitors: [] };
+    const emptyAnalysis = { successfulPatterns: [], contentGaps: [], recommendedDirection: 'User supplied title' };
+    let response = await post('/generate', { idea: ownIdea, research: manual, analysis: emptyAnalysis });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal(((await response.json()) as any).data.script.title, ownIdea.title);
+    response = await post('/prepare', { idea: ownIdea, research: manual, analysis: emptyAnalysis, narration });
+    assert.equal(response.status, 200);
+    response = await post('/generate', { idea: ownIdea, research: { ...manual, manualTopic: undefined }, analysis: emptyAnalysis });
+    assert.equal(response.status, 400);
+    response = await post('/generate', { idea: ownIdea, research: { ...manual, videoCount: 1, videos: [{ title: 'unrelated', viewCount: 0 }] }, analysis: emptyAnalysis });
+    assert.equal(response.status, 400);
+    assert.equal(aiCalls, 1);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    GeminiClient.prototype.generate = original;
+    if (oldGuest === undefined) delete process.env.GUEST_MODE; else process.env.GUEST_MODE = oldGuest;
+  }
+});

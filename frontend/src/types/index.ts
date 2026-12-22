@@ -109,6 +109,8 @@ export interface CompetitorAnalysis {
 
 export interface ResearchResult {
   niche: string;
+  /** No YouTube market research was performed; title supplied by the user. */
+  manualTopic?: true;
   source?: 'channel';
   channelName?: string;
   channelId?: string;
