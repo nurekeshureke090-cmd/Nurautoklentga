@@ -86,6 +86,7 @@ export interface ResearchResult {
   videos: YouTubeVideo[];
   generatedAt: string;
   vaultDirection?: { thesis: string; sources: string[]; evidence?: string };
+  wikipedia?: { query: string; fetchedAt: string; articles: Array<{ pageId: number; title: string; url: string; extract: string }> };
   sampling?: { mode?: 'date-window' | 'reference-channels-latest'; days: number; publishedAfter: string; publishedBefore: string; channelCount: number };
   /** Free vidIQ-style metrics computed from public YouTube data. */
   insights?: NicheInsights;

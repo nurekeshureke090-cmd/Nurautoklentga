@@ -21,7 +21,7 @@ import { uz } from './translations';
 import { generateBrowserIdeas } from './pollinations-ideas';
 import { generateBrowserAnalysis } from './pollinations-analysis';
 import { generateBrowserScript } from './pollinations-script';
-import { scriptSectionPlan, previousScriptNarration, combineScriptSections, type ScriptSection } from './sectioned-script';
+import { scriptSectionPlan, previousScriptNarration, combineScriptSections, narrationQualityIssues, type ScriptSection } from './sectioned-script';
 import { researchNicheId } from './research-niche';
 import { fetchChannelInsight, fetchTranscript, testYouTubeKey } from '@/lib/youtube/client';
 import { fetchMyChannel, fetchMyVideos, loadToken } from '@/lib/youtube/oauth';
@@ -813,7 +813,14 @@ export const scriptApi = {
       }
     };
     const plan = scriptSectionPlan(durationMinutes, research.niche);
-    if (!plan.length) return { script: await generateOne(durationMinutes) };
+    if (!plan.length) {
+      const script = await generateOne(durationMinutes);
+      if (research.wikipedia) {
+        const issues = narrationQualityIssues(script.structure.map(p => p.audio).join(' '));
+        if (issues.length) throw new Error(`${issues.join(' ')} Matn ovozga yuborilmadi.`);
+      }
+      return { script };
+    }
     const sections = [...(options?.resumeSections ?? [])];
     if (sections.length > plan.length || sections.some(s => !s?.structure?.some(p => p.audio?.trim()))) throw new Error('Saqlangan ssenariy qismlari yaroqsiz.');
     for (let i = sections.length; i < plan.length; i++) {
@@ -823,10 +830,15 @@ export const scriptApi = {
         const rate = researchNicheId(research.niche) === 'vault_verse' ? 120 : 156;
         const remainingTarget = Math.round((durationMinutes! * rate - previousWords) / (plan.length - i));
         const targetWords = Math.max(80, Math.min(900, remainingTarget));
-        sections.push(await generateOne(plan[i]!.minutes, {
+        const next = await generateOne(plan[i]!.minutes, {
           index: i + 1, count: plan.length, totalMinutes: durationMinutes!,
           targetWords, previousNarration: previousScriptNarration(sections),
-        }));
+        });
+        if (research.wikipedia) {
+          const issues = narrationQualityIssues(next.structure.map(p => p.audio).join(' '), previousScriptNarration(sections));
+          if (issues.length) throw new Error(`${issues.join(' ')} Matn ovozga yuborilmadi.`);
+        }
+        sections.push(next);
         await options?.onSection?.([...sections]);
       } catch (error) {
         const detail = error instanceof Error ? error.message : 'Xizmat javob bermadi.';

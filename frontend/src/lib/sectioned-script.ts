@@ -60,3 +60,22 @@ export function combineScriptSections(title: string, scripts: Script[], wpm: num
     metadata: { ...scripts[0]!.metadata, wordCount, estimatedWordsPerMinute: wpm, totalDuration: `${format(seconds)} (taxminiy)` },
   };
 }
+
+/** Conservative mechanical checks only; they cannot verify facts or semantic repetition. */
+export function narrationQualityIssues(narration: string, prior = ''): string[] {
+  const issues: string[] = [];
+  if (/\b(?:in 2d terms|(?:the |an? )?animation (?:zooms|shows|depicts)|(?:in|with) (?:a |an? )?(?:calm |slow |2d )?(?:corporate )?(?:process )?animation|imagine a diagram|(?:camera|scene) (?:zooms|cuts|pans))\b/i.test(narration)) {
+    issues.push('Ovoz matniga animatsiya yoki kadr ko‘rsatmasi aralashgan.');
+  }
+  const grams = (text: string) => {
+    const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    const out = new Set<string>();
+    for (let i = 0; i + 8 <= words.length; i++) out.add(words.slice(i, i + 8).join(' '));
+    return out;
+  };
+  const before = grams(prior), next = grams(narration);
+  let overlap = 0;
+  for (const phrase of next) if (before.has(phrase)) overlap++;
+  if (overlap >= 4 && next.size >= 20 && overlap / next.size >= 0.2) issues.push('Ssenariy qismi oldingi matnni sezilarli takrorlayapti.');
+  return issues;
+}

@@ -66,6 +66,16 @@ export interface ScriptResponse {
 // Zod schemas
 // zod v4: missing key "nonoptional" xatosi olmasligi uchun .optional() shart
 export const ScriptRequestSchema = VideoIdeaSchema.extend({
+  research: VideoIdeaSchema.shape.research.extend({
+    wikipedia: z.object({
+      query: z.string().min(3).max(200), fetchedAt: z.string().max(40),
+      articles: z.array(z.object({
+        pageId: z.number().int().positive().safe(), title: z.string().min(1).max(200),
+        url: z.string().max(100).regex(/^https:\/\/en\.wikipedia\.org\/\?curid=\d+$/),
+        extract: z.string().min(100).max(5500),
+      }).refine(a => a.url === `https://en.wikipedia.org/?curid=${a.pageId}`)).min(1).max(3),
+    }).optional(),
+  }),
   idea: z.object({ title: z.string().min(1).max(300) }).passthrough(),
   durationMinutes: z.number().min(1).max(20).optional(),
   section: z.object({

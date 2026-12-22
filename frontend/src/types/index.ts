@@ -126,6 +126,8 @@ export interface ResearchResult {
   competitors: CompetitorAnalysis[];
   generatedAt: string;
   vaultDirection?: { thesis: string; sources: string[]; evidence?: string };
+  /** Fetched Wikipedia excerpts are context, not independently verified facts. */
+  wikipedia?: import('@/lib/wikipedia-sources').WikipediaSnapshot;
   sampling?: { mode?: 'date-window' | 'reference-channels-latest'; days: number; publishedAfter: string; publishedBefore: string; channelCount: number };
   /** Free vidIQ-style metrics computed from public YouTube data. */
   insights?: NicheInsights;
