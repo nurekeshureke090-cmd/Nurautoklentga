@@ -1,8 +1,9 @@
 import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import { clientForRequest, gatewaySelection, GatewayError } from '../ai/experiential.client.js';
-import { hasTextAiKey } from '../ai/ai-keys.js';
+import { hasTextAiKey, resolveTextAiKey } from '../ai/ai-keys.js';
 import { ZodError } from 'zod';
 import { VideoIdeaService } from './video-ideas.service.js';
+import { CompetitorIdeaInput, generateCompetitorIdea } from './competitor-idea.js';
 import { GeminiClient, AIProviderTimeout } from '../ai/gemini.client.js';
 import { VideoIdeaSchema, type ResearchResult } from './video-ideas.types.js';
 import { logger } from '../../utils/logger.js';
@@ -17,6 +18,33 @@ const geminiClient = new GeminiClient({
 const videoIdeaService = new VideoIdeaService(geminiClient);
 
 export class VideoIdeaController {
+  competitorIdea: RequestHandler = async (req, res): Promise<void> => {
+    try {
+      if (!(req as any).user) { res.status(401).json({ success: false, message: 'Authentication required' }); return; }
+      const parsed = CompetitorIdeaInput.safeParse(req.body);
+      if (!parsed.success) { res.status(400).json({ success: false, message: 'Tadqiqot ma’lumotlari noto‘g‘ri formatda.' }); return; }
+      const input = parsed.data;
+      const selected = gatewaySelection(req);
+      if (!selected && !hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
+        res.status(503).json({ success: false, message: 'Matn AI xizmati sozlanmagan yoki o‘chirilgan. Sozlamalardagi AI kaliti va xizmat holatini tekshiring.' }); return;
+      }
+      const userId = (req as any).user?.id ?? (req as any).user?.userId;
+      const configuredClient = selected ? geminiClient : new GeminiClient({ apiKey: resolveTextAiKey(userId), model: process.env.MODEL || 'gemini-2.5-flash' });
+      const data = await generateCompetitorIdea(clientForRequest(req, configuredClient), input);
+      res.json({ success: true, data });
+    } catch (error) {
+      if (error instanceof GatewayError) { res.status(error.status).json({ success: false, message: error.message }); return; }
+      if (error instanceof AIProviderTimeout) { res.status(504).json({ success: false, message: error.message }); return; }
+      if (error instanceof ZodError) {
+        res.status(502).json({ success: false, message: 'AI javobi noto‘g‘ri formatda. Qayta urinib ko‘ring.' }); return;
+      }
+      const message = error instanceof Error ? error.message.toLowerCase() : '';
+      if (/quota|rate.limit|429|402|resource_exhausted/.test(message)) { res.status(429).json({ success: false, message: 'AI limiti tugagan yoki xizmat band. Biroz kuting yoki AI sozlamalarini tekshiring.' }); return; }
+      if (/api.?key|unauthenticated|permission.denied|\b401\b|\b403\b/.test(message)) { res.status(503).json({ success: false, message: 'AI xizmatiga ruxsat berilmadi. AI kalitini tekshiring.' }); return; }
+      res.status(502).json({ success: false, message: 'AI xizmati g‘oyani qaytara olmadi. AI sozlamalarini tekshirib qayta urinib ko‘ring; tadqiqot saqlanadi.' });
+    }
+  };
+
   scoreIdeas: RequestHandler = async (req, res): Promise<void> => {
     try {
       const data = VideoIdeaSchema.parse(req.body);

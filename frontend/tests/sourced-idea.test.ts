@@ -167,11 +167,10 @@ test('optional article matching attaches only a related source to the chosen ide
 
 test('competitor flow can generate without article access and persists its reference', async () => {
   const {createCompetitorIdea,optionalCompetitorArticles,attachCompetitorResearch}=await import('../src/lib/documentary-idea');
-  const ai:typeof fetch=async (url,init)=>{
-    assert.equal(url,'https://text.pollinations.ai/openai'); assert.equal(init?.credentials,'omit');
-    const prompt=JSON.parse(String(init?.body)).messages[0].content;
-    assert.match(prompt,/The Great London Fire Explained/);
-    return Response.json({choices:[{message:{content:JSON.stringify({sourceIndex:1,title:'London Fire: A City in Flames',hook:'How did the fire spread?',summary:'A look at the London fire.'})}}]});
+  const ai=async (input:any)=>{
+    assert.equal(input.videos[0].title,'The Great London Fire Explained');
+    assert.equal(input.retry,false);
+    return {sourceIndex:1,title:'London Fire: A City in Flames',hook:'How did the fire spread?',summary:'A look at the London fire.'};
   };
   const selected=await createCompetitorIdea(research,{recommendedDirection:'',successfulPatterns:[]} as any,'server',()=>{},ai);
   const articles=await optionalCompetitorArticles(research,selected,(async()=>{throw new Error('offline');}) as any);
@@ -182,11 +181,10 @@ test('competitor flow can generate without article access and persists its refer
 
 test('competitor idea gets one bounded retry when AI changes the subject', async () => {
   const {createCompetitorIdea}=await import('../src/lib/documentary-idea'); let calls=0;
-  const ai:typeof fetch=async (_url,init)=>{
-    calls++; const prompt=JSON.parse(String(init?.body)).messages[0].content;
-    if (calls===2) assert.match(prompt,/Previous answer was invalid/);
+  const ai=async (input:any)=>{
+    calls++; assert.equal(input.retry,calls===2);
     const title=calls===1?'A different company in Paris':'London Fire: A City in Flames';
-    return Response.json({choices:[{message:{content:JSON.stringify({sourceIndex:1,title,hook:'How did it happen?',summary:'The subject.'})}}]});
+    return {sourceIndex:1,title,hook:'How did it happen?',summary:'The subject.'};
   };
   const result=await createCompetitorIdea(research,{recommendedDirection:'',successfulPatterns:[]} as any,'server',()=>{},ai);
   assert.equal(result.idea.title,'London Fire: A City in Flames'); assert.equal(calls,2);

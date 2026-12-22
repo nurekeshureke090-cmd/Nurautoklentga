@@ -68,6 +68,7 @@ const videoIdeaController = new VideoIdeaController();
  *       400:
  *         description: Invalid request
  */
+router.post('/competitor', authenticate, videoIdeaController.competitorIdea);
 router.post('/generate', authenticate, videoIdeaController.generateIdeas);
 router.post('/score', authenticate, videoIdeaController.scoreIdeas);
 
