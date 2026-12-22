@@ -62,3 +62,55 @@ test('candidate review pages through unassigned images without issuing generatio
   assert.equal(second.find(e=>e.type==='CANDIDATE').base64,png(urls[12]!));
   assert.ok(!actions.includes('FLOW_SEND_TEXT'));
 });
+
+test('reuse a saved image only for an explicitly selected missing slot and keep all 73 originals', async () => {
+  const { reuseExistingFlowMedia } = await import('../src/lib/flow-missing');
+  const { buildFlowResults } = await import('../src/lib/flow-media-results');
+  const work = newStudioWork('reuse-images-test', voice, '');
+  work.prompts = Array.from({ length: 78 }, (_, i) => ({ id: `1-${i}`, prompt: `scene ${i + 1}`, mode: 'image' as const }));
+  work.media = work.prompts.slice(0, 73).map(p => media(p.id));
+  const originals = structuredClone(work.media);
+  await saveStudioWork(work);
+  for (let i = 73; i < 78; i++) work.media = reuseExistingFlowMedia(work, work.id, '1-0', `1-${i}`);
+  assert.equal(work.media.length, 78);
+  assert.deepEqual(work.media.slice(0, 73), originals);
+  assert.equal(work.media[73]?.base64, originals[0]?.base64);
+  assert.equal(work.media[77]?.base64, originals[0]?.base64);
+  assert.throws(() => reuseExistingFlowMedia(work, work.id, '1-0', '1-1'), /almashtirilmadi/);
+  assert.throws(() => reuseExistingFlowMedia(work, work.id, 'bad', '1-0'), /topilmadi/);
+  assert.throws(() => reuseExistingFlowMedia(work, 'wrong-project', '1-0', '1-1'), /o‘zgargan/);
+  const result = buildFlowResults(work.prompts, new Map(work.media.map(item => [item.id, item])), null);
+  assert.equal(result.totalImages, 78);
+  assert.equal(result.orderVerified, false);
+  assert.equal(result.images[0]?.shots?.[73], result.images[0]?.shots?.[0]);
+  await saveStudioWork(work);
+  assert.deepEqual((await loadStudioWork(work.id))?.media.slice(0, 73), originals);
+  // The completion path converts the media into ordered shots in a single durable write.
+  await saveStudioWork({ ...work, image: result, media: [] });
+  const completed = await loadStudioWork(work.id);
+  assert.equal(completed?.image?.totalImages, 78);
+  for (let i = 0; i < 73; i++) assert.equal(completed?.image?.images[0]?.shots?.[i], `data:image/png;base64,${originals[i]!.base64}`);
+  assert.equal(completed?.image?.images[0]?.shots?.[77], completed?.image?.images[0]?.shots?.[0]);
+});
+
+test('reuse preserves a saved data URL', async () => {
+  const { reuseExistingFlowMedia } = await import('../src/lib/flow-missing');
+  const { buildFlowResults } = await import('../src/lib/flow-media-results');
+  const work = newStudioWork('reuse-data-url', voice, '');
+  work.prompts = [{ id: '1-0', prompt: 'a', mode: 'image' }, { id: '1-1', prompt: 'b', mode: 'image' }];
+  work.media = [{ ...media('1-0'), base64: 'data:image/png;base64,YQ==' }];
+  const reused = reuseExistingFlowMedia(work, work.id, '1-0', '1-1');
+  assert.equal(reused[1]?.base64, work.media[0]?.base64);
+  assert.equal(buildFlowResults(work.prompts, new Map(reused.map(m => [m.id, m])), null).images[0]?.shots?.[1], work.media[0]?.base64);
+});
+
+test('reuse rejects missing, video and unsupported sources and never mutates the input', async () => {
+  const { reuseExistingFlowMedia } = await import('../src/lib/flow-missing');
+  const work = newStudioWork('reuse-invalid', voice, '');
+  work.prompts = [{ id: '1-0', prompt: 'a', mode: 'image' }, { id: '1-1', prompt: 'b', mode: 'image' }];
+  work.media = [{ id: '1-0', base64: 'YQ==', mimeType: 'image/png', isVideo: true }];
+  assert.throws(() => reuseExistingFlowMedia(work, work.id, '1-0', '1-1'), /topilmadi/);
+  work.media[0] = { ...work.media[0]!, isVideo: false, mimeType: 'text/html' };
+  assert.throws(() => reuseExistingFlowMedia(work, work.id, '1-0', '1-1'), /topilmadi/);
+  assert.equal(work.media.length, 1);
+});
