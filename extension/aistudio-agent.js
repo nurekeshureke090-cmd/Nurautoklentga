@@ -113,16 +113,19 @@
     await sleep(500);
     return !voicePanel();
   }
+  // Fixed diagnostic codes only; never include speech text, page content or account data.
+  let bodiFailure = '';
   async function selectBodi() {
+    bodiFailure = '';
     let found = voicePanel();
     if (!found) {
       const trigger = [...document.querySelectorAll('button, [role="combobox"], mat-select')].filter(visible)
         .find(el => /\bspeaker\s*\d+\s*[-–]/i.test(label(el)));
-      if (!trigger) return false;
+      if (!trigger) { bodiFailure = 'BODI-TRIGGER'; return false; }
       trigger.click();
       for (let i = 0; i < 20 && !(found = voicePanel()); i++) await sleep(250);
     }
-    if (!found) return false;
+    if (!found) { bodiFailure = 'BODI-PANEL'; return false; }
     const { panel, input } = found;
     if (!panelHasCurrentVoice(panel, 'Bodi')) {
       setValue(input, 'Bodi');
@@ -136,6 +139,8 @@
     }
     const verified = panelHasCurrentVoice(panel, 'Bodi');
     const closed = await closeVoicePanel(panel);
+    if (!verified) bodiFailure = 'BODI-CURRENT';
+    else if (!closed) bodiFailure = 'BODI-CLOSE';
     return verified && closed;
   }
 
@@ -224,7 +229,7 @@
     if (ready !== 'ok') return { ok: false, error: `AI Studio “Generate speech” sahifasi topilmadi. ${diagnostics()}` };
     await ensureSingleSpeaker();
     const voiceOk = await selectVoice(voice);
-    if (!voiceOk) return { ok: false, error: `AI Studio’da ${voice} ovozini tasdiqlab bo‘lmadi. ${voice === 'Bodi' ? 'AI Studio’da Speaker settings orqali Bodi ni qo‘lda tanlang va oynani yoping, so‘ng qayta urinib ko‘ring. ' : ''}Boshqa ovoz avtomatik ishlatilmadi.` };
+    if (!voiceOk) return { ok: false, error: `AI Studio’da ${voice} ovozini tasdiqlab bo‘lmadi. ${voice === 'Bodi' ? `Tekshiruv kodi: ${bodiFailure || 'BODI-UNKNOWN'}. ` : ''}Boshqa ovoz avtomatik ishlatilmadi.` };
     const { style: styleField, text: textField } = findFields();
     if (!textField) return { ok: false, error: `Matn maydoni topilmadi. ${diagnostics()}` };
     if (styleField && style) setValue(styleField, style);

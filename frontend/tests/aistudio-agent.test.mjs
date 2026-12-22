@@ -64,7 +64,7 @@ test('refuses to generate with an unverified wrong voice', async () => {
   assert.equal(a.clicks, 0);
 });
 
-function setupCatalog({ selected = 'Bodi', canSelect = true, canClose = true } = {}) {
+function setupCatalog({ selected = 'Bodi', canSelect = true, canClose = true, hasTrigger = true, hasPanel = true } = {}) {
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://aistudio.google.com/generate-speech', runScripts: 'outside-only' });
   const w = dom.window;
   w.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 100, height: 100 });
@@ -76,7 +76,9 @@ function setupCatalog({ selected = 'Bodi', canSelect = true, canClose = true } =
   w.document.body.innerHTML = '<textarea placeholder="start writing text"></textarea><button id="speaker">Speaker 1 - Fola</button><button id="run" disabled>Run</button>';
   const run = w.document.querySelector('#run');
   w.document.querySelector('textarea').addEventListener('input', e => { run.disabled = !e.target.value; });
+  if (!hasTrigger) w.document.querySelector('#speaker').textContent = 'Voice';
   w.document.querySelector('#speaker').addEventListener('click', () => {
+    if (!hasPanel) return;
     const panel = w.document.createElement('aside');
     panel.innerHTML = `<h2>Speaker settings</h2><button aria-label="Close">×</button><div><span>Current voice</span><span id="current">${selected}</span></div><input placeholder="Search 2,000+ voices"><section><div id="result"><span>Bodi</span><span>Quiet and intimate · Low pitch</span></div></section>`;
     if (canClose) panel.querySelector('button').addEventListener('click', () => panel.remove());
@@ -110,6 +112,24 @@ test('Bodi search hits alone or an unclosed panel do not authorize speech', asyn
     const result = await a.speak({ text: 'A true story.', voice: 'Bodi' });
     assert.equal(result.ok, false);
     assert.match(result.error, /Bodi/);
+    assert.equal(a.clicks, 0);
+  }
+});
+
+
+test('Bodi diagnostics identify the failure stage without leaking speech text', async () => {
+  const cases = [
+    [{ hasTrigger: false }, 'BODI-TRIGGER'],
+    [{ hasPanel: false }, 'BODI-PANEL'],
+    [{ selected: 'Lumi', canSelect: false }, 'BODI-CURRENT'],
+    [{ canClose: false }, 'BODI-CLOSE'],
+  ];
+  for (const [opts, code] of cases) {
+    const a = setupCatalog(opts);
+    const result = await a.speak({ text: 'A confidential narration.', voice: 'Bodi' });
+    assert.equal(result.ok, false);
+    assert.ok(result.error.includes(code));
+    assert.ok(!result.error.includes('confidential'));
     assert.equal(a.clicks, 0);
   }
 });

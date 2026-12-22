@@ -156,9 +156,9 @@ test('Bodi maps to itself instead of silently becoming a default voice', async (
 test('Bodi requires the new extension and sends the exact voice when installed', async () => {
   const jobs: any[] = [];
   let restore = fakeAiStudio(job => jobs.push(job));
-  try { await assert.rejects(() => audioApi.generateVoiceover(script, { ...settings, voice: 'gemini-Bodi' }), /v1\.15\.0/); assert.equal(jobs.length, 0); }
+  try { await assert.rejects(() => audioApi.generateVoiceover(script, { ...settings, voice: 'gemini-Bodi' }), /v1\.16\.0/); assert.equal(jobs.length, 0); }
   finally { await restore(); }
-  restore = fakeAiStudio(job => jobs.push(job), '1.15.0');
+  restore = fakeAiStudio(job => jobs.push(job), '1.16.0');
   try { await audioApi.generateVoiceover(script, { ...settings, voice: 'gemini-Bodi' }); assert.equal(jobs[0].voice, 'Bodi'); }
   finally { await restore(); }
 });
