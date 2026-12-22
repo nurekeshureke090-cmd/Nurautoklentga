@@ -4,6 +4,7 @@ import type { StickSelection, StudioSfxCue, StudioMotionClip } from './studio-ef
 import { STICKMAN_FLOW_STYLE, type FlowItem, type FlowMedia } from './flow-extension';
 import { researchNicheLabel } from './research-niche';
 import { narrationQualityIssues } from './sectioned-script';
+import type { StudioVisualMode } from './studio-visual-mode';
 
 /** A studio work item is independent of the existing pipeline and its media. */
 export interface StudioWork {
@@ -35,6 +36,8 @@ export interface StudioWork {
   script?: Script;
   audioParts: VoiceoverPart[];
   voiceover?: VoiceoverResponse;
+  /** Absent on older works: preserve their existing image workflow. */
+  visualMode?: StudioVisualMode;
   prompts?: FlowItem[];
   media: FlowMedia[];
   image?: ImageGenerationResponse;
@@ -143,7 +146,7 @@ export async function loadStudioWork(id: string): Promise<StudioWork | null> {
 }
 
 export function newStudioWork(id: string, voice: VoiceSettings, style: string): StudioWork {
-  return { id, updatedAt: Date.now(), niche: 'entire_history', durationMinutes: 5, secondsPerShot: 3.5, voice, style, audioParts: [], media: [], flowStarted: false };
+  return { id, updatedAt: Date.now(), niche: 'entire_history', durationMinutes: 5, secondsPerShot: 3.5, voice, style, audioParts: [], media: [], visualMode: 'images', flowStarted: false };
 }
 
 /** Explicitly create a separate image-generation work: never modify the original or send Flow. */

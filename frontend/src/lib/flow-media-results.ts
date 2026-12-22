@@ -16,7 +16,7 @@ export function buildFlowResults(
     const part = Number(match[1]);
     const shot = Number(match[2]);
     if (!Number.isSafeInteger(part) || part < 1 || !Number.isSafeInteger(shot)) return;
-    const mime = data.isVideo ? 'video/mp4' : (/^image\/(png|jpeg|webp|gif)$/i.test(data.mimeType) ? data.mimeType : 'image/png');
+    const mime = data.isVideo ? (/^video\/(mp4|webm)$/i.test(data.mimeType) ? data.mimeType : 'video/mp4') : (/^image\/(png|jpeg|webp|gif)$/i.test(data.mimeType) ? data.mimeType : 'image/png');
     const url = data.base64.startsWith('data:') ? data.base64 : `data:${mime};base64,${data.base64}`;
     sceneFrames[index] = url;
     const entries = groups.get(part) ?? [];

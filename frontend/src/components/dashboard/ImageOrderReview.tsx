@@ -36,8 +36,9 @@ export default function ImageOrderReview({ image, script, onChange, voiceoverOve
     const scenes = loadScenes(image.sceneProjectId);
     setSceneTexts(buildFramePromptList(scenes) === image.scenePromptList ? scenes.flatMap((scene) => scene.frames.map(() => scene.voiceText)) : null);
   }, [image.sceneProjectId, image.scenePromptList]);
+  const hasVideo = Boolean(slots?.some(slot => /^data:video\//i.test(slot.src) || slot.src.includes('/storage/videos/')));
   const autoMatch = async () => {
-    if (!slots || busy || disabled) return;
+    if (!slots || busy || disabled || hasVideo) return;
     const key = provider === 'groq' ? apiKeys.groqKey : apiKeys.geminiKey;
     if (!key.trim()) { setError(`Sozlamalarda ${provider === 'groq' ? 'Groq' : 'Gemini'} API kalitini kiriting.`); return; }
     try {
@@ -72,7 +73,8 @@ export default function ImageOrderReview({ image, script, onChange, voiceoverOve
     </div>
     <div className="space-y-2 rounded-lg border border-violet-500/30 p-3">
       <label className="mr-3 text-xs text-white">AI xizmati <select value={provider} disabled={busy || disabled} onChange={(event) => { setProvider(event.target.value as 'groq' | 'gemini'); descriptionCache.current.clear(); }} className="ml-2 rounded bg-black/40 p-2 text-white"><option value="groq">Groq</option><option value="gemini">Gemini</option></select></label>
-      <button type="button" className="btn btn-primary btn-sm" disabled={busy || disabled} onClick={autoMatch}>AI bilan ovozga moslab joylash</button>
+      <button type="button" className="btn btn-primary btn-sm" disabled={busy || disabled || hasVideo} onClick={autoMatch}>AI bilan ovozga moslab joylash</button>
+      {hasVideo && <p className="text-xs text-amber-200">Video kadrlar uchun AI moslash hozircha ishlamaydi. Kadrlarni qo‘lda tekshirib, tasdiqlang.</p>}
       {busy && <button type="button" className="btn btn-ghost btn-sm ml-2" onClick={() => abortRef.current?.abort()}>Bekor qilish</button>}
       {!busy && !disabled && beforeAI && image.orderMethod === 'ai' && <button type="button" className="btn btn-ghost btn-sm ml-2" onClick={() => { onChange(beforeAI); setBeforeAI(null); setProgress('Oldingi tartib tiklandi.'); }}>Oldingi tartibni tiklash</button>}
       <p className="text-xs text-[var(--text-secondary)]">Tanlangan xizmat API kaliti Sozlamalarda bo‘lishi kerak. Rasmlarning kichraytirilgan nusxalari va ovoz matni tanlangan xizmatga yuboriladi. Vaqtlar matn asosida taxmin qilinadi, so‘zma-so‘z emas.</p>
