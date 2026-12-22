@@ -32,7 +32,7 @@ test('shot planning measures all encoded chunks and rejects stale or incomplete 
 });
 
 /** Fake page + NurAuto extension (v1.14.0) that answers TTS_START like AI Studio would. */
-function fakeAiStudio(onJob: (msg: any) => void) {
+function fakeAiStudio(onJob: (msg: any) => void, version = '1.14.0') {
   const listeners = new Set<(e: any) => void>();
   const win: any = {
     location: { origin: 'https://site.test' },
@@ -46,7 +46,7 @@ function fakeAiStudio(onJob: (msg: any) => void) {
       send({ type: 'TTS_DONE' });
     },
   };
-  const doc: any = { querySelector: (sel: string) => (sel.includes('nurauto-flow-extension') ? { getAttribute: () => '1.14.0' } : null) };
+  const doc: any = { querySelector: (sel: string) => (sel.includes('nurauto-flow-extension') ? { getAttribute: () => version } : null) };
   (globalThis as any).window = win; (globalThis as any).document = doc;
   return async () => { await new Promise((r) => setTimeout(r, 20)); delete (globalThis as any).window; delete (globalThis as any).document; };
 }
@@ -143,4 +143,22 @@ test('review warns on short narration, missing title words and possible AI follo
   assert.ok(warnings.some(w => /savoli/.test(w)));
   assert.ok(warnings.some(w => /asosiy so‘zlar/.test(w)));
   assert.equal(work.script.structure[0]!.audio, text);
+});
+
+test('Bodi maps to itself instead of silently becoming a default voice', async () => {
+  const { toAiStudioVoiceId } = await import('../src/lib/api');
+  const { geminiVoiceName } = await import('../src/lib/gemini-tts');
+  assert.equal(toAiStudioVoiceId('gemini-Bodi'), 'gemini-Bodi');
+  assert.equal(geminiVoiceName('gemini-Bodi'), 'Bodi');
+});
+
+
+test('Bodi requires the new extension and sends the exact voice when installed', async () => {
+  const jobs: any[] = [];
+  let restore = fakeAiStudio(job => jobs.push(job));
+  try { await assert.rejects(() => audioApi.generateVoiceover(script, { ...settings, voice: 'gemini-Bodi' }), /v1\.15\.0/); assert.equal(jobs.length, 0); }
+  finally { await restore(); }
+  restore = fakeAiStudio(job => jobs.push(job), '1.15.0');
+  try { await audioApi.generateVoiceover(script, { ...settings, voice: 'gemini-Bodi' }); assert.equal(jobs[0].voice, 'Bodi'); }
+  finally { await restore(); }
 });

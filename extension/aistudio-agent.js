@@ -81,8 +81,67 @@
     if (opt && opt.getAttribute('aria-checked') !== 'true' && opt.getAttribute('aria-selected') !== 'true') { opt.click(); await sleep(600); }
   }
 
+  // New catalog: verify Bodi using the explicit "Current voice" field, never a search hit.
+  function voicePanel() {
+    const input = [...document.querySelectorAll('input')].filter(visible)
+      .find(el => /search.*voices/i.test(el.getAttribute('placeholder') || el.getAttribute('aria-label') || ''));
+    if (!input) return null;
+    let panel = input.parentElement;
+    while (panel && panel !== document.body) {
+      if (/speaker settings/i.test(panel.textContent || '') && /current voice/i.test(panel.textContent || '')) return { panel, input };
+      panel = panel.parentElement;
+    }
+    return null;
+  }
+  function panelHasCurrentVoice(panel, name) {
+    const fields = [...panel.querySelectorAll('*')].filter(visible).filter(el =>
+      (el.textContent || '').trim().toLowerCase() === 'current voice' && ![...el.children].some(child => (child.textContent || '').trim()));
+    return fields.some(field => {
+      let node = field.parentElement;
+      for (let i = 0; node && node !== panel && i < 4; i++, node = node.parentElement) {
+        const value = (node.textContent || '').replace(/\s+/g, ' ').trim();
+        if (value.length < 120 && value.toLowerCase().replace(/\s+/g, '') === `currentvoice${name.toLowerCase().replace(/\s+/g, '')}`) return true;
+      }
+      return false;
+    });
+  }
+  async function closeVoicePanel(panel) {
+    const close = [...panel.querySelectorAll('button, [role="button"]')].filter(visible)
+      .find(el => /^(close|close speaker settings|закрыть)$/i.test((el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim()));
+    if (close) close.click();
+    else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(500);
+    return !voicePanel();
+  }
+  async function selectBodi() {
+    let found = voicePanel();
+    if (!found) {
+      const trigger = [...document.querySelectorAll('button, [role="combobox"], mat-select')].filter(visible)
+        .find(el => /\bspeaker\s*\d+\s*[-–]/i.test(label(el)));
+      if (!trigger) return false;
+      trigger.click();
+      for (let i = 0; i < 20 && !(found = voicePanel()); i++) await sleep(250);
+    }
+    if (!found) return false;
+    const { panel, input } = found;
+    if (!panelHasCurrentVoice(panel, 'Bodi')) {
+      setValue(input, 'Bodi');
+      for (let i = 0; i < 20 && !panelHasCurrentVoice(panel, 'Bodi'); i++) {
+        await sleep(250);
+        const name = [...panel.querySelectorAll('*')].filter(visible).find(el =>
+          (el.textContent || '').trim() === 'Bodi' && !el.children.length &&
+          !/current voice/i.test(el.parentElement?.textContent || ''));
+        if (name) { name.click(); await sleep(500); break; }
+      }
+    }
+    const verified = panelHasCurrentVoice(panel, 'Bodi');
+    const closed = await closeVoicePanel(panel);
+    return verified && closed;
+  }
+
   /** Open the voice dropdown (the control currently showing a voice name) and pick `name`. */
   async function selectVoice(name) {
+    if (name === 'Bodi') return selectBodi();
     if (!name) return true;
     const current = [...document.querySelectorAll('mat-select, [role="combobox"], [role="listbox"], button, .mat-mdc-select')].filter(visible)
       .filter((el) => VOICES.some((v) => new RegExp(`\\b${v}\\b`).test(el.textContent || '')) && (el.textContent || '').length < 120);
@@ -165,7 +224,7 @@
     if (ready !== 'ok') return { ok: false, error: `AI Studio “Generate speech” sahifasi topilmadi. ${diagnostics()}` };
     await ensureSingleSpeaker();
     const voiceOk = await selectVoice(voice);
-    if (!voiceOk) return { ok: false, error: `AI Studio’da ${voice} ovozini tanlab bo‘lmadi. Ovozlar menyusini tekshiring; boshqa ovoz avtomatik ishlatilmadi.` };
+    if (!voiceOk) return { ok: false, error: `AI Studio’da ${voice} ovozini tasdiqlab bo‘lmadi. ${voice === 'Bodi' ? 'AI Studio’da Speaker settings orqali Bodi ni qo‘lda tanlang va oynani yoping, so‘ng qayta urinib ko‘ring. ' : ''}Boshqa ovoz avtomatik ishlatilmadi.` };
     const { style: styleField, text: textField } = findFields();
     if (!textField) return { ok: false, error: `Matn maydoni topilmadi. ${diagnostics()}` };
     if (styleField && style) setValue(styleField, style);

@@ -86,3 +86,7 @@ Chrome kengaytmasi 1.4.5 va bitta ochiq Flow oynasi kerak. Miniatyura bo‘limid
 ## 1.14.0: AI Studio yangi ovoz oynasi
 
 Kengaytma yangi «Create new dialog» oynasini ochishga urinadi va matnni to‘ldirgandan keyin Run faollashishini kutadi. Uslub uchun alohida matn maydoni topilmasa, uslub tashlab ketiladi — hech qachon o‘qiladigan matnga qo‘shilmaydi. Tanlangan ovoz topilmasa, boshqa ovoz bilan yashirincha davom etmaydi. Bu yangi interfeys haqiqiy Google AI Studio’da alohida sinovdan o‘tishi kerak. Oldin yaratilgan ovozlar avtomatik tuzatilmaydi; Studio’da ssenariydan yangi ovoz ishi ochib, ularni qayta yaratish mumkin.
+
+## 1.15.0: Bodi ovozi
+
+Studio ovoz ro‘yxatida Bodi mavjud. Kengaytma yangi Speaker settings oynasidagi “Current voice” qiymatini tekshiradi; tasdiqlay olmasa, boshqa ovoz bilan davom etmaydi. Kerak bo‘lsa AI Studio’da Bodi’ni qo‘lda tanlang. Google interfeysi o‘zgarishi mumkin: haqiqiy hisobda ishlashi alohida tekshirilishi kerak. Avval saqlangan ovozlar o‘zgarmaydi.

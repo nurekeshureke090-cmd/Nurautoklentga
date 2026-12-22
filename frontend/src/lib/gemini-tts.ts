@@ -102,6 +102,8 @@ export function geminiVoiceId(name: string): string {
 export function geminiVoiceName(voiceId: string, gender?: 'Male' | 'Female'): string {
   if (isGeminiVoice(voiceId)) {
     const name = voiceId.slice(GEMINI_VOICE_PREFIX.length);
+    // Bodi is an AI Studio catalog voice, not an asserted Gemini API voice.
+    if (name === 'Bodi') return name;
     if (GEMINI_VOICES.some((v) => v.name === name)) return name;
   }
   const female = gender === 'Female' || /(Aria|Emma|Jenny|Madina|Svetlana|Dariya|Elvira|Dalia|Sonia|Ava)/i.test(voiceId);

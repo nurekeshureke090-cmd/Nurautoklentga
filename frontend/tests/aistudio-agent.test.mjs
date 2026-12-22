@@ -63,3 +63,53 @@ test('refuses to generate with an unverified wrong voice', async () => {
   assert.match(result.error, /Achird/);
   assert.equal(a.clicks, 0);
 });
+
+function setupCatalog({ selected = 'Bodi', canSelect = true, canClose = true } = {}) {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://aistudio.google.com/generate-speech', runScripts: 'outside-only' });
+  const w = dom.window;
+  w.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 100, height: 100 });
+  w.CSS = { escape: s => s };
+  w.setTimeout = fn => { queueMicrotask(fn); return 1; };
+  w.fetch = async () => ({ ok: true, blob: async () => ({ type: 'audio/wav', arrayBuffer: async () => new Uint8Array(3000).buffer }) });
+  let listener, clicks = 0;
+  w.chrome = { runtime: { onMessage: { addListener: fn => { listener = fn; } } } };
+  w.document.body.innerHTML = '<textarea placeholder="start writing text"></textarea><button id="speaker">Speaker 1 - Fola</button><button id="run" disabled>Run</button>';
+  const run = w.document.querySelector('#run');
+  w.document.querySelector('textarea').addEventListener('input', e => { run.disabled = !e.target.value; });
+  w.document.querySelector('#speaker').addEventListener('click', () => {
+    const panel = w.document.createElement('aside');
+    panel.innerHTML = `<h2>Speaker settings</h2><button aria-label="Close">×</button><div><span>Current voice</span><span id="current">${selected}</span></div><input placeholder="Search 2,000+ voices"><section><div id="result"><span>Bodi</span><span>Quiet and intimate · Low pitch</span></div></section>`;
+    if (canClose) panel.querySelector('button').addEventListener('click', () => panel.remove());
+    if (canSelect) panel.querySelector('#result').addEventListener('click', () => { panel.querySelector('#current').textContent = 'Bodi'; });
+    w.document.body.appendChild(panel);
+  });
+  run.addEventListener('click', () => { clicks++; const audio = w.document.createElement('audio'); audio.src = 'blob:generated'; w.document.body.appendChild(audio); });
+  w.eval(source);
+  return { document: w.document, get clicks() { return clicks; }, speak: message => new Promise(resolve => listener({ type: 'AISTUDIO_SPEAK', ...message }, {}, resolve)) };
+}
+
+test('new voice catalog verifies already selected Bodi and closes the panel before Run', async () => {
+  const a = setupCatalog();
+  const result = await a.speak({ text: 'A true story.', voice: 'Bodi' });
+  assert.equal(result.ok, true);
+  assert.equal(a.clicks, 1);
+  assert.equal(a.document.querySelector('aside'), null);
+  assert.equal(a.document.querySelector('textarea').value, 'A true story.');
+});
+
+test('new voice catalog searches for Bodi and confirms the actual current voice', async () => {
+  const a = setupCatalog({ selected: 'Lumi' });
+  const result = await a.speak({ text: 'A true story.', voice: 'Bodi' });
+  assert.equal(result.ok, true);
+  assert.equal(a.clicks, 1);
+});
+
+test('Bodi search hits alone or an unclosed panel do not authorize speech', async () => {
+  for (const opts of [{ selected: 'Lumi', canSelect: false }, { selected: 'Bodi', canClose: false }]) {
+    const a = setupCatalog(opts);
+    const result = await a.speak({ text: 'A true story.', voice: 'Bodi' });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /Bodi/);
+    assert.equal(a.clicks, 0);
+  }
+});
