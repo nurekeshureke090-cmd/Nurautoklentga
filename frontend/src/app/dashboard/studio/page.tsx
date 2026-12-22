@@ -15,7 +15,7 @@ import StudioUpload from '@/components/studio/StudioUpload';
 import ExperientialSettings from '@/components/ai/ExperientialSettings';
 import StudioThumbnail from '@/components/studio/StudioThumbnail';
 import StudioFlowResume from '@/components/studio/StudioFlowResume';
-import { appendMissingFlowMedia } from '@/lib/flow-missing';
+import { appendMissingFlowMedia, reuseExistingFlowMedia } from '@/lib/flow-missing';
 import StudioVeoIntro from '@/components/studio/StudioVeoIntro';
 import { placeIntroClips } from '@/lib/veo-intro';
 import { transcribeWords } from '@/lib/word-sync';
@@ -581,6 +581,10 @@ export default function UnifiedStudioPage() {
           const current = workRef.current;
           if (!current) throw new Error('Loyiha o‘zgargan. Avvalgi rasmlar saqlangan.');
           await update({ media: appendMissingFlowMedia(current, work.id, items) });
+        }} onReuse={async (sourceId, targetId) => {
+          const current = workRef.current;
+          if (!current) throw new Error('Loyiha o‘zgargan. Avvalgi rasmlar saqlangan.');
+          await update({ media: reuseExistingFlowMedia(current, work.id, sourceId, targetId) });
         }} onComplete={async () => { if (workRef.current?.id !== work.id) throw new Error('Loyiha o‘zgargan.'); await recoverImages(); }}/>
         {work.flowStarted && !work.image && work.media.length < work.prompts.length && <label className="block text-xs text-gray-300">Flow oynasidan saqlangan yetishmayotgan rasmlarni qo‘shish ({work.prompts.length - work.media.length} ta kerak)<input className={field} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple disabled={!!busy || !!storageError} onChange={e => { void importMissing(Array.from(e.target.files ?? [])); e.target.value = ''; }}/><span className="mt-1 block">Rasmlarni faqat yetishmayotganlari bo‘lsa qo‘shing; joylashuvi keyin AI bilan tekshiriladi.</span></label>}
         {work.flowStarted && !work.image && work.media.length === work.prompts.length && <button className="btn btn-secondary" disabled={!!busy || !!storageError} onClick={() => void recoverImages()}>Saqlangan rasmlarni tiklash</button>}
