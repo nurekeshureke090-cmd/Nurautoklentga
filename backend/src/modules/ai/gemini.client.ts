@@ -475,6 +475,7 @@ export interface GenerateOptions {
   retryRateLimit?: boolean;
   /** Optional image inputs for Gemini multimodal analysis. Text-only fallbacks do not receive them. */
   images?: Array<{ mimeType: 'image/jpeg' | 'image/png' | 'image/webp'; data: string }>;
+  allowPollinations?: boolean;
   pollinationsPrompt?: { systemPrompt: string; userPrompt: string; maxOutputTokens?: number; plainText?: boolean };
 }
 
@@ -699,7 +700,10 @@ export class GeminiClient {
 
       // 3) FREE_AI_URL (OpenRouter/Cerebras/Mistral/GitHub Models … — OpenAI-mos)
       try {
-        const free = await freeOpenAiChat(systemPrompt, fallbackUserPrompt, { ...fallbackOpts, timeoutMs: budget() });
+        const freeUrl = resolveFreeAi(process.env.FREE_AI_URL, process.env.FREE_AI_MODEL, process.env.CLOUDFLARE_ACCOUNT_ID).url;
+        let isPollinationsUrl = false;
+        try { const host = new URL(freeUrl).hostname.toLowerCase(); isPollinationsUrl = host === 'pollinations.ai' || host.endsWith('.pollinations.ai'); } catch { /* no valid custom URL */ }
+        const free = options.allowPollinations === false && isPollinationsUrl ? null : await freeOpenAiChat(systemPrompt, fallbackUserPrompt, { ...fallbackOpts, timeoutMs: budget() });
         if (free) return free;
       } catch (freeError) {
         if (isProviderTimeout(freeError)) throw new AIProviderTimeout();
@@ -709,7 +713,7 @@ export class GeminiClient {
       }
 
       // 4) Oxirgi zaxira: Pollinations (kalitsiz)
-      if (options.pollinationsPrompt || reason.includes('GEMINI_API_KEY') || reason.includes('not configured') || shouldFallbackToGroq(error)) {
+      if (options.allowPollinations !== false && (options.pollinationsPrompt || reason.includes('GEMINI_API_KEY') || reason.includes('not configured') || shouldFallbackToGroq(error))) {
         logger.warn('Bepul Pollinations matn zaxirasi ishlatiladi');
         const compact = options.pollinationsPrompt;
         return pollinationsText(compact?.systemPrompt ?? systemPrompt, compact?.userPrompt ?? userPrompt, {

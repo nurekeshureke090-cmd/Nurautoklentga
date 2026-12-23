@@ -1,8 +1,8 @@
-// Keyless Pollinations-driven story engine for the 2D horror studio:
+// Provider-selected story engine for the 2D horror studio:
 // ideas -> outline -> single-narrator voiceover script -> Roman captions.
 import { HORROR_SUBGENRES } from './types';
 import type { HorrorBeat, HorrorFormat, HorrorIdea, HorrorLanguage, HorrorSubgenre } from './types';
-import { askJson, askText } from './pollinations';
+import type { HorrorTextAI } from './text-ai';
 
 export const WORDS_PER_MINUTE = 122;
 
@@ -49,7 +49,7 @@ export function entropySeed(): string {
 
 const str = (v: unknown, max = 300) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 
-export async function generateHorrorIdeas(language: HorrorLanguage, signal?: AbortSignal): Promise<HorrorIdea[]> {
+export async function generateHorrorIdeas(language: HorrorLanguage, ai: HorrorTextAI, signal?: AbortSignal): Promise<HorrorIdea[]> {
   const prompt = `You are a viral Indian horror-story showrunner. Invent exactly 10 brand-new, completely different horror story ideas set in India, one per sub-genre below. Write title, hook and twistHint in ${LANG_NAME[language]}.
 Sub-genres (use the key exactly):
 ${HORROR_SUBGENRES.map((g, i) => `${i + 1}. "${g}" = ${SUBGENRE_DESC[g]} -> format "${SERIES_SUBGENRES.includes(g) ? 'series' : 'film'}"`).join('\n')}
@@ -58,9 +58,9 @@ ${entropySeed()}
 Strict ban list (never use): ${BAN_PREMISES}. Also no gore, self-harm, suicide or child abuse: dread comes from mystery, Indian realism, folklore and an unforgettable twist.
 For each idea: "title" (2-4 catchy words), "hook" (one crisp scroll-stopping sentence for the first 5 seconds), "twistHint" (one short line on why viewers stay till the end, no spoiler).
 Return ONLY a JSON array of 10 objects: [{"subgenre":"urban_mystery","format":"film","title":"...","hook":"...","twistHint":"..."}, ...]`;
-  const raw = await askJson<unknown>(prompt, 2600, signal);
+  const raw = await ai.json<unknown>(prompt, 2600, signal);
   const arr = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw as Record<string, unknown>).find(Array.isArray) as unknown[] | undefined : undefined);
-  if (!arr) throw new Error('Pollinations g‘oyalarni qaytarmadi. Qayta urinib ko‘ring.');
+  if (!arr) throw new Error('Tanlangan AI g‘oyalarni qaytarmadi. Qayta urinib ko‘ring.');
   const byGenre = new Map<HorrorSubgenre, HorrorIdea>();
   const ban = /13th step|5th roti|third chair|3:17|haunted haveli|cursed doll|asylum/i;
   for (const item of arr) {
@@ -90,7 +90,7 @@ const COMMENT_BAIT: Record<HorrorLanguage, (n: number) => string> = {
 };
 const SEASON2: Record<HorrorLanguage, string> = { hi: 'SEASON 2 JALD AA RAHA HAI', en: 'SEASON 2 COMING SOON', uz: '2-MAVSUM TEZ ORADA' };
 
-export async function generateOutline(idea: HorrorIdea, format: HorrorFormat, minutes: number, language: HorrorLanguage, signal?: AbortSignal): Promise<HorrorBeat[]> {
+export async function generateOutline(idea: HorrorIdea, format: HorrorFormat, minutes: number, language: HorrorLanguage, ai: HorrorTextAI, signal?: AbortSignal): Promise<HorrorBeat[]> {
   const isSeries = format === 'series';
   const n = isSeries ? seriesPartCount(minutes) : FILM_BEATS.length;
   const labels = isSeries ? Array.from({ length: n }, (_, i) => `PART ${i + 1}`) : FILM_BEATS;
@@ -101,7 +101,7 @@ export async function generateOutline(idea: HorrorIdea, format: HorrorFormat, mi
 Total length ${minutes} minutes. ${structure}
 Each beat: 2-3 concrete sentences in ${LANG_NAME[language]} describing exactly what happens (specific Indian places, names, objects). The twist must be unpredictable and humane. Ban: ${BAN_PREMISES}. No gore, self-harm or suicide.
 Return ONLY a JSON array of ${n} objects: [{"label":"${labels[0]}","text":"..."}, ...] using these labels in order: ${labels.join(' | ')}`;
-  const raw = await askJson<unknown>(prompt, 1800, signal);
+  const raw = await ai.json<unknown>(prompt, 1800, signal);
   const arr = Array.isArray(raw) ? raw : [];
   const beats: HorrorBeat[] = [];
   for (const item of arr) {
@@ -111,7 +111,7 @@ Return ONLY a JSON array of ${n} objects: [{"label":"${labels[0]}","text":"..."}
     if (!text) continue;
     beats.push({ label: str(o.label, 60) || labels[beats.length] || `PART ${beats.length + 1}`, text });
   }
-  if (beats.length < Math.min(n, 3)) throw new Error('Pollinations syujet rejasini qaytarmadi. Qayta urinib ko‘ring.');
+  if (beats.length < Math.min(n, 3)) throw new Error('Tanlangan AI syujet rejasini qaytarmadi. Qayta urinib ko‘ring.');
   // Normalise labels to the expected sequence.
   return beats.slice(0, n).map((b, i) => ({ label: labels[i] ?? b.label, text: b.text }));
 }
@@ -143,7 +143,7 @@ function cleanScript(text: string, isSeries: boolean): string {
   return t.replace(/\n{3,}/g, '\n\n').trim();
 }
 
-export async function generateHorrorScript(idea: HorrorIdea, outline: HorrorBeat[], minutes: number, language: HorrorLanguage, signal?: AbortSignal): Promise<string> {
+export async function generateHorrorScript(idea: HorrorIdea, outline: HorrorBeat[], minutes: number, language: HorrorLanguage, ai: HorrorTextAI, signal?: AbortSignal): Promise<string> {
   const isSeries = idea.format === 'series' || (outline.length > 0 && /^PART\s*\d+/i.test(outline[0]!.label));
   const target = Math.round(minutes * WORDS_PER_MINUTE);
   const parts = isSeries ? outline.length : 0;
@@ -163,9 +163,9 @@ Outline:
 ${outline.map(b => `${b.label}: ${b.text}`).join('\n')}
 ${rules}`;
   const maxTokens = Math.min(7000, Math.max(1200, Math.ceil(target * (language === 'hi' ? 5 : 3) + 300)));
-  let script = cleanScript(await askText(prompt, maxTokens, signal), isSeries);
+  let script = cleanScript(await ai.text(prompt, maxTokens, signal), isSeries);
   if (countWords(scriptForVoice(script)) < target * 0.7) {
-    const more = await askText(`Here is a horror voiceover script that is too short (${countWords(scriptForVoice(script))} words; target ${target}).
+    const more = await ai.text(`Here is a horror voiceover script that is too short (${countWords(scriptForVoice(script))} words; target ${target}).
 Rewrite and EXTEND it into the full script of about ${target} words, keeping the same story, voice and structure, adding tactile sensory scenes and investigation beats before the twist.
 ${rules}
 
@@ -174,7 +174,7 @@ ${script}`, maxTokens, signal);
     const extended = cleanScript(more, isSeries);
     if (countWords(scriptForVoice(extended)) > countWords(scriptForVoice(script))) script = extended;
   }
-  if (!script || countWords(scriptForVoice(script)) < 30) throw new Error('Pollinations foydalanib bo‘ladigan ssenariy qaytarmadi. Qayta urinib ko‘ring.');
+  if (!script || countWords(scriptForVoice(script)) < 30) throw new Error('Tanlangan AI foydalanib bo‘ladigan ssenariy qaytarmadi. Qayta urinib ko‘ring.');
   return script;
 }
 
@@ -235,14 +235,14 @@ export function devanagariToRoman(text: string): string {
   return out;
 }
 
-export async function toRomanCaptions(script: string, language: HorrorLanguage, signal?: AbortSignal): Promise<string> {
+export async function toRomanCaptions(script: string, language: HorrorLanguage, ai: HorrorTextAI, signal?: AbortSignal): Promise<string> {
   if (language !== 'hi') return script;
   const lines = script.split(/\r?\n/);
   const payload = lines.map((l, i) => ({ i, t: PART_RE.test(l) ? '' : l })).filter(x => x.t.trim());
   try {
     const prompt = `Transliterate each Hindi (Devanagari) line below into clean, natural Roman Hinglish as Indians type it (e.g. "भूत" -> "bhoot", "है" -> "hai"). Do NOT translate and do NOT change meaning. Keep punctuation and ellipses. Return ONLY a JSON array of exactly ${payload.length} strings, in the same order, one per input line.
 ${JSON.stringify(payload.map(x => x.t))}`;
-    const out = await askJson<unknown>(prompt, Math.min(7000, 400 + script.length * 2), signal);
+    const out = await ai.json<unknown>(prompt, Math.min(7000, 400 + script.length * 2), signal);
     if (!Array.isArray(out) || out.length !== payload.length || !out.every(s => typeof s === 'string' && s.trim())) throw new Error('shape');
     const res = lines.slice();
     payload.forEach((x, k) => { res[x.i] = (out as string[])[k]!.replace(/[ऀ-ॿ]/g, ''); });

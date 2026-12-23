@@ -1,4 +1,4 @@
-/** Reference-inspired workflow. No requests are sent to Claude or any service. */
+/** Pure reference workflow, validation and prompt construction; no network requests here. */
 import type { ReferenceStoryboardShot } from './reference-storyboard';
 export type ReferenceProfile = 'landscape' | 'vertical';
 export type ReferenceLanguage = 'en' | 'hi' | 'uz';
@@ -22,7 +22,7 @@ export function newReferenceProject(id: string, profile: ReferenceProfile, langu
 export function parseReferenceIdeas(input: string): ReferenceIdea[] {
   if (!input.trim() || input.length > 30000) throw new Error('3–20 ta g‘oyani JSON shaklida kiriting.');
   let raw: unknown;
-  try { raw = JSON.parse(input.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); } catch { throw new Error('JSON noto‘g‘ri. Claude qaytargan JSON ro‘yxatini to‘liq kiriting.'); }
+  try { raw = JSON.parse(input.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); } catch { throw new Error('JSON noto‘g‘ri. G‘oyalar ro‘yxatini to‘liq kiriting.'); }
   if (!Array.isArray(raw) || raw.length < 3 || raw.length > 20) throw new Error('JSON ichida 3–20 ta g‘oya bo‘lishi kerak.');
   return raw.map(item => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('G‘oya formati noto‘g‘ri.');
