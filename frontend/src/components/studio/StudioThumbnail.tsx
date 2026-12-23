@@ -65,7 +65,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   const onFlow = () => {
     if (!thumb || work.thumbnailFlowStarted) return;
     if (!prompt.trim()) { setLocalError('Avval miniatyura promptini kiriting.'); return; }
-    if (!window.confirm('Flow’ga bitta miniatyura so‘rovi yuboriladi. Kvota yoki to‘lov sarflanishi mumkin. Davom etilsinmi?')) return;
+    if (!window.confirm('Flow’ga bitta miniatyura so‘rovi, video sarlavhasi va kiritilgan obyekt yuboriladi. Kvota yoki to‘lov sarflanishi mumkin. Davom etilsinmi?')) return;
     wrap('thumbnail-flow', async progress => {
       const edited = await saveEdits();
       progress('Flow Bridge tekshirilmoqda…');
@@ -77,7 +77,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       await update({ thumbnailFlowStarted: true });
       let mediaSaved = false;
       let pending: Promise<void> = Promise.resolve();
-      const { promise, cancel: stop } = runFlow([{ id: 'thumbnail-1', prompt: thumbnailPromptWithText(edited), mode: 'image' }], {
+      const { promise, cancel: stop } = runFlow([{ id: 'thumbnail-1', prompt: thumbnailPromptWithText(edited, { title: work.idea?.title || work.script?.title, subject }), mode: 'image' }], {
         onProgress: p => progress(p.message || 'Flow miniatyura rasmini yaratmoqda…'),
         onMedia: media => {
           if (media.id !== 'thumbnail-1' || media.isVideo || !media.base64 || (media.base64.startsWith('data:') && !/^data:image\/(png|jpeg|webp|gif);base64,/i.test(media.base64))) return;
@@ -123,14 +123,14 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   };
   const direct = () => {
     if (!thumb || !prompt.trim()) { setLocalError('Avval miniatyura promptini kiriting.'); return; }
-    if (!window.confirm('Prompt tashqi rasm xizmatiga yuboriladi. Kvota yoki xizmat cheklovi bo‘lishi mumkin. Davom etilsinmi?')) return;
+    if (!window.confirm('Prompt, video sarlavhasi va kiritilgan obyekt tashqi rasm xizmatiga yuboriladi. Kvota yoki xizmat cheklovi bo‘lishi mumkin. Davom etilsinmi?')) return;
     wrap('thumbnail-image', async progress => {
       const edited = await saveEdits(); const controller = new AbortController();
       let timedOut = false;
       const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 65000); cancel.current = () => controller.abort();
       try {
         progress('Miniatyura rasmi yaratilmoqda…');
-        const res = await fetch('/api/image-gen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: thumbnailPromptWithText(edited) }), signal: controller.signal });
+        const res = await fetch('/api/image-gen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: thumbnailPromptWithText(edited, { title: work.idea?.title || work.script?.title, subject }) }), signal: controller.signal });
         const json = await res.json().catch(() => null);
         if (!res.ok || !json?.success || !json.data?.imageUrl) throw new Error(json?.message || 'Rasm yaratilmadi.');
         await update(thumbnailWithImage(work, edited, json.data.imageUrl, json.data.provider || 'image'));
@@ -168,7 +168,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   return <section id="miniatyura" className="scroll-mt-20 space-y-4 rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6" aria-label="Miniatyura">
     <div><p className="text-xs font-bold text-yellow-400">MINIATYURA · SHU ISH JOYIDA</p><h2 className="mt-1 text-lg font-bold text-white">Video muqovasini tayyorlash</h2><p className="mt-1 text-sm text-gray-400">Konsept, rasm, matn va yuklab olish — shu yerda. Mavjud ish va boshqa bo‘limlardagi ma’lumotlar o‘zgarmaydi.</p></div>
     <label className="block text-xs text-gray-300">Asosiy qahramon yoki muhim obyekt (ixtiyoriy)<input className={field} value={subject} maxLength={300} disabled={disabled} onChange={e => setSubject(e.target.value)} onBlur={() => { if (!disabled && subject !== (work.thumbnailSubject ?? '')) void update({ thumbnailSubject: subject.trim().slice(0, 300) }).catch(() => {}); }} placeholder="Masalan: Jensen Huang, ko‘zoynak va qora kurtka"/></label>
-    <p className="text-xs text-gray-400">Konsept ssenariydagi qahramon va vaziyatga mos bo‘lishga harakat qiladi; AI xulosasi va tasvirni tekshiring. Da’volar tasdiqlangan fakt emas.</p>
+    <p className="text-xs text-gray-400">Video sarlavhasi va bu maydon yangi rasm so‘roviga ham qo‘shiladi: masalan, Coca-Cola mavzusida mahsulotning o‘zi va yorlig‘i so‘raladi. AI tasviri va yozuvini tekshiring; natija kafolatlanmaydi. Mavjud rasm o‘zgarmaydi.</p>
     {!thumb && notices}
     {!thumb ? <div className="space-y-3"><p className="text-sm text-gray-300">AI konsepti tayyorlashingiz yoki prompt va matnni o‘zingiz yozishingiz mumkin.</p><div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" disabled={disabled || !work.idea || !work.research || !work.analysis} onClick={concept}>AI konseptini yaratish</button><button type="button" className="btn btn-secondary" disabled={disabled} onClick={makeDraft}>Qo‘lda boshlash</button></div>{(!work.idea || !work.research || !work.analysis) && <p className="text-xs text-gray-400">AI konsept uchun g‘oya va tadqiqot kerak. Qo‘lda boshlash uchun ular shart emas.</p>}</div> : <>
       <p className="text-sm text-gray-300">{thumb.concept}</p>

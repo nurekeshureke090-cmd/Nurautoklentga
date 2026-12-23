@@ -1,0 +1,20 @@
+# Horror reference: first implementation stage
+
+Based on user-supplied REF_A / REF_C stills, contact sheets, the accompanying reference analysis and workflow documents. The original MP4s were not provided: motion, sound and exact timing cannot be independently verified from stills. Do not copy reference characters, frames, scripts or stories.
+
+- REF_A: desaturated blue-grey painted bedroom, textured fabric and walls, cold window light; expressive oval faces, eye highlights, brows, tears and detailed hands. Shot ideas include face close-ups, inserts, occlusion behind furniture and low-angle reveal.
+- REF_C: dim painted kitchen with amber practical light, cool light in the distance, restrained rim lighting and consistent stylized human figures. Contact sheets indicate close-up/reaction/reveal staging; the document reports gradual push-ins, but still frames alone cannot prove their motion.
+- Target is articulated 2D acting and visually consistent characters, not a slideshow, camera-only zoom, stickman or emoji puppet. Plan still-review and 3–5 second animated preview gates before full render.
+- User's documents specify 16:9 landscape without burned captions or 9:16 vertical with timed captions. Voice/script approval must precede audio ingestion and production. The two source clips are vertical; the user chooses their desired format and language.
+- Existing `/dashboard/horror` is a separate, older Canvas2D prototype. It has procedural shots and amplitude-driven mouth movement, but does not yet prove reference-quality acting, true word timing, shot-specific animated foregrounds, empty painted plates, audio mix or the requested full quality gate. Do not present it as the finished requested system.
+- The initial separate `/dashboard/horror/reference` route only stores user-selected format, topic, approved script and uploaded audio. It uses an explicitly manual Claude handoff, makes no model claims or network requests, and does not yet generate animation. Full renderer, approved preview, safe part-by-part exports, SFX/BGM and packaging remain future work.
+
+## Room test comparison (user requested a single 16:9 walking shot)
+
+Observations from the supplied REF_A/C contact sheets and documents, not from the unavailable source MP4s: nuanced human faces, brows, hands and layered hair; detailed clothing; cool/moonlight or warm motivated edge light; coded foregrounds and contact with the floor; strong staging and sometimes occlusion; sound and story-dependent acting. The separate reference analysis reports camera movement and loudness, but those claims cannot be confirmed from stills alone.
+
+First room test: 960x540, an original generated room with furniture baked into the plate (not a strictly empty/no-props plate), a simplified side-view puppet, approximate walking that can slide, one fixed camera, and mono synthetic steps/wind. It is not reference-quality and not a website feature.
+
+Second experimental room test (`tools/horror_sample/room_walk_v2.py`): 1280x720 preview, separate empty architectural plate, a code-drawn foreground table, modified stance timing that cancels body translation while the foot is planted, contact shadows, restrained cool fill/rim, dust, a slow 2D push-in, and synthesized stereo wind/drone/step impacts. The steps are scheduled at gait contacts; their subjective timing/quality still needs human review. Tests verify stance coordinates and audio/frame output; that is not a substitute for watching and listening.
+
+Still missing: reference-level facial anatomy and acting, natural joint deformations and feet in all poses, a real consistent front/side/three-quarter model sheet, richer lighting/occlusion and matched sound design, scene-specific blocking, approved story and user-supplied narration, audio-driven mouth and reaction timing, shot/preview approvals, part-by-part 1920x1080 production, measured loudness/peak mastering, thumbnail/SEO, and integration into the reference workflow. These are not implemented by the test video; do not render a full story on its basis or claim it passes the user's fidelity gate. The old first sample and all browser project data remain untouched.

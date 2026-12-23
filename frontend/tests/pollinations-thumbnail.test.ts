@@ -51,3 +51,19 @@ test('fallback requires explicit consent and never bypasses an experiential sele
     requests=[]; status='free'; saveGateway({enabled:true,key:'fake-key',model:'model-a'}); await assert.rejects(()=>run(true),/free provider unavailable/); assert.deepEqual(requests,['/backend/thumbnail/generate']); assert.equal(confirms,2);
   } finally { globalThis.fetch=old; for(const k of ['window','localStorage','sessionStorage']) Reflect.deleteProperty(globalThis,k); }
 });
+
+test('browser concept includes brand-specific direction only for the named topic', async () => {
+  const old = globalThis.fetch; const prompts: string[] = [];
+  globalThis.fetch = async (_url, options) => {
+    prompts.push(JSON.parse(String(options?.body)).messages[0].content);
+    return Response.json({ choices: [{ message: { content: '{"thumbnail":{"concept":"A concept","prompt":"A scene"}}' } }] });
+  };
+  try {
+    await generateBrowserThumbnail({ ...idea, title: 'The Entire History of Coca-Cola' });
+    await generateBrowserThumbnail(idea);
+    assert.match(prompts[0]!, /Coca-Cola contour bottle/);
+    assert.match(prompts[0]!, /red-and-white Coca-Cola label/);
+    assert.doesNotMatch(prompts[1]!, /Coca-Cola/);
+    assert.match(prompts[1]!, /brand or product named in the topic/);
+  } finally { globalThis.fetch = old; }
+});
