@@ -19,7 +19,7 @@ import StudioFlowManualMedia from '@/components/studio/StudioFlowManualMedia';
 import StudioVisualMode from '@/components/studio/StudioVisualMode';
 import ManualTopicEntry from '@/components/studio/ManualTopicEntry';
 import { manualTitleWork } from '@/lib/manual-topic';
-import { canStartImageFlow, studioVisualMode } from '@/lib/studio-visual-mode';
+import { canStartImageFlow, confirmHorrorImageFlow, studioVisualMode } from '@/lib/studio-visual-mode';
 import { appendExplicitFlowMedia } from '@/lib/flow-manual-media';
 import StudioEffects from '@/components/studio/StudioEffects';
 import { applyMotionClips, applyStickFigures, automaticStudioCues, planStudioSfx, retainedStudioFigures, type StudioSfxTrack } from '@/lib/studio-effects';
@@ -409,6 +409,7 @@ export default function UnifiedStudioPage() {
     if (!initial?.prompts?.length || !initial.script || initial.flowStarted || busy || matching || operation.current || storageError) return;
     if (!canStartImageFlow(initial.visualMode, initial.prompts)) { setError('Bu rejim uchun avtomatik Flow yuborish hozircha tayyor emas. Boshqa rejim avtomatik tanlanmadi.'); return; }
     if (initial.media.length) { setError('Saqlangan kadrlar bor. Ular almashtirilmasligi uchun yangi Flow ishi boshlanmadi.'); return; }
+    if (!confirmHorrorImageFlow(initial.niche, message => window.confirm(message))) return;
     operation.current = true;
     setBusy('flow'); setError('');
     try {
@@ -620,6 +621,7 @@ export default function UnifiedStudioPage() {
         {imported && !work.image && <p className="text-xs text-amber-300">Kadr rejasi uchun avval tadqiqot va tahlil kerak. Mavjud loyiha alohida bo‘limda o‘zgarishsiz qoladi.</p>}
       </section>}
       <StudioThumbnail key={work.id} work={work} update={update} runTask={runThumbnailTask} disabled={!!busy || matching || !!storageError} active={busy.startsWith('thumbnail-')} progress={progress}/>
+      {(work.niche === 'horror' || work.niche === 'horror_espanol') && <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100">Bu umumiy Studio Flow’da statik rasm yaratadi; bu kechagi kodli Horror animatsiyasi emas. Kodli namuna hali saytga to‘liq video rendereri sifatida ulanmagan. <Link href="/dashboard/horror/reference" className="underline">Alohida Horror jarayoni</Link> hozircha ssenariy, audio va kadr rejasini qo‘llaydi; u ham hali to‘liq video yasamaydi. Saqlangan rasmlar o‘zgarmaydi.</div>}
       {work.voiceover && !work.image && !work.flowStarted && <StudioVisualMode key={`visual-mode-${work.id}`} value={studioVisualMode(work.visualMode) ?? 'images'} disabled={!!busy || matching || !!storageError} onChange={visualMode => { if (!operation.current && workRef.current?.id === work.id && !workRef.current.flowStarted && !workRef.current.image) void update({ visualMode }).catch(() => setError('Tanlovni saqlab bo‘lmadi.')); }}/>}
       {work.voiceover && !work.prompts && !work.image && <section className={`${section} space-y-3`}><p className="text-xs font-bold text-yellow-400">04 · KADR REJASI</p>{work.niche !== 'vault_verse' && <label className="block text-sm text-gray-300">Bir kadr uchun maqsadli soniya<input className={`${field} max-w-40`} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label>}<p className="text-xs text-gray-400">Haqiqiy ovoz uzunligidan hisoblanadi; qismlar chegarasi va 200 rasm limiti sabab vaqt taxminiy.</p><button className="btn btn-primary" disabled={!!busy || !!storageError || imported} onClick={() => void prepare()}>Kadr rejasini tayyorlash</button></section>}
       {work.niche === 'vault_verse' && work.prompts && <p className="text-xs text-amber-200">Har bir prompt ssenariy bo‘lagiga bog‘langan. Kadr vaqti ovoz bo‘limi uzunligi va so‘zlar sonidan taxmin qilinadi; so‘zma-so‘z aniq sinxronlash va karaoke subtitrlar hali mavjud emas.</p>}

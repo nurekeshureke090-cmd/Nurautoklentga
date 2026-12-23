@@ -51,6 +51,9 @@ export interface StudioWork {
   introClips?: Array<{ src: string; durationSec: number }>;
   /** Optional user-specified subject for new thumbnail concepts; old media stays unchanged. */
   thumbnailSubject?: string;
+  /** New image prompts only; never changes or regenerates existing artwork. */
+  thumbnailVisualStyle?: 'standard' | 'cinematic-horror';
+  thumbnailHorrorText?: boolean;
   thumbnail?: Thumbnail;
   thumbnailVersions?: Thumbnail[];
   thumbnailImageSource?: string;

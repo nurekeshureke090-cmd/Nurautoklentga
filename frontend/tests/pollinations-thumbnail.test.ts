@@ -67,3 +67,17 @@ test('browser concept includes brand-specific direction only for the named topic
     assert.match(prompts[1]!, /brand or product named in the topic/);
   } finally { globalThis.fetch = old; }
 });
+
+
+test('browser horror fallback requests text-free cinematic horror without bright documentary rules', async () => {
+  const old=globalThis.fetch;let prompt='';
+  globalThis.fetch=async (_url,options)=>{
+    prompt=JSON.parse(String(options?.body)).messages[0].content;
+    return Response.json({choices:[{message:{content:JSON.stringify({thumbnail:{concept:'Window',prompt:'A woman at a window',textOverlay:{primary:'UNWANTED'}}})}}]});
+  };
+  try {
+    const result=await generateBrowserThumbnail({...idea,thumbnailStyle:'cinematic-horror'} as any);
+    assert.match(prompt,/cinematic illustrated 2D horror/);assert.match(prompt,/No text, letters/);
+    assert.doesNotMatch(prompt,/BRIGHT full-colour/);assert.equal(result.textOverlay.primary,'');assert.match(result.prompt,/cinematic hand-painted 2D animated horror/);
+  } finally {globalThis.fetch=old;}
+});
