@@ -130,7 +130,7 @@ export async function prepareCodedHorror(work: StudioWork, ai: HorrorTextAI, sig
     const idea:HorrorIdea={subgenre:'family_secret',format:'film',title:work.idea?.title || work.script!.title,hook:work.idea?.hook || work.script!.hook || '',twistHint:''};
     progress('Tanlangan AI qahramonlarni rejalashtirmoqda…');
     const language=work.voice.language;
-    const roles=await planCast(idea,text,language,ai,signal);
+    const roles=await planCast(idea,text,language,ai,signal,()=>progress('AI javobi o‘qilmadi, qahramonlar qayta so‘ralmoqda…'));
     if(signal.aborted) throw new DOMException('Bekor qilindi','AbortError');
     const cast=generateUniqueCast(work.id,roles).map(c=>({...c,heightScale:c.role==='ghost'?1.36:c.role==='child'?.54:.68}));
     const plan=codedHorrorShots(work,durations,cast), rate=ac.sampleRate;

@@ -42,3 +42,28 @@ test('replacing voice archives the previous audio and does not alter other proje
   const archived=await loadArchivedAudio('piper-old');assert.equal(archived.length,3);
   assert.ok(archived.some(a=>a.bytes[0]===7));assert.ok(archived.some(a=>a.bytes[0]===4));
 });
+
+test('suspense pacing has distinct saved chunks, preserves all words and adds pauses', async () => {
+  const { suspenseChunks, generateHorrorPiperSample } = await import('../src/lib/horror2d/piper-voice');
+  const previous=(globalThis as any).AudioContext;
+  (globalThis as any).AudioContext=class {async close(){} async decodeAudioData(){const data=new Float32Array(80);return {sampleRate:8000,length:80,numberOfChannels:1,getChannelData:()=>data};}};
+  const text='The rain stopped. Someone whispered. The door opened.';
+  const id='paced-separate', ctrl=new AbortController();
+  try {
+    assert.deepEqual(suspenseChunks(text),['The rain stopped.','Someone whispered.','The door opened.']);
+    const long=`${'word '.repeat(150)}end.`;
+    assert.equal(suspenseChunks(long).join(' '),long.trim());
+    assert.ok(suspenseChunks(long).every(chunk => chunk.length <= 240));
+    let normalCalls=0, pacedCalls=0;
+    const normal=await generateHorrorPiperVoice(id,text,ctrl.signal,()=>{},async()=>{normalCalls++;return wav();},'normal');
+    const paced=await generateHorrorPiperVoice(id,text,ctrl.signal,()=>{},async()=>{pacedCalls++;return wav();},'suspense');
+    assert.equal(normalCalls,1);assert.equal(pacedCalls,3);assert.ok(paced.duration > normal.duration + 1);
+    assert.equal((await loadPiperChunks(id,text)).length,1);
+    assert.equal((await loadPiperChunks(id,text,'suspense')).length,3);
+    await generateHorrorPiperVoice(id,text,ctrl.signal,()=>{},async()=>{throw new Error('must resume');},'suspense');
+    let sampleCalls=0;
+    const sample=await generateHorrorPiperSample('suspense',ctrl.signal,()=>{},async()=>{sampleCalls++;return wav();});
+    assert.equal(sampleCalls,3);assert.ok(sample.duration>1.3);
+    assert.equal((await loadPiperChunks('', 'The rain stopped suddenly. Behind the old door, someone was breathing. Then, in the darkness, a voice whispered her name.','suspense')).length,0);
+  } finally {if(previous)(globalThis as any).AudioContext=previous;else Reflect.deleteProperty(globalThis,'AudioContext');}
+});

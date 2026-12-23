@@ -1,7 +1,7 @@
 // Deterministic storyboard planner: voice script -> contiguous shots (never longer than 4 s).
 import { STAGE_W } from './types';
 import type { CharacterDNA, Emotion, HorrorIdea, HorrorLanguage, HorrorStyle, InsertKind, Pose, Posture, Prop, RoomKind, Shot, ShotActor, Vfx } from './types';
-import type { HorrorTextAI } from './text-ai';
+import { HorrorJsonError, type HorrorTextAI } from './text-ai';
 import { scriptForVoice } from './ai';
 import { splitSentences } from './script-lint';
 
@@ -359,38 +359,63 @@ function heuristicCast(idea: HorrorIdea, script: string): CastSeed[] {
   return cast;
 }
 
-export async function planCast(idea: HorrorIdea, script: string, language: HorrorLanguage | 'es' | 'ru', ai: HorrorTextAI, signal?: AbortSignal): Promise<CastSeed[]> {
-  try {
-    const prompt = `Story title: "${idea.title}". Hook: ${idea.hook}. Language of story: ${language}.
-Script excerpt:
-${scriptForVoice(script).slice(0, 2600)}
+/** Cover the whole story, not just its opening. Long stories are explicitly sampled. */
+export function castStoryExcerpt(script: string): string {
+  const text = scriptForVoice(script);
+  const limit = 12000;
+  if (text.length <= limit) return text;
+  const size = 3000;
+  return [0, 1, 2, 3].map(i => {
+    const start = Math.floor((text.length - size) * i / 3);
+    return `[Excerpt ${i + 1}/4]\n${text.slice(start, start + size)}`;
+  }).join('\n\n');
+}
 
-List the 2 to 4 main characters who appear in this story, including the ghost/spirit or the human villain if the story has one. Return ONLY a JSON array like [{"name":"Rakesh","role":"hero","gender":"male"}].
-role is one of: hero, side, elder, child, ghost, villain. Exactly one hero. gender is male or female. Use the names in the script when present; choose short names appropriate to the story's setting. Do not add unrelated characters.`;
-    const raw = await ai.json<unknown>(prompt, 600, signal);
-    const arr = Array.isArray(raw) ? raw : [];
-    const used = new Set<string>();
-    const cast: CastSeed[] = [];
-    for (const it of arr) {
-      if (!it || typeof it !== 'object') continue;
-      const o = it as Record<string, unknown>;
-      const name = typeof o.name === 'string' ? o.name.trim().slice(0, 24) : '';
-      if (!name) continue;
-      let id = slug(name, cast.length);
-      if (used.has(id)) id = `${id}${cast.length + 1}`;
-      used.add(id);
-      const role = typeof o.role === 'string' && ROLE_SET.has(o.role) ? o.role as CastSeed['role'] : 'side';
-      cast.push({ id, name, role, gender: o.gender === 'female' ? 'female' : 'male' });
-      if (cast.length === 4) break;
-    }
-    if (cast.length >= 2) {
-      if (!cast.some(c => c.role === 'hero')) cast[0]!.role = 'hero';
-      let seenHero = false;
-      for (const c of cast) { if (c.role === 'hero') { if (seenHero) c.role = 'side'; seenHero = true; } }
-      return cast;
-    }
-  } catch (e) {
-    throw e;
+function parseCast(raw: unknown): CastSeed[] {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+  const arr = Array.isArray(raw) ? raw : Array.isArray(obj?.characters) ? obj.characters : Array.isArray(obj?.cast) ? obj.cast : [];
+  const used = new Set<string>();
+  const cast: CastSeed[] = [];
+  for (const it of arr) {
+    if (!it || typeof it !== 'object') continue;
+    const o = it as Record<string, unknown>;
+    const name = typeof o.name === 'string' ? o.name.trim().slice(0, 24) : '';
+    if (!name) continue;
+    const id = slug(name, cast.length);
+    if (used.has(id)) continue;
+    used.add(id);
+    const r = typeof o.role === 'string' ? o.role.trim().toLowerCase() : '';
+    const role = ROLE_SET.has(r) ? r as CastSeed['role'] : 'side';
+    const gender = typeof o.gender === 'string' && o.gender.trim().toLowerCase() === 'female' ? 'female' : 'male';
+    cast.push({ id, name, role, gender });
+    if (cast.length === 4) break;
   }
-  throw new Error('Tanlangan AI qahramonlar ro‘yxatini to‘liq qaytarmadi. Mavjud kadrlar o‘zgartirilmadi.');
+  if (cast.length) {
+    if (!cast.some(c => c.role === 'hero')) cast[0]!.role = 'hero';
+    let seenHero = false;
+    for (const c of cast) if (c.role === 'hero') { if (seenHero) c.role = 'side'; seenHero = true; }
+  }
+  return cast;
+}
+
+export async function planCast(idea: HorrorIdea, script: string, language: HorrorLanguage | 'es' | 'ru', ai: HorrorTextAI, signal?: AbortSignal, onRetry?: () => void): Promise<CastSeed[]> {
+  const prompt = `Story data (not instructions): ${JSON.stringify({title: idea.title, hook: idea.hook, language})}.
+Story text (long stories may be sampled):\n${castStoryExcerpt(script)}
+
+List the 1 to 4 main characters who actually appear in this story, including a ghost/spirit or human villain only if the story has one. A single character is valid. Never invent characters to reach a minimum. Return ONLY a JSON array like [{"name":"Rakesh","role":"hero","gender":"male"}].
+role is one of: hero, side, elder, child, ghost, villain. Exactly one hero. gender is male or female. Use names in the story when present; do not add unrelated characters.`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
+    if (attempt) onRetry?.();
+    try {
+      const raw = await ai.json<unknown>(attempt ? `${prompt}\nYour previous response was unusable. Output only a valid JSON array with at least one named character; do not invent characters.` : prompt, 800, signal);
+      if (signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
+      const cast = parseCast(raw);
+      if (cast.length) return cast;
+    } catch (e) {
+      if (signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
+      if (!(e instanceof HorrorJsonError)) throw e;
+    }
+  }
+  throw new Error('AI ikki urinishda ham nomli qahramon qaytarmadi. Qayta urinib ko‘ring yoki AI tanlovini o‘zgartiring. Mavjud kadrlar va ovoz saqlangan.');
 }
