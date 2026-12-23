@@ -203,7 +203,7 @@ async function apiFetch<T>(
     'Content-Type': 'application/json',
     'X-CSRF-Token': csrfToken,
     'X-Requested-With': 'XMLHttpRequest',
-    ...(['/ai/analyze', '/ai/experiential/models', '/ai/experiential/upload-metadata', '/video-ideas/generate', '/video-ideas/competitor', '/script/generate', '/script/wizard', '/thumbnail/generate'].includes(endpoint) ? gatewayHeaders(endpoint !== '/ai/experiential/models') : {}),
+    ...(['/ai/analyze', '/ai/horror-text', '/ai/experiential/models', '/ai/experiential/upload-metadata', '/video-ideas/generate', '/video-ideas/competitor', '/script/generate', '/script/wizard', '/thumbnail/generate'].includes(endpoint) ? gatewayHeaders(endpoint !== '/ai/experiential/models') : {}),
     ...(options.headers as Record<string, string>),
   };
 
@@ -744,6 +744,11 @@ export const researchApi = {
 
 // ===== AI API =====
 export const aiApi = {
+  async horrorText(prompt: string, maxTokens: number, signal?: AbortSignal): Promise<string> {
+    const result = await apiFetch<{ text: string }>('/ai/horror-text', { method: 'POST', body: JSON.stringify({ prompt, maxTokens }), signal }, API_BASE, AI_REQUEST_TIMEOUT);
+    if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('Server AI matn qaytarmadi.');
+    return result.text;
+  },
   async uploadMetadata(title: string, script: string): Promise<{title: string; description: string; tags: string[]}> { return apiFetch('/ai/experiential/upload-metadata', { method: 'POST', body: JSON.stringify({ title, script }) }); },
   async experientialModels(): Promise<{ models: string[] }> { return apiFetch('/ai/experiential/models', { method: 'GET' }); },
   async analyze(research: ResearchResult, signal?: AbortSignal): Promise<AIAnalysisResponse> {

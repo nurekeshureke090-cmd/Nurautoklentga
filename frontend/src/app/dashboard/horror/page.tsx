@@ -8,6 +8,7 @@ import { aiStudioBridgeMessage, aiStudioBridgeReady, aiStudioSpeak, audioDuratio
 import { pingExtension } from '@/lib/flow-extension';
 import type { CaptionWord, HorrorBeat, HorrorFormat, HorrorIdea, HorrorLanguage, HorrorProject, HorrorStyle, HorrorSubgenre } from '@/lib/horror2d/types';
 import { generateHorrorIdeas, generateHorrorScript, generateOutline, scriptForVoice } from '@/lib/horror2d/ai';
+import { createHorrorTextAI, type HorrorAiMode } from '@/lib/horror2d/text-ai';
 import { lintHorrorScript } from '@/lib/horror2d/script-lint';
 import { buildStoryboard, planCast, sentenceTimings } from '@/lib/horror2d/storyboard';
 import { generateUniqueCast } from '@/lib/horror2d/cast';
@@ -44,6 +45,7 @@ const rnd = () => Math.random().toString(36).slice(2, 8);
 export default function HorrorPage() {
   const [project, setProject] = useState<HorrorProject>(() => newProject('en', 'cutout_ink', 'film', 5));
   const [voice, setVoice] = useState('Algenib');
+  const [aiMode, setAiMode] = useState<HorrorAiMode>('server');
   const [customTopic, setCustomTopic] = useState('');
   const [bridge, setBridge] = useState(false);
   const [audio, setAudio] = useState<{ bytes: Uint8Array; mimeType: string } | null>(null);
@@ -88,15 +90,17 @@ export default function HorrorPage() {
 
   const minutesFor = () => project.minutes;
 
-  const getIdeas = () => run('ideas', async (s) => { patch({ ideas: await generateHorrorIdeas(projectLanguage, s) }); });
+  const textAI = () => createHorrorTextAI(aiMode, setStage);
+  const confirmTextAI = () => aiMode !== 'server' || window.confirm('Mavzu, reja yoki ssenariy tanlangan server AI xizmatiga yuboriladi. Kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?');
+  const getIdeas = () => { if (confirmTextAI()) return run('ideas', async (s) => { patch({ ideas: await generateHorrorIdeas(projectLanguage, textAI(), s) }); }); };
   const pickIdea = (idea: HorrorIdea) => patch({ idea: { ...idea, format: project.format }, outline: [], script: '', captionScript: undefined, cast: [], shots: [] });
   const useCustom = () => {
     const t = customTopic.trim(); if (!t) return;
     pickIdea({ subgenre: 'family_secret', format: project.format, title: t.slice(0, 60), hook: t, twistHint: '' });
   };
-  const makeOutline = () => project.idea && run('outline', async (s) => { patch({ outline: await generateOutline(project.idea!, project.format, project.minutes, projectLanguage, s) }); });
-  const makeScript = () => project.idea && run('script', async (s) => {
-    const script = await generateHorrorScript(project.idea!, project.outline, minutesFor(), projectLanguage, s);
+  const makeOutline = () => project.idea && confirmTextAI() && run('outline', async (s) => { patch({ outline: await generateOutline(project.idea!, project.format, project.minutes, projectLanguage, textAI(), s) }); });
+  const makeScript = () => project.idea && confirmTextAI() && run('script', async (s) => {
+    const script = await generateHorrorScript(project.idea!, project.outline, minutesFor(), projectLanguage, textAI(), s);
     patch({ script, captionScript: undefined, shots: [] });
   });
 
@@ -143,10 +147,10 @@ export default function HorrorPage() {
     patch({ shots, cast, captionScript, audioDuration: dur });
   };
 
-  const createFrames = () => run('frames', async (signal) => {
+  const createFrames = () => confirmTextAI() && run('frames', async (signal) => {
     if (!project.idea) throw new Error('Avval g‘oyani tanlang.');
     setStage('Qahramonlar rejalashtirilmoqda…');
-    const seeds = await planCast(project.idea, project.script, projectLanguage, signal);
+    const seeds = await planCast(project.idea, project.script, projectLanguage, textAI(), signal);
     const cast = generateUniqueCast(project.id + rnd(), seeds);
     setStage('Subtitrlar tayyorlanmoqda…');
     const cap = project.script;
@@ -183,6 +187,8 @@ export default function HorrorPage() {
 
     <section className={section}>
       <p className="text-xs font-bold text-yellow-400">01 · SOZLASH</p>
+      <label className="block text-xs text-gray-300">Hikoya uchun AI<select className={field} value={aiMode} disabled={!!busy} onChange={e => setAiMode(e.target.value as HorrorAiMode)}><option value="server">Server AI (sozlangan xizmat)</option><option value="local">WebLLM — brauzerda (tajriba)</option></select></label>
+      <p className="text-xs text-gray-400">{aiMode === 'local' ? 'WebLLM mos GPU va WebGPU talab qiladi. Model birinchi marta yuklanadi; uzoq ssenariylar to‘liq chiqmasligi mumkin. Server AI’ga avtomatik o‘tilmaydi.' : 'Server AI sozlangan xizmatdan foydalanadi; mavzu va ssenariy serverga yuboriladi. Pollinations zaxirasi bu yerda ishlatilmaydi.'}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs text-gray-300">Animatsiya uslubi<select className={field} value={project.style} disabled={!!busy} onChange={e => patch({ style: e.target.value as HorrorStyle })}><option value="cutout_ink">A: qalin konturli qo‘g‘irchoq (standart)</option><option value="lineless">B: konturlarsiz vektor</option></select></label>
         <label className="text-xs text-gray-300">Format<select className={field} value={project.format} disabled={!!busy} onChange={e => patch({ format: e.target.value as HorrorFormat, idea: project.idea ? { ...project.idea, format: e.target.value as HorrorFormat } : undefined })}><option value="film">Bitta film</option><option value="series">Mini-serial (60–90 s qismlar)</option></select></label>

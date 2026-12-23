@@ -200,3 +200,46 @@ test('incompatible GPU error gives actionable advice without promising a fix', a
   assert.match(message, /Server AI/);
   assert.match(message, /tadqiqot o‘chirilmaydi/);
 });
+
+test('local Horror text uses the WebLLM worker for plain narration and supports abort', async () => {
+  const { localHorrorText } = await import('../src/lib/local-ai');
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const oldWorker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  let output = '', cursor = 0, requestSystem = '', initialized: (()=>void) | undefined;
+  let pause = false;
+  class FakeWorker {
+    onmessage?: (message: unknown) => void;
+    addEventListener() {}
+    terminate() {}
+    postMessage(message: {kind: string; uuid: string; content?: {request?: {messages?: Array<{role:string;content:string}>}}}) {
+      if (message.kind === 'chatCompletionStreamInit') {
+        requestSystem = message.content?.request?.messages?.[0]?.content ?? '';
+        output = 'The old door opened slowly.'; cursor = 0;
+        if (pause) { initialized?.(); return; }
+      }
+      let content: unknown = null;
+      if (message.kind === 'completionStreamNextChunk') {
+        content = cursor < output.length ? {choices:[{delta:{content:output.slice(cursor)},finish_reason:'stop'}]} : undefined;
+        cursor = output.length;
+      }
+      queueMicrotask(() => this.onmessage?.({kind:'return',uuid:message.uuid,content}));
+    }
+  }
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{}});
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{gpu:{}}});
+  Object.defineProperty(globalThis,'Worker',{configurable:true,value:FakeWorker});
+  try {
+    const text=await localHorrorText('Write a narration',700,()=>{});
+    assert.equal(text,'The old door opened slowly.');
+    assert.match(requestSystem,/horror-story writing assistant/);
+    const started=new Promise<void>(resolve=>{initialized=resolve;}); pause=true;
+    const controller=new AbortController();
+    const pending=localHorrorText('Another story',700,()=>{},controller.signal);
+    await started; controller.abort();
+    await assert.rejects(pending,(error:unknown)=>error instanceof DOMException && error.name==='AbortError');
+  } finally {
+    const restore=(name:string, descriptor:PropertyDescriptor|undefined)=>descriptor?Object.defineProperty(globalThis,name,descriptor):Reflect.deleteProperty(globalThis,name);
+    restore('window',oldWindow);restore('navigator',oldNavigator);restore('Worker',oldWorker);
+  }
+});

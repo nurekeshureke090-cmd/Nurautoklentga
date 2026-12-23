@@ -1,7 +1,7 @@
 // Deterministic storyboard planner: voice script -> contiguous shots (never longer than 4 s).
 import { STAGE_W } from './types';
 import type { CharacterDNA, Emotion, HorrorIdea, HorrorLanguage, HorrorStyle, InsertKind, Pose, Posture, Prop, RoomKind, Shot, ShotActor, Vfx } from './types';
-import { askJson } from './pollinations';
+import type { HorrorTextAI } from './text-ai';
 import { scriptForVoice } from './ai';
 import { splitSentences } from './script-lint';
 
@@ -359,7 +359,7 @@ function heuristicCast(idea: HorrorIdea, script: string): CastSeed[] {
   return cast;
 }
 
-export async function planCast(idea: HorrorIdea, script: string, language: HorrorLanguage, signal?: AbortSignal): Promise<CastSeed[]> {
+export async function planCast(idea: HorrorIdea, script: string, language: HorrorLanguage, ai: HorrorTextAI, signal?: AbortSignal): Promise<CastSeed[]> {
   try {
     const prompt = `Story title: "${idea.title}". Hook: ${idea.hook}. Language of story: ${language}.
 Script excerpt:
@@ -367,7 +367,7 @@ ${scriptForVoice(script).slice(0, 2600)}
 
 List the 2 to 4 main characters who appear in this story, including the ghost/spirit or the human villain if the story has one. Return ONLY a JSON array like [{"name":"Rakesh","role":"hero","gender":"male"}].
 role is one of: hero, side, elder, child, ghost, villain. Exactly one hero. gender is male or female. Names must be short Latin-letter Indian names (use the script's names if they exist).`;
-    const raw = await askJson<unknown>(prompt, 600, signal);
+    const raw = await ai.json<unknown>(prompt, 600, signal);
     const arr = Array.isArray(raw) ? raw : [];
     const used = new Set<string>();
     const cast: CastSeed[] = [];
@@ -390,7 +390,7 @@ role is one of: hero, side, elder, child, ghost, villain. Exactly one hero. gend
       return cast;
     }
   } catch (e) {
-    if (e instanceof DOMException && e.name === 'AbortError') throw e;
+    throw e;
   }
-  return heuristicCast(idea, script);
+  throw new Error('Tanlangan AI qahramonlar ro‘yxatini to‘liq qaytarmadi. Mavjud kadrlar o‘zgartirilmadi.');
 }

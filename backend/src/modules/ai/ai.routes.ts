@@ -81,6 +81,7 @@ const aiController = new AIController();
  *         description: Invalid request
  */
 router.post('/analyze', authenticate, aiController.analyzeResearch);
+router.post('/horror-text', authenticate, aiController.horrorText);
 router.get('/experiential/models', authenticate, aiController.listModels);
 router.post('/experiential/upload-metadata', authenticate, aiController.uploadMetadata);
 
