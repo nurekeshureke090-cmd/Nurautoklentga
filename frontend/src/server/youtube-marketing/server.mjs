@@ -257,10 +257,10 @@ export const NICHES = Object.freeze({
     requiredTerms: ['roblox','obby','brainrot','bloxburg','brookhaven','blox fruits','adopt me','doors','bedwars','pls donate','grow a garden','99 nights','dress to impress','murder mystery','tower of hell','arsenal','jailbreak'],
     excludedTerms: ['robux generator','free robux','hack','exploit','script executor','condo'] },
   // Horror: the scary word must be in the TITLE. Before, village-craft clickbait ("5 sisters built a giant fish ship") got in.
-  horror: { name: 'Horror Stories', language: 'en', queries: ['horror stories', 'true horror stories'], requiredInTitle: true,
+  horror: { name: 'Horror Stories', language: 'en', queries: ['animated horror stories', '2d horror animation', 'scary stories animated', 'horror cartoon stories'], animatedHorrorOnly: true, requiredInTitle: true,
     requiredTerms: ['horror','horrors','horrifying','scary','scariest','creepy','creepiest','creepypasta','creepypastas','haunted','haunting','hauntings','ghost','ghosts','paranormal','terrifying','terror','nightmare','nightmares','demon','demons','demonic','possessed','possession','exorcism','cursed','curse','spooky','eerie','disturbing','sinister','monster','monsters','skinwalker','skinwalkers','wendigo','cryptid','cryptids','chilling','unexplained','supernatural','poltergeist','spirit','spirits','witch','witches','stalker','stalked','urban legend','urban legends','backrooms','analog horror','dark web','3am','3 am','graveyard','cemetery','evil','killer','scared','fear','bhoot','chudail','hunted','entity','entities'],
     excludedTerms: ['village girls','village girl','diy','recipe','cooking'] },
-  horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror', 'historias de miedo'], requiredInTitle: true,
+  horror_espanol: { name: 'Horror Español', language: 'es', queries: ['historias de terror animadas', 'historias de miedo animadas', 'animación de terror'], animatedHorrorOnly: true, requiredInTitle: true,
     requiredTerms: ['terror','terrorífico','terrorifica','terrorífica','terrorifico','miedo','horror','paranormal','fantasma','fantasmas','demonio','demonios','embrujada','embrujado','embrujo','leyenda','leyendas','aterrador','aterradora','escalofriante','escalofriantes','maldito','maldita','malditos','creepypasta','creepypastas','susto','sustos','espeluznante','espeluznantes','bruja','brujas','brujería','brujeria','espíritu','espiritu','espíritus','poseído','poseida','poseída','exorcismo','aparición','aparicion','apariciones','siniestro','siniestra','pesadilla','pesadillas','diablo','duende','duendes','nahual','llorona','sobrenatural','perturbador','perturbadora','tenebroso','tenebrosa','ouija','cementerio','panteón','panteon','criatura','criaturas','skinwalker'],
     excludedTerms: ['receta','cocina','diy'] },
   // Kids' dancing-alien videos (pose stills swapped on the beat). Evergreen search finds the big all-time channels.
@@ -422,7 +422,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   // Always retain the three reference channels; other channels must pass the format gate.
   const MAX_CHANNELS = 35;
   const channelIds = referenceOnly ? [...seeded] : [...seeded, ...rankedDiscovered].slice(0, MAX_CHANNELS);
-  if (!channelIds.length) throw new Error('No channels found');
+  if (!channelIds.length) throw Object.assign(new Error('No channels found'), {code: config.animatedHorrorOnly ? 'HORROR_NO_MATCH' : 'NO_CHANNELS'});
   // Quota: 1 evergreen search + 4 recent niche searches (100 units each), up to 30 uploads lists, plus video statistics batches.
   // Wider discovery is intentional; the sample remains restricted to the exact selected date window.
   // Keep the exact user-selected window; additional seed channels and search queries
@@ -489,7 +489,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
   uploads.splice(0, uploads.length, ...inWindowUploads);
   const found = new Set(uploads.flat().map(v => v.videoId));
   const videoIds = [...found];
-  if (!videoIds.length) throw new Error('No videos found');
+  if (!videoIds.length) throw Object.assign(new Error('No videos found'), {code: config.animatedHorrorOnly ? 'HORROR_NO_MATCH' : 'NO_VIDEOS'});
   const detailPages = await Promise.all(Array.from({length:Math.ceil(videoIds.length/50)},(_,i)=>youtube.videos.list({part:['snippet','statistics','contentDetails'], id:videoIds.slice(i*50,i*50+50)})));
   const seconds = d => { const m=/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(d || ''); return m ? Number(m[1]||0)*86400+Number(m[2]||0)*3600+Number(m[3]||0)*60+Number(m[4]||0) : 0; };
   const durationOk = d => duration === 'any' || (duration === 'medium' ? seconds(d) >= 240 && seconds(d) <= 1200 : seconds(d) > 1200);
@@ -514,7 +514,7 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
     const channel = (channelDetails.data.items || []).find(x => x.id === id);
     channels.push({id, name:channel?.snippet?.title || unique[0].channelTitle, videoCount:unique.length, averageViews:Math.round(unique.reduce((sum,v)=>sum+v.viewCount,0)/unique.length), videos:unique});
   }
-  if (!channels.length) throw new Error('No videos found');
+  if (!channels.length) throw Object.assign(new Error('No videos found'), {code: config.animatedHorrorOnly ? 'HORROR_NO_MATCH' : 'NO_VIDEOS'});
   const videos = channels.flatMap(c=>c.videos).sort((a,b)=>b.viewCount-a.viewCount);
   const avg = key => Math.round(videos.reduce((sum,v)=>sum+(Number.isFinite(v[key])?v[key]:0),0)/videos.length);
   const averageChannelViews = Math.round(channels.reduce((sum,c)=>sum+c.videos.reduce((n,v)=>n+v.viewCount,0)/c.videos.length,0)/channels.length);
@@ -525,7 +525,10 @@ async function researchCompetitorChannels(auth, niche, days, onProgress, duratio
         return [...new Map([newest, best].filter(Boolean).map(video => [video.videoId, video])).values()];
       }).slice(0, 6)
     : [];
-  const videoTranscripts = (await Promise.all(transcriptTargets.map(video => fetchPublicTranscript(video.videoId)))).filter(Boolean);
+  const videoTranscripts = (await Promise.all(transcriptTargets.map(async video => {
+    const transcript = await fetchPublicTranscript(video.videoId);
+    return transcript ? { ...transcript, title: video.title } : null;
+  }))).filter(Boolean);
   const visualSamples = referenceOnly
     ? transcriptTargets.map(video => ({
         videoId: video.videoId,
@@ -633,7 +636,7 @@ export function createYouTubeMarketingServer(auth) {
     } catch (error) {
       // Do not send OAuth tokens, raw Google errors or stack traces to the browser.
       const status = error?.response?.status || error?.code;
-      const message = status === "VIDEO_NOT_OWNED" ? "Bu video ulangan kanalga tegishli emas yoki uni o‘qib bo‘lmadi. O‘z kanalingizdagi video va to‘g‘ri hisobni tekshiring." : status === 401 ? "Google ruxsati tugagan. Kanalni qayta ulang." : status === 403 ? "Google ruxsat bermadi: YouTube API kvotasi, API yoqilgani va Google ruxsatlarini tekshiring." : "YouTube ma’lumotlarini olib bo‘lmadi. Keyinroq qayta urinib ko‘ring.";
+      const message = status === "HORROR_NO_MATCH" ? "Tanlangan davr va davomiylikda 2D animatsiyaga ishora qiluvchi qo‘rqinchli video topilmadi. Davrni uzaytiring yoki davomiylikni o‘zgartiring; sarlavhasida animatsiya belgisi bo‘lmagan mos videolar ham tushib qolishi mumkin." : status === "VIDEO_NOT_OWNED" ? "Bu video ulangan kanalga tegishli emas yoki uni o‘qib bo‘lmadi. O‘z kanalingizdagi video va to‘g‘ri hisobni tekshiring." : status === 401 ? "Google ruxsati tugagan. Kanalni qayta ulang." : status === 403 ? "Google ruxsat bermadi: YouTube API kvotasi, API yoqilgani va Google ruxsatlarini tekshiring." : "YouTube ma’lumotlarini olib bo‘lmadi. Keyinroq qayta urinib ko‘ring.";
       return {isError: true, content: [{type: "text", text: message}]};
     }
   });

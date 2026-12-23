@@ -54,6 +54,8 @@ export interface VideoIdeaResponse {
   topIdeas: ScoredIdea[];
 }
 
+// Maximum produced by the competitor sampler: 35 channels × 8 videos.
+export const MAX_RESEARCH_VIDEOS = 280;
 export const VideoIdeaSchema = z.object({
   research: z.object({
     niche: z.string().min(1).max(300),
@@ -63,7 +65,7 @@ export const VideoIdeaSchema = z.object({
     videos: z.array(z.object({
       title: z.string().max(1000),
       viewCount: z.number().finite().nonnegative(),
-    }).passthrough()).min(1).max(180),
+    }).passthrough()).min(1).max(MAX_RESEARCH_VIDEOS),
     competitors: z.array(z.object({
       channelName: z.string().max(300),
       averageViews: z.number().finite().nonnegative(),

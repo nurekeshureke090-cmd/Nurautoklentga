@@ -74,7 +74,7 @@ export interface ResearchResult {
   channelName?: string;
   channelId?: string;
   channelVideos?: YouTubeVideo[];
-  videoTranscripts?: Array<{ videoId: string; title: string; language: string | null; text: string }>;
+  videoTranscripts?: Array<{ videoId: string; title?: string; language: string | null; text: string }>;
   /** Public thumbnail stills supplied to Gemini's multimodal analysis, never full-motion frames. */
   visualSamples?: Array<{ videoId: string; title: string; channelTitle: string; thumbnail: string }>;
   language: string;

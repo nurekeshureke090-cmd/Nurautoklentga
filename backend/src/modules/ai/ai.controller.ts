@@ -108,7 +108,7 @@ export class AIController {
         if (error instanceof ZodError) {
           res.status(400).json({
             success: false,
-            message: 'Invalid request data.',
+            message: 'Tadqiqot ma’lumotlari noto‘g‘ri yoki ruxsat etilgan chegaradan katta. Topilgan videolar o‘chirilmagan; sahifani yopmasdan qayta urinib ko‘ring.',
           });
           return;
         }
@@ -148,7 +148,7 @@ export class AIController {
         if (error.message.includes('Zod')) {
           res.status(400).json({
             success: false,
-            message: 'Invalid request data.',
+            message: 'Tadqiqot ma’lumotlari noto‘g‘ri yoki ruxsat etilgan chegaradan katta. Topilgan videolar o‘chirilmagan; sahifani yopmasdan qayta urinib ko‘ring.',
           });
           return;
         }

@@ -1,3 +1,4 @@
+import { isLikelyIllustratedHorror } from '../../lib/horror-format.mjs';
 // Keeps niche samples on-topic: right script, no clickbait, at least one niche term.
 // Mirrors backend/src/modules/research/relevance.ts (separate package, kept in sync).
 const GLOBAL_EXCLUDED = [
@@ -60,6 +61,7 @@ function isMismatchedLanguage(video, expected) {
 }
 
 export function isRelevantVideo(video, config) {
+  if (config.animatedHorrorOnly && !isLikelyIllustratedHorror(video)) return false;
   const title = String(video?.title ?? '');
   const description = String(video?.description ?? '');
   const channelTitle = String(video?.channelTitle || video?.videoOwnerChannelTitle || '');

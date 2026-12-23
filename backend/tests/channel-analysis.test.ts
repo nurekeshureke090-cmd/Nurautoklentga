@@ -40,7 +40,9 @@ test('analysis accepts browser channel data and retains server OAuth fallback', 
     assert.equal(result.data.channel.averageViews, 123);
     assert.equal(serverReads, 0);
 
-    const invalid = await fetch(base, { method: 'POST', headers, body: JSON.stringify({ browserChannel: { ...channel, videos: Array(21).fill(channel.videos[0]) } }) });
+    const atLimit = await fetch(base, { method: 'POST', headers, body: JSON.stringify({ browserChannel: { ...channel, videos: Array(50).fill(channel.videos[0]) } }) });
+    assert.equal(atLimit.status, 200);
+    const invalid = await fetch(base, { method: 'POST', headers, body: JSON.stringify({ browserChannel: { ...channel, videos: Array(51).fill(channel.videos[0]) } }) });
     assert.equal(invalid.status, 400);
 
     const fallback = await fetch(base, { method: 'POST', headers, body: '{}' });
