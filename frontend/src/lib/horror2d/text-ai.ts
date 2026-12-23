@@ -7,6 +7,10 @@ export interface HorrorTextAI {
   json<T>(prompt: string, maxTokens: number, signal?: AbortSignal): Promise<T>;
 }
 
+export class HorrorJsonError extends Error {
+  constructor() { super('Tanlangan AI to‘g‘ri JSON qaytarmadi. Qayta urinib ko‘ring.'); this.name = 'HorrorJsonError'; }
+}
+
 export function parseHorrorJson<T>(text: string): T {
   const cleaned = text.replace(/```(?:json)?/gi, '');
   for (let i = 0; i < cleaned.length; i++) {
@@ -24,7 +28,7 @@ export function parseHorrorJson<T>(text: string): T {
       }
     }
   }
-  throw new Error('Tanlangan AI to‘g‘ri JSON qaytarmadi. Qayta urinib ko‘ring.');
+  throw new HorrorJsonError();
 }
 
 export function createHorrorTextAI(mode: HorrorAiMode, progress: (message: string) => void): HorrorTextAI {

@@ -19,6 +19,8 @@ test('saved Horror script opens with Piper controls and does not require AI Stud
     const body=dom.window.document.body.textContent!;
     assert.match(body,/Piper orqali ovoz yaratish/);assert.match(body,/Piper Norman/);
     assert.doesNotMatch(body,/AI Studio orqali ovoz/);
+    assert.match(body,/Tarang: gaplar orasida pauza/);assert.match(body,/haqiqiy qo‘rquv hissi/);
+    assert.ok(Array.from(dom.window.document.querySelectorAll('select') as NodeListOf<HTMLSelectElement>).some(select => select.value === 'suspense'));
     const btn=Array.from(dom.window.document.querySelectorAll('button') as NodeListOf<HTMLButtonElement>).find(x=>x.textContent?.includes('Piper orqali ovoz yaratish'))!;
     assert.equal(btn.disabled,false);assert.equal((dom.window.document.querySelector('textarea') as HTMLTextAreaElement).value,project.script);
     const saved=JSON.parse(dom.window.localStorage.getItem('nurauto.horror.v1')!);assert.equal(saved[0].script,project.script);

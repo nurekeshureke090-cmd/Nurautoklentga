@@ -36,7 +36,7 @@ test('ideas, outline, script and cast use the selected injected provider', async
     async text(prompt) { requests.push('text'); return 'A short sentence tells a complete story. '.repeat(80); },
     async json<T>(prompt:string) {
       if (prompt.includes('brand-new')) { requests.push('ideas'); return HORROR_SUBGENRES.map(subgenre=>({subgenre,format:'film',title:'A Story',hook:'A strange voice',twistHint:'A surprise'})) as T; }
-      if (prompt.includes('List the 2 to 4')) { requests.push('cast'); return [{name:'Ravi',role:'hero',gender:'male'},{name:'Nita',role:'side',gender:'female'}] as T; }
+      if (prompt.includes('List the 1 to 4')) { requests.push('cast'); return [{name:'Ravi',role:'hero',gender:'male'},{name:'Nita',role:'side',gender:'female'}] as T; }
       requests.push('outline'); return Array.from({length:7},()=>({label:'beat',text:'Someone hears a strange voice.'})) as T;
     },
   };
@@ -52,4 +52,34 @@ test('provider failure does not replace existing frames with a guessed cast', as
   const ai:HorrorTextAI={ text:async()=>'',json:async()=>{throw new Error('provider down');} };
   const idea={subgenre:'family_secret' as const,format:'film' as const,title:'Door',hook:'Door opens',twistHint:''};
   await assert.rejects(planCast(idea,'A story','en',ai),/provider down/);
+});
+
+test('cast accepts one character and common AI response envelopes without adding characters', async () => {
+  const idea={subgenre:'family_secret' as const,format:'film' as const,title:'Door',hook:'Door opens',twistHint:''};
+  let calls=0;
+  const ai:HorrorTextAI={text:async()=>'',json:async <T>()=>{calls++;return {characters:[{name:'Harbans Singh',role:'HERO',gender:'Male'}]} as T;}};
+  const cast=await planCast(idea,'Harbans waits alone.','en',ai);
+  assert.equal(calls,1);assert.equal(cast.length,1);assert.equal(cast[0]?.name,'Harbans Singh');assert.equal(cast[0]?.role,'hero');
+});
+
+test('invalid AI cast is retried once; provider failures and abort are not hidden', async () => {
+  const { HorrorJsonError }=await import('../src/lib/horror2d/text-ai');
+  const idea={subgenre:'family_secret' as const,format:'film' as const,title:'Door',hook:'Door opens',twistHint:''};
+  let calls=0, retries=0;
+  const ai:HorrorTextAI={text:async()=>'',json:async <T>()=>{calls++;if(calls===1)throw new HorrorJsonError();return {cast:[{name:'Mina',role:'side',gender:'female'}]} as T;}};
+  const cast=await planCast(idea,'Mina waits.','en',ai,undefined,()=>retries++);
+  assert.equal(calls,2);assert.equal(retries,1);assert.equal(cast[0]?.role,'hero');
+  let empties=0;
+  const empty:HorrorTextAI={text:async()=>'',json:async <T>()=>{empties++;return [] as T;}};
+  await assert.rejects(planCast(idea,'Story','en',empty),/ikki urinishda/);assert.equal(empties,2);
+  const abort=new AbortController(); abort.abort();
+  await assert.rejects(planCast(idea,'Story','en',empty,abort.signal),{name:'AbortError'});assert.equal(empties,2);
+});
+
+test('cast uses the complete short story or samples beginning, middle and end of long stories', async () => {
+  const { castStoryExcerpt }=await import('../src/lib/horror2d/storyboard');
+  const short='Opening. '+ 'X'.repeat(3000) +' Ending: Harbans.';
+  assert.equal(castStoryExcerpt(short),short);
+  const long='START'+ 'A'.repeat(5000) + 'MIDONE'+ 'B'.repeat(5000) + 'MIDTWO'+ 'C'.repeat(5000) + 'THE END';
+  const excerpt=castStoryExcerpt(long);assert.match(excerpt,/START/);assert.match(excerpt,/THE END/);assert.match(excerpt,/Excerpt 2\/4/);assert.ok(excerpt.length<13000);
 });

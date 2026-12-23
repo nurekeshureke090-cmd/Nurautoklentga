@@ -4,8 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { Download, Film, Ghost, Loader2, Mic, Play, RefreshCw, Sparkles, Upload, Wand2 } from 'lucide-react';
 import { audioDurationSec } from '@/lib/aistudio-tts';
-import { generatePiperSample } from '@/lib/piper-tts';
-import { generateHorrorPiperVoice } from '@/lib/horror2d/piper-voice';
+import { generateHorrorPiperSample, generateHorrorPiperVoice } from '@/lib/horror2d/piper-voice';
+import type { PiperPacing } from '@/lib/horror2d/piper-store';
 import type { CaptionWord, HorrorBeat, HorrorFormat, HorrorIdea, HorrorLanguage, HorrorProject, HorrorStyle, HorrorSubgenre } from '@/lib/horror2d/types';
 import { generateHorrorIdeas, generateHorrorScript, generateOutline } from '@/lib/horror2d/ai';
 import { createHorrorTextAI, type HorrorAiMode } from '@/lib/horror2d/text-ai';
@@ -44,6 +44,7 @@ const rnd = () => Math.random().toString(36).slice(2, 8);
 export default function HorrorPage() {
   const [project, setProject] = useState<HorrorProject>(() => newProject('en', 'cutout_ink', 'film', 5));
   const [sample, setSample] = useState('');
+  const [pacing, setPacing] = useState<PiperPacing>('suspense');
   const [archives, setArchives] = useState<StoredAudio[]>([]);
   const [aiMode, setAiMode] = useState<HorrorAiMode>('server');
   const [customTopic, setCustomTopic] = useState('');
@@ -75,6 +76,7 @@ export default function HorrorPage() {
   useEffect(() => { if (loaded) writeProject(project); }, [project, loaded]);
   useEffect(() => () => { abort.current?.abort(); }, []);
   useEffect(() => () => { if (exportUrl) URL.revokeObjectURL(exportUrl); }, [exportUrl]);
+  useEffect(() => () => { if (sample) URL.revokeObjectURL(sample); }, [sample]);
 
   const projectLanguage = 'en' as const;
   const lint = useMemo(() => lintHorrorScript(project.script, project.minutes, projectLanguage), [project.script, project.format, project.minutes, projectLanguage]);
@@ -122,15 +124,15 @@ export default function HorrorPage() {
   const confirmNewVoice = () => !audio && !project.audioDuration || window.confirm('Yangi ovoz faol ovoz bo‘ladi. Avvalgi ovoz alohida saqlanadi; eski kadrlar saqlanadi, ammo yangi ovoz uchun kadrlarni qayta yaratish kerak. Davom etilsinmi?');
   const piperVoice = () => confirmNewVoice() && run('voice', async signal => {
     if (project.audioDuration && !audio) throw new Error('Avvalgi ovoz hali tiklanmadi. Uni saqlash uchun sahifani yangilang.');
-    const wav = await generateHorrorPiperVoice(project.id, project.script, signal, setStage);
+    const wav = await generateHorrorPiperVoice(project.id, project.script, signal, setStage, undefined, pacing);
     await setVoiceAudio(wav.bytes, 'audio/wav', signal);
     setStage(`Piper ovozi tayyor: ${Math.round(wav.duration)} s.`);
   });
 
   const previewVoice = () => run('sample', async signal => {
-    const result = await generatePiperSample(setStage);
+    const result = await generateHorrorPiperSample(pacing, signal, setStage);
     if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
-    setSample(result); setStage('Piper namunasi tayyor.');
+    setSample(URL.createObjectURL(new Blob([result.bytes.slice().buffer as ArrayBuffer], {type: 'audio/wav'}))); setStage('Piper namunasi tayyor.');
   });
 
   const uploadVoice = (f: File | null) => f && confirmNewVoice() && run('upload', async signal => {
@@ -144,7 +146,7 @@ export default function HorrorPage() {
     if (!(dur > 0)) throw new Error('Avval ovoz yarating yoki yuklang.');
     const shots = buildStoryboard(project.script, dur, cast, { style: project.style, seed, language: projectLanguage });
     const words = sentenceTimings(captionScript, dur).flatMap(t => buildCaptionWords(t.text, t.start, t.end, DANGER_WORDS));
-    void signal;
+    if (signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
     setCaptions(words);
     patch({ shots, cast, captionScript, audioDuration: dur, shotsAudioStale: false });
   };
@@ -152,7 +154,8 @@ export default function HorrorPage() {
   const createFrames = () => confirmTextAI() && run('frames', async (signal) => {
     if (!project.idea) throw new Error('Avval g‘oyani tanlang.');
     setStage('Qahramonlar rejalashtirilmoqda…');
-    const seeds = await planCast(project.idea, project.script, projectLanguage, textAI(), signal);
+    const seeds = await planCast(project.idea, project.script, projectLanguage, textAI(), signal, () => setStage('AI javobi o‘qilmadi, qahramonlar qayta so‘ralmoqda…'));
+    if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
     const cast = generateUniqueCast(project.id + rnd(), seeds);
     setStage('Subtitrlar tayyorlanmoqda…');
     const cap = project.script;
@@ -195,7 +198,7 @@ export default function HorrorPage() {
         <label className="text-xs text-gray-300">Animatsiya uslubi<select className={field} value={project.style} disabled={!!busy} onChange={e => patch({ style: e.target.value as HorrorStyle })}><option value="cutout_ink">A: qalin konturli qo‘g‘irchoq (standart)</option><option value="lineless">B: konturlarsiz vektor</option></select></label>
         <label className="text-xs text-gray-300">Format<select className={field} value={project.format} disabled={!!busy} onChange={e => patch({ format: e.target.value as HorrorFormat, idea: project.idea ? { ...project.idea, format: e.target.value as HorrorFormat } : undefined })}><option value="film">Bitta film</option><option value="series">Mini-serial (60–90 s qismlar)</option></select></label>
         {<label className="text-xs text-gray-300">{project.format === 'series' ? 'Serial umumiy davomiyligi (daqiqa)' : 'Davomiyligi (daqiqa)'}<select className={field} value={project.minutes} disabled={!!busy} onChange={e => patch({ minutes: Number(e.target.value) })}>{[3, 5, 7, 10].map(m => <option key={m} value={m}>{m} daqiqa</option>)}</select></label>}
-        <div className="text-xs text-gray-300">Ovoz: Piper Norman · inglizcha erkak<div><button type="button" className="btn btn-secondary mt-1" disabled={!!busy} onClick={() => void previewVoice()}><Play size={14} /> Piper ovozini sinash</button></div>{sample && <audio controls src={sample} className="mt-2 max-w-full" />}</div>
+        <div className="text-xs text-gray-300">Ovoz: Piper Norman · inglizcha erkak<label className="block mt-2">Ovoz ritmi<select className={field} value={pacing} disabled={!!busy} onChange={e => { setPacing(e.target.value as PiperPacing); setSample(''); }}><option value="suspense">Tarang: gaplar orasida pauza</option><option value="normal">Oddiy</option></select></label><div><button type="button" className="btn btn-secondary mt-1" disabled={!!busy} onClick={() => void previewVoice()}><Play size={14} /> Piper ovozini sinash</button></div>{sample && <audio controls src={sample} className="mt-2 max-w-full" />}</div>
       </div>
     </section>
 
@@ -235,7 +238,7 @@ export default function HorrorPage() {
         <p>So‘zlar: <strong>{lint.words}</strong> · taxminiy davomiylik: <strong>{Math.round(lint.estSeconds)} s</strong></p>
         <ul className="mt-1 space-y-0.5">{lint.issues.map((it, i) => <li key={i} className={it.level === 'error' ? 'text-red-300' : 'text-amber-300'}>{it.level === 'error' ? 'Xato' : 'Ogohlantirish'}: {it.message}</li>)}</ul>
       </div>}
-      <p className="text-xs text-gray-500">Ovoz yo‘nalishi: bitta hikoyachi, sekin va past ovoz, to‘xtamlar bilan; qavs ichidagi teglar yo‘q. Haqiqiy inson/studiya ovozi eng yaxshi natija beradi.</p>
+      <p className="text-xs text-gray-500">Ovoz yo‘nalishi: bitta hikoyachi. Piper aktyorlik hissiyotini boshqarmaydi; tarang ritm gaplar orasiga pauza qo‘shadi. Ifodali inson ovozini ham yuklash mumkin.</p>
     </section>}
 
     {project.script && <section className={section}>
@@ -244,7 +247,7 @@ export default function HorrorPage() {
         <button type="button" className="btn btn-primary" disabled={!!busy || audioLoading} onClick={() => void piperVoice()}><Spin n="voice" />{busy !== 'voice' && <Mic size={16} />} Piper orqali ovoz yaratish</button>
         <label className="btn btn-secondary cursor-pointer"><Upload size={16} /> Ovoz faylini yuklash<input type="file" accept=".mp3,.wav,.m4a,audio/*" className="hidden" disabled={!!busy || audioLoading} onChange={e => { void uploadVoice(e.target.files?.[0] ?? null); e.target.value = ''; }} /></label>
       </div>
-      <p className="text-xs text-amber-200">Piper inglizcha Norman ovozini shu brauzerda yaratadi; AI Studio va API kaliti kerak emas. Birinchi safar taxminan 63 MB model va qo‘shimcha fayllar yuklanadi; internet, HTTPS va yetarli xotira kerak. Matn qismlarga bo‘linadi, tayyor qismlar saqlanadi. Bekor qilish joriy qism tugagach ishlaydi. Uzun ssenariy ovozi tanlangan davomiylikdan uzun chiqishi mumkin; matn avtomatik kesilmaydi.</p>
+      <p className="text-xs text-amber-200">Tarang rejim gaplar orasiga pauza qo‘shadi; Piper ovozga haqiqiy qo‘rquv hissi yoki aktyorlik bermaydi. Avval namunani tinglang. Rejimni o‘zgartirish tayyor ovozni o‘zgartirmaydi. Piper inglizcha Norman ovozini shu brauzerda yaratadi; AI Studio va API kaliti kerak emas. Birinchi safar taxminan 63 MB model va qo‘shimcha fayllar yuklanadi; internet, HTTPS va yetarli xotira kerak. Matn qismlarga bo‘linadi, tayyor qismlar saqlanadi. Bekor qilish joriy qism tugagach ishlaydi. Uzun ssenariy ovozi tanlangan davomiylikdan uzun chiqishi mumkin; matn avtomatik kesilmaydi.</p>
       {audioUrl && <audio controls src={audioUrl} className="w-full" />}
       {archivedUrls.length > 0 && <details className="text-xs text-gray-300"><summary>Avvalgi saqlangan ovozlar ({archivedUrls.length})</summary>{archivedUrls.map((url,i) => <div key={url} className="mt-2"><audio controls src={url} className="max-w-full"/><a className="text-yellow-300 underline" href={url} download={`avvalgi-ovoz-${i+1}.${archives[i]?.mimeType.includes('wav') ? 'wav' : archives[i]?.mimeType.includes('mpeg') ? 'mp3' : 'audio'}`}>Avvalgi ovozni yuklab olish</a></div>)}</details>}
       {project.audioDuration ? <p className="text-xs text-gray-400">Ovoz davomiyligi: {Math.round(project.audioDuration)} s</p> : null}

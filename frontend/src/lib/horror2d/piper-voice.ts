@@ -3,20 +3,36 @@ import type { Script } from '@/types';
 import { generatePiperVoiceover, PIPER_VOICE } from '@/lib/piper-tts';
 import { scriptForVoice } from './ai';
 import { concatAudioToWav, splitIntoChunks } from './audio';
-import { loadPiperChunks, savePiperChunk } from './piper-store';
+import { loadPiperChunks, savePiperChunk, type PiperPacing } from './piper-store';
 
-/** Saved chunks match both project and exact narration; no AI Studio call. */
-export async function generateHorrorPiperVoice(projectId: string, script: string, signal: AbortSignal, progress: (message: string) => void, synthesize?: (text: string) => Promise<Blob>) {
+/** Small complete-sentence groups give Piper natural punctuation and room for suspense pauses.
+ * For unusually long sentences, split on whitespace rather than cutting words. */
+export function suspenseChunks(text: string): string[] {
+  const sentences = text.replace(/\r/g, '').split(/(?<=[.!?…])\s+|\n+/).map(s => s.trim()).filter(Boolean);
+  const out: string[] = [];
+  for (const sentence of sentences) {
+    let current = '';
+    for (const word of sentence.split(/\s+/)) {
+      if (current && current.length + word.length + 1 > 240) { out.push(current); current = ''; }
+      current = current ? `${current} ${word}` : word;
+    }
+    if (current) out.push(current);
+  }
+  return out;
+}
+
+/** Saved chunks match both project, exact narration and pacing; no AI Studio call. */
+export async function generateHorrorPiperVoice(projectId: string, script: string, signal: AbortSignal, progress: (message: string) => void, synthesize?: (text: string) => Promise<Blob>, pacing: PiperPacing = 'normal', save = true) {
   const text = scriptForVoice(script);
-  const chunks = splitIntoChunks(text, 500);
+  const chunks = pacing === 'suspense' ? suspenseChunks(text) : splitIntoChunks(text, 500);
   if (!chunks.length) throw new Error('Avval ssenariy yarating.');
   if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
-  const resume = await loadPiperChunks(projectId, text);
+  const resume = save ? await loadPiperChunks(projectId, text, pacing) : [];
   const sections = { structure: chunks.map((audio, index) => ({ part: index + 1, audio })) } as Script;
   const voice = await generatePiperVoiceover(sections, { language:'en', voice:PIPER_VOICE, rate:0, pitch:0, volume:0 }, {
     signal, resumeParts: resume, synthesize,
-    onPart: part => savePiperChunk(projectId, text, part),
-    onProgress: (done, total) => progress(`Piper ovozi: ${done}/${total} qism saqlandi.`),
+    onPart: save ? part => savePiperChunk(projectId, text, part, pacing) : undefined,
+    onProgress: (done, total) => progress(`Piper ovozi: ${done}/${total} qism ${save ? 'saqlandi' : 'tayyor'}.`),
     onStatus: progress,
   });
   if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
@@ -29,7 +45,12 @@ export async function generateHorrorPiperVoice(projectId: string, script: string
     if (!response.ok) throw new Error('Saqlangan Piper ovoz bo‘lagi ochilmadi.');
     buffers.push(new Uint8Array(await response.arrayBuffer()));
   }
-  const wav = await concatAudioToWav(buffers);
+  const wav = await concatAudioToWav(buffers, pacing === 'suspense' ? 0.65 : 0.25);
   if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
   return wav;
+}
+
+/** Unsaved sample uses exactly the same chunking and pause rules as the full voice. */
+export function generateHorrorPiperSample(pacing: PiperPacing, signal: AbortSignal, progress: (message: string) => void, synthesize?: (text: string) => Promise<Blob>) {
+  return generateHorrorPiperVoice('', 'The rain stopped suddenly. Behind the old door, someone was breathing. Then, in the darkness, a voice whispered her name.', signal, progress, synthesize, pacing, false);
 }
