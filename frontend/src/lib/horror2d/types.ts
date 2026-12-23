@@ -95,6 +95,8 @@ export interface HorrorProject {
   cast: CharacterDNA[];
   shots: Shot[];
   audioDuration?: number;
+  /** Previous shots are retained but must be rebuilt after audio changes. */
+  shotsAudioStale?: boolean;
 }
 
 export const STAGE_W = 2800;
