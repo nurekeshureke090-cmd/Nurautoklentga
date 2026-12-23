@@ -40,7 +40,7 @@ jobs:
         run: ../backend/node_modules/.bin/tsx --test tests/manual-topic.test.tsx tests/aistudio-bridge.test.ts tests/pollinations-script.test.ts tests/vault-documentary.test.ts tests/unified-studio.test.ts tests/sectioned-script.test.ts tests/wikipedia-sources.test.ts tests/sourced-idea.test.ts tests/local-ai.test.ts
       - name: Test Horror reference workflow and legacy engine
         working-directory: frontend
-        run: ../backend/node_modules/.bin/tsx --test tests/horror-reference-workflow.test.ts tests/horror-reference-storyboard.test.ts tests/horror-reference-ai-storyboard.test.ts tests/horror-reference-ui.test.tsx tests/horror2d-engine.test.ts tests/horror2d-story.test.ts tests/horror-ai-providers.test.ts
+        run: ../backend/node_modules/.bin/tsx --test tests/horror-reference-workflow.test.ts tests/horror-reference-storyboard.test.ts tests/horror-reference-ai-storyboard.test.ts tests/horror-reference-ui.test.tsx tests/horror2d-engine.test.ts tests/horror2d-story.test.ts tests/horror-ai-providers.test.ts tests/studio-coded-horror.test.ts tests/studio-coded-horror-ui.test.tsx
       - name: Test Studio stickman and sound effects
         working-directory: frontend
         run: ../backend/node_modules/.bin/tsx --test tests/studio-effects.test.ts tests/studio-effects-ui.test.mts tests/flow-style-colour.test.ts tests/flow-resume-review.test.ts tests/flow-media-results.test.ts tests/studio-thumbnail.test.ts tests/studio-thumbnail-horror-ui.test.tsx tests/pollinations-thumbnail.test.ts ../backend/tests/thumbnail-responsiveness.test.ts ../backend/tests/thumbnail-gateway.test.ts
