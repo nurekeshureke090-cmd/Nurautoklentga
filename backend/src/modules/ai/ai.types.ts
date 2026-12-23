@@ -46,15 +46,18 @@ export const AIAnalysisSchema = z.object({
     competitors: z.array(z.object({
       channelId: z.string(),
       channelName: z.string(),
-      latestVideos: z.array(z.any()),
-      mostViewedVideos: z.array(z.any()),
+      latestVideos: z.array(z.any()).max(280).default([]),
+      mostViewedVideos: z.array(z.any()).max(280).default([]),
       uploadFrequency: z.string(),
       averageViews: z.number(),
       totalVideos: z.number(),
     })),
-    videos: z.array(z.any()),
+    videos: z.array(z.any()).max(280),
+    channelVideos: z.array(z.any()).max(50).optional(),
+    videoTranscripts: z.array(z.object({ videoId: z.string().max(64), title: z.string().max(300).optional(), language: z.string().max(40).nullable(), text: z.string().max(9000) })).max(8).optional(),
+    visualSamples: z.array(z.object({ videoId: z.string().max(64), title: z.string().max(300), channelTitle: z.string().max(200), thumbnail: z.string().max(500) })).max(6).optional(),
     generatedAt: z.string(),
-    sampling: z.object({ days: z.number().int().min(1).max(365), publishedAfter: z.string().max(40), publishedBefore: z.string().max(40), channelCount: z.number().int().min(1).max(12) }).optional(),
+    sampling: z.object({ mode: z.enum(['date-window', 'reference-channels-latest']).optional(), days: z.number().int().min(1).max(365), publishedAfter: z.string().max(40), publishedBefore: z.string().max(40), channelCount: z.number().int().min(1).max(35) }).optional(),
   }),
 });
 

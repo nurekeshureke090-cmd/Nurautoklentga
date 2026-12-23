@@ -1,5 +1,6 @@
 import { nicheLabel } from '../research/niche-label.js';
 import { GeminiClient } from './gemini.client.js';
+import { ExperientialClient } from './experiential.client.js';
 import { type ResearchResult } from '../research/research.types.js';
 import { type AIAnalysisResponse, type AnalysisMetrics } from './ai.types.js';
 import { logger } from '../../utils/logger.js';
@@ -24,7 +25,8 @@ export class AnalysisService {
     });
 
     const systemPrompt = this.buildSystemPrompt();
-    const visualInputs = await this.loadVisualInputs(research);
+    // The Experiential adapter currently sends text only; never tell it images were attached.
+    const visualInputs = this.geminiClient instanceof ExperientialClient ? [] : await this.loadVisualInputs(research);
     const visualLabels = visualInputs.map((item, index) => (index + 1) + '. ' + item.channelTitle + ' — ' + item.title);
     const userPrompt = this.buildUserPrompt(research, visualLabels, visualInputs.length > 0);
 
@@ -142,14 +144,14 @@ export class AnalysisService {
       '- ' + v.title.slice(0, 120) + ' (' + v.viewCount + ' lifetime views; ' + v.channelTitle + '; published ' + v.publishedAt + ')'
     ).join('\n');
     const transcripts = (research.videoTranscripts ?? []).slice(0, 8).map(t =>
-      'Video: ' + t.title + ' [' + (t.language ?? 'unknown') + ' captions]\n' + t.text
+      'Video: ' + (t.title || t.videoId) + ' [' + (t.language ?? 'unknown') + ' captions]\n' + t.text
     ).join('\n\n');
     const referenceOnly = research.sampling?.mode === 'reference-channels-latest';
     const scope = referenceOnly
       ? 'STRICT SOURCE RULE: Analyze only the three user-approved channels represented in the supplied competitor list and videos. Do not use, search for, or mention any outside channels. The list contains their latest available public uploads, not a 7-day sample. Captions are available only for the videos listed below; do not infer unseen speech. This text-only model cannot inspect thumbnail images, so do not make visual-style claims.'
       : research.source === 'channel'
         ? 'The user’s own channel uploads and a related public YouTube search sample are supplied separately. Infer the niche from the user uploads, compare with the related sample, and do not claim private CTR, retention, demographics or complete competitor coverage.'
-        : research.sampling ? 'This is a biased sample from public searches of up to 10 channels, using a selected date range. Views are lifetime counts, not views gained in that period. Do not generalize to all YouTube or invent private analytics.'
+        : research.sampling ? 'This is a biased sample from public searches of up to 35 channels, using a selected date range. Views are lifetime counts, not views gained in that period. Do not generalize to all YouTube or invent private analytics.'
         : 'Use only the evidence below. Do not invent retention, CTR, trends, or audience demographics.';
     return [
       'Analyze this YouTube research in Uzbek. ' + scope,
@@ -157,6 +159,8 @@ export class AnalysisService {
       'Niche: ' + nicheLabel(research.niche).slice(0, 200),
       'Channels and their uploaded videos:',
       research.competitors.map(channel => channel.channelName + ': ' + channel.totalVideos + ' sampled uploads, average ' + channel.averageViews + ' lifetime views').join('\n'),
+      'Own channel uploads (when supplied):',
+      (research.channelVideos ?? []).slice(0, 50).map(v => '- ' + v.title.slice(0, 120) + ' (' + v.viewCount + ' lifetime views)').join('\n') || 'None supplied.',
       'Videos (' + Math.min(research.videos.length, 180) + '):',
       videos,
       'Available public captions (up to 6 representative videos):',
@@ -209,7 +213,7 @@ Do not include any markdown, explanations, or additional text. Only valid JSON.`
       '- "' + v.title.slice(0, 120) + '" (' + v.viewCount + ' lifetime views; ' + v.channelTitle + '; published ' + v.publishedAt + ')'
     ).join('\n');
     const transcripts = (research.videoTranscripts ?? []).slice(0, 8).map(t =>
-      'Video: ' + t.title + ' [' + (t.language ?? 'unknown') + ' captions]\n' + t.text
+      'Video: ' + (t.title || t.videoId) + ' [' + (t.language ?? 'unknown') + ' captions]\n' + t.text
     ).join('\n\n');
     const competitorSummary = research.competitors.map(channel =>
       'Channel: ' + channel.channelName + '\n  - Avg views: ' + channel.averageViews + '\n  - Uploaded sample: ' + channel.totalVideos
@@ -222,7 +226,7 @@ Do not include any markdown, explanations, or additional text. Only valid JSON.`
     ).join('\n');
     const referenceOnly = research.sampling?.mode === 'reference-channels-latest';
     const scope = referenceOnly
-      ? 'STRICT SOURCE RULE: Analyze ONLY these three user-approved channels: ' + research.competitors.map(channel => channel.channelName).join(', ') + '. Every listed video and channel statistic belongs to one of these three channels. Do not search for, recommend, cite, or infer patterns from any outside channel. The sample contains each channel’s latest available public uploads. Selected date and duration filters are intentionally not applied in this special mode. View counts are lifetime totals. Captions are available for up to six representative videos (roughly two per channel), not every upload. Answer in Uzbek.'
+      ? 'STRICT SOURCE RULE: Analyze ONLY these three user-approved channels: ' + research.competitors.map(channel => channel.channelName).join(', ') + '. Every listed video and channel statistic belongs to one of these three channels. Do not search for, recommend, cite, or infer patterns from any outside channel. The sample contains selected public uploads from those channels. Follow the supplied sampling dates and do not infer unavailable videos. View counts are lifetime totals. Captions are available for up to six representative videos (roughly two per channel), not every upload. Answer in Uzbek.'
       : research.source === 'channel'
         ? 'The user’s own channel uploads and related public YouTube results are supplied separately. Do not claim private CTR, retention or demographics. Answer in Uzbek.'
         : research.sampling
@@ -243,16 +247,17 @@ Do not include any markdown, explanations, or additional text. Only valid JSON.`
       'AVERAGE COMMENTS: ' + research.averageComments.toLocaleString(),
       'KEYWORD ANALYSIS:\n' + keywords,
       'TITLE PATTERNS:\n' + patterns,
+      'OWN CHANNEL UPLOADS (when supplied):\n' + (research.channelVideos ?? []).slice(0, 50).map(v => '- ' + v.title.slice(0, 120) + ' (' + v.viewCount + ' lifetime views)').join('\n'),
       'COMPETITOR CHANNELS:\n' + competitorSummary,
       'SAMPLED VIDEOS:\n' + topVideos,
       'AVAILABLE PUBLIC VIDEO CAPTIONS:\n' + (transcripts || 'No captions available.'),
       '',
-      'Compare each of the three channels separately, then identify what they share and what is unique:',
+      referenceOnly ? 'Compare each of the three channels separately, then identify what they share and what is unique:' : 'Compare the supplied sample cautiously; describe shared patterns only when supported:',
       '1. Hook structure, first-sentence patterns, narrative question and promised payoff.',
       '2. Story/chapter progression, chronology, tension, curiosity gaps and transitions visible in captions.',
       '3. Narration density, approximate words per minute, pause/reveal rhythm when caption timestamps support it.',
       '4. Thumbnail illustration style, palette, character/object treatment, typography and composition only when attached images are available.',
-      '5. Differences between the two illustrated-history channels and the drawn business-documentary channel; do not flatten their subject matter into one generic format.',
+      referenceOnly ? '5. Differences between the two illustrated-history channels and the drawn business-documentary channel; do not flatten their subject matter into one generic format.' : '5. Differences among the supplied channels, where the sample supports a comparison.',
       '6. What should be retained, avoided and adapted for NurAuto, with evidence and confidence.',
       'Do not invent private retention, CTR, watch-time, demographics, full-motion transitions or frame-by-frame footage details.'
     ].join('\n');

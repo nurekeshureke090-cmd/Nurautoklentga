@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { VideoIdeaSchema } from '../video-ideas/video-ideas.types.js';
+import { MAX_RESEARCH_VIDEOS, VideoIdeaSchema } from '../video-ideas/video-ideas.types.js';
 import { type ResearchResult } from '../research/research.types.js';
 import { type AIAnalysisResponse } from '../ai/ai.types.js';
 import { type VideoIdea } from '../video-ideas/video-ideas.types.js';
@@ -70,7 +70,7 @@ export const ScriptRequestSchema = VideoIdeaSchema.extend({
   research: VideoIdeaSchema.shape.research.extend({
     // Manual-title scripts may have no market sample. Other callers still need videos.
     manualTopic: z.literal(true).optional(),
-    videos: z.array(z.object({ title: z.string().max(1000), viewCount: z.number().finite().nonnegative() }).passthrough()).max(180),
+    videos: z.array(z.object({ title: z.string().max(1000), viewCount: z.number().finite().nonnegative() }).passthrough()).max(MAX_RESEARCH_VIDEOS),
     wikinews: z.object({
       query: z.string().min(1).max(200), fetchedAt: z.string().max(40), ideaTitle: z.string().min(1).max(200).optional(),
       article: z.object({
