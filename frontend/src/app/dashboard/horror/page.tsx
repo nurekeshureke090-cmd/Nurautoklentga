@@ -91,7 +91,7 @@ export default function HorrorPage() {
   const minutesFor = () => project.minutes;
 
   const textAI = () => createHorrorTextAI(aiMode, setStage);
-  const confirmTextAI = () => aiMode !== 'server' || window.confirm('Mavzu, reja yoki ssenariy tanlangan server AI xizmatiga yuboriladi. Kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?');
+  const confirmTextAI = () => aiMode !== 'server' || window.confirm('Mavzu, reja yoki ssenariy Server AI xizmatiga yuboriladi. 2D’dagi kabi sozlangan AI ishlamasa, server Groq, boshqa sozlangan xizmat yoki Pollinations zaxirasini ishlatishi mumkin. Kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?');
   const getIdeas = () => { if (confirmTextAI()) return run('ideas', async (s) => { patch({ ideas: await generateHorrorIdeas(projectLanguage, textAI(), s) }); }); };
   const pickIdea = (idea: HorrorIdea) => patch({ idea: { ...idea, format: project.format }, outline: [], script: '', captionScript: undefined, cast: [], shots: [] });
   const useCustom = () => {
@@ -187,8 +187,8 @@ export default function HorrorPage() {
 
     <section className={section}>
       <p className="text-xs font-bold text-yellow-400">01 · SOZLASH</p>
-      <label className="block text-xs text-gray-300">Hikoya uchun AI<select className={field} value={aiMode} disabled={!!busy} onChange={e => setAiMode(e.target.value as HorrorAiMode)}><option value="server">Server AI (sozlangan xizmat)</option><option value="local">WebLLM — brauzerda (tajriba)</option></select></label>
-      <p className="text-xs text-gray-400">{aiMode === 'local' ? 'WebLLM mos GPU va WebGPU talab qiladi. Model birinchi marta yuklanadi; uzoq ssenariylar to‘liq chiqmasligi mumkin. Server AI’ga avtomatik o‘tilmaydi.' : 'Server AI sozlangan xizmatdan foydalanadi; mavzu va ssenariy serverga yuboriladi. Pollinations zaxirasi bu yerda ishlatilmaydi.'}</p>
+      <label className="block text-xs text-gray-300">Hikoya uchun AI<select className={field} value={aiMode} disabled={!!busy} onChange={e => setAiMode(e.target.value as HorrorAiMode)}><option value="server">Server AI (2D serveridagi zaxiralar bilan)</option><option value="local">WebLLM — brauzerda (tajriba)</option></select></label>
+      <p className="text-xs text-gray-400">{aiMode === 'local' ? 'WebLLM mos GPU va WebGPU talab qiladi. Model birinchi marta yuklanadi; uzoq ssenariylar to‘liq chiqmasligi mumkin. Server AI’ga avtomatik o‘tilmaydi.' : 'Server AI 2D serveridagi kabi zaxiralardan foydalanadi: mavzu va ssenariy serverga yuboriladi, kerak bo‘lsa Groq, boshqa sozlangan xizmat yoki Pollinations zaxirasi ishlatilishi mumkin. Xizmat ishlashi kafolatlanmaydi.'}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs text-gray-300">Animatsiya uslubi<select className={field} value={project.style} disabled={!!busy} onChange={e => patch({ style: e.target.value as HorrorStyle })}><option value="cutout_ink">A: qalin konturli qo‘g‘irchoq (standart)</option><option value="lineless">B: konturlarsiz vektor</option></select></label>
         <label className="text-xs text-gray-300">Format<select className={field} value={project.format} disabled={!!busy} onChange={e => patch({ format: e.target.value as HorrorFormat, idea: project.idea ? { ...project.idea, format: e.target.value as HorrorFormat } : undefined })}><option value="film">Bitta film</option><option value="series">Mini-serial (60–90 s qismlar)</option></select></label>

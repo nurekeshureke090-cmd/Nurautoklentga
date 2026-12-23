@@ -4,12 +4,12 @@ import { createApp } from '../src/app.js';
 import { generateAccessToken } from '../src/modules/auth/jwt.js';
 import { GeminiClient } from '../src/modules/ai/gemini.client.js';
 
-test('Horror server AI is authenticated, bounded and never falls back to Pollinations',async()=>{
+test('Horror server AI is authenticated, bounded and uses the disclosed 2D server fallback policy',async()=>{
   const original=GeminiClient.prototype.generate;
   const oldGuest=process.env.GUEST_MODE,oldKey=process.env.GEMINI_API_KEY;
   process.env.GUEST_MODE='true'; process.env.GEMINI_API_KEY='test-key-for-mock-only';
   let calls=0;
-  GeminiClient.prototype.generate=async (_system,user,options)=>{calls++;assert.equal(user,'Write a story');assert.equal(options?.allowPollinations,false);return {text:'A story'};};
+  GeminiClient.prototype.generate=async (_system,user,options)=>{calls++;assert.equal(user,'Write a story');assert.equal(options?.allowPollinations,true);return {text:'A story'};};
   const token=generateAccessToken({userId:1,email:'guest@nurauto.local',googleId:'guest-user'});
   const server=createApp().listen(0,'127.0.0.1'); await new Promise<void>(resolve=>server.once('listening',resolve));
   try {
@@ -55,5 +55,39 @@ test('explicitly disabled Pollinations is also rejected as the custom free AI UR
   } finally {
     globalThis.fetch=original;
     for (const [name,value] of Object.entries({FREE_AI_URL:before.url,FREE_AI_KEY:before.key,GEMINI_API_KEY:before.gemini,GROQ_API_KEY:before.groq,GEMINI_API_KEYS:before.keys})) {if(value===undefined) delete process.env[name]; else process.env[name]=value;}
+  }
+});
+
+
+test('Horror server permits the 2D Pollinations fallback without configured keys',async()=>{
+  const names=['GUEST_MODE','GEMINI_API_KEY','GROQ_API_KEY','GEMINI_API_KEYS','FREE_AI_URL','FREE_TEXT_FALLBACK','POLLINATIONS_API_KEY'] as const;
+  const before=Object.fromEntries(names.map(name=>[name,process.env[name]]));
+  for(const name of names) delete process.env[name];
+  process.env.GUEST_MODE='true';
+  const original=globalThis.fetch;
+  let providerCalls=0, rateLimited=false;
+  globalThis.fetch=async (input,init)=>{
+    const url=String(input);
+    if (url.startsWith('http://127.0.0.1:')) return original(input,init);
+    assert.equal(url,'https://text.pollinations.ai/openai');providerCalls++;
+    if(rateLimited) return new Response('private upstream detail',{status:429});
+    return new Response(JSON.stringify({choices:[{message:{content:'A fallback story'}}]}),{status:200,headers:{'content-type':'application/json'}});
+  };
+  const token=generateAccessToken({userId:1,email:'guest@nurauto.local',googleId:'guest-user'});
+  const server=createApp().listen(0,'127.0.0.1');await new Promise<void>(resolve=>server.once('listening',resolve));
+  try {
+    const addr=server.address();assert.ok(addr && typeof addr!=='string');
+    const response=await fetch(`http://127.0.0.1:${addr.port}/ai/horror-text`,{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({prompt:'Write a story',maxTokens:1000})});
+    assert.equal(response.status,200);assert.equal((await response.json() as any).data.text,'A fallback story');assert.equal(providerCalls,1);
+    rateLimited=true;
+    const limited=await fetch(`http://127.0.0.1:${addr.port}/ai/horror-text`,{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({prompt:'Write a story',maxTokens:1000})});
+    assert.equal(limited.status,503);const error=await limited.json() as any;assert.match(error.message,/HTTP 429/);assert.doesNotMatch(error.message,/private upstream detail/);
+    process.env.FREE_TEXT_FALLBACK='false';
+    const disabled=await fetch(`http://127.0.0.1:${addr.port}/ai/horror-text`,{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({prompt:'Write a story',maxTokens:1000})});
+    assert.equal(disabled.status,503);assert.equal(providerCalls,2);
+  } finally {
+    await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+    globalThis.fetch=original;
+    for(const name of names) {const value=before[name];if(value===undefined)delete process.env[name];else process.env[name]=value;}
   }
 });
