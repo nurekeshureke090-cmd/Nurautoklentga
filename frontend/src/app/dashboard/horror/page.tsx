@@ -1,13 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Download, Film, Ghost, Loader2, Mic, Play, RefreshCw, Sparkles, Upload, Wand2 } from 'lucide-react';
-import { GEMINI_VOICES, bytesToDataUrl, geminiStyleForNiche } from '@/lib/gemini-tts';
-import { aiStudioBridgeMessage, aiStudioBridgeReady, aiStudioSpeak, audioDurationSec } from '@/lib/aistudio-tts';
-import { pingExtension } from '@/lib/flow-extension';
+import { audioDurationSec } from '@/lib/aistudio-tts';
+import { generatePiperSample } from '@/lib/piper-tts';
+import { generateHorrorPiperVoice } from '@/lib/horror2d/piper-voice';
 import type { CaptionWord, HorrorBeat, HorrorFormat, HorrorIdea, HorrorLanguage, HorrorProject, HorrorStyle, HorrorSubgenre } from '@/lib/horror2d/types';
-import { generateHorrorIdeas, generateHorrorScript, generateOutline, scriptForVoice } from '@/lib/horror2d/ai';
+import { generateHorrorIdeas, generateHorrorScript, generateOutline } from '@/lib/horror2d/ai';
 import { createHorrorTextAI, type HorrorAiMode } from '@/lib/horror2d/text-ai';
 import { lintHorrorScript } from '@/lib/horror2d/script-lint';
 import { buildStoryboard, planCast, sentenceTimings } from '@/lib/horror2d/storyboard';
@@ -15,8 +15,7 @@ import { generateUniqueCast } from '@/lib/horror2d/cast';
 import { analyzeVoice } from '@/lib/horror2d/lipsync';
 import { buildCaptionWords } from '@/lib/horror2d/render';
 import { exportHorrorMp4, type ExportProgress } from '@/lib/horror2d/export';
-import { concatAudioToWav, splitIntoChunks } from '@/lib/horror2d/audio';
-import { loadAudio, saveAudio } from '@/lib/horror2d/store';
+import { loadAudio, loadArchivedAudio, replaceAudioPreservingPrevious, type StoredAudio } from '@/lib/horror2d/store';
 import HorrorCanvasPreview from '@/components/horror2d/HorrorCanvasPreview';
 
 const section = 'rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6 space-y-3';
@@ -44,11 +43,12 @@ const rnd = () => Math.random().toString(36).slice(2, 8);
 
 export default function HorrorPage() {
   const [project, setProject] = useState<HorrorProject>(() => newProject('en', 'cutout_ink', 'film', 5));
-  const [voice, setVoice] = useState('Algenib');
+  const [sample, setSample] = useState('');
+  const [archives, setArchives] = useState<StoredAudio[]>([]);
   const [aiMode, setAiMode] = useState<HorrorAiMode>('server');
   const [customTopic, setCustomTopic] = useState('');
-  const [bridge, setBridge] = useState(false);
   const [audio, setAudio] = useState<{ bytes: Uint8Array; mimeType: string } | null>(null);
+  const [audioLoading, setAudioLoading] = useState(true);
   const [mouth, setMouth] = useState<Float32Array | null>(null);
   const [captions, setCaptions] = useState<CaptionWord[] | null>(null);
   const [busy, setBusy] = useState('');
@@ -59,33 +59,38 @@ export default function HorrorPage() {
   const [exportPct, setExportPct] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  const inFlight = useRef(false);
 
   const patch = useCallback((p: Partial<HorrorProject>) => setProject(cur => ({ ...cur, ...p })), []);
 
   useEffect(() => {
-    void pingExtension(2500).then(() => setBridge(aiStudioBridgeReady()));
     const last = readProjects()[0];
     if (last) {
       setProject(last);
-      void loadAudio(last.id).then(a => { if (a) { setAudio(a); void analyzeVoice(a.bytes).then(v => setMouth(v.mouth)).catch(() => undefined); } });
-    }
+      void loadArchivedAudio(last.id).then(setArchives).catch(() => undefined);
+      void loadAudio(last.id).then(a => { if (a) { setAudio(a); void analyzeVoice(a.bytes).then(v => setMouth(v.mouth)).catch(() => undefined); } }).finally(() => setAudioLoading(false));
+    } else setAudioLoading(false);
     setLoaded(true);
   }, []);
   useEffect(() => { if (loaded) writeProject(project); }, [project, loaded]);
+  useEffect(() => () => { abort.current?.abort(); }, []);
   useEffect(() => () => { if (exportUrl) URL.revokeObjectURL(exportUrl); }, [exportUrl]);
 
   const projectLanguage = 'en' as const;
   const lint = useMemo(() => lintHorrorScript(project.script, project.minutes, projectLanguage), [project.script, project.format, project.minutes, projectLanguage]);
   const audioUrl = useMemo(() => audio ? URL.createObjectURL(new Blob([audio.bytes.slice().buffer as ArrayBuffer], { type: audio.mimeType })) : '', [audio]);
   useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl); }, [audioUrl]);
+  const archivedUrls = useMemo(() => archives.map(a => URL.createObjectURL(new Blob([a.bytes.slice().buffer as ArrayBuffer], {type:a.mimeType}))), [archives]);
+  useEffect(() => () => { archivedUrls.forEach(url => URL.revokeObjectURL(url)); }, [archivedUrls]);
 
   const run = async (name: string, fn: (signal: AbortSignal) => Promise<void>) => {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     const c = new AbortController(); abort.current = c;
     setBusy(name); setError(''); setStage('');
     try { await fn(c.signal); }
     catch (e) { if (c.signal.aborted) setStage('Bekor qilindi.'); else setError(e instanceof Error ? e.message : 'Xatolik yuz berdi.'); }
-    finally { if (abort.current === c) abort.current = null; setBusy(''); }
+    finally { if (abort.current === c) abort.current = null; inFlight.current = false; setBusy(''); }
   };
 
   const minutesFor = () => project.minutes;
@@ -104,36 +109,33 @@ export default function HorrorPage() {
     patch({ script, captionScript: undefined, shots: [] });
   });
 
-  const setVoiceAudio = async (bytes: Uint8Array, mimeType: string) => {
+  const setVoiceAudio = async (bytes: Uint8Array, mimeType: string, signal: AbortSignal) => {
     const a = await analyzeVoice(bytes);
+    if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
+    if (project.audioDuration && !audio) throw new Error('Avvalgi ovoz hali tiklanmadi. Uni saqlash uchun sahifani yangilab, ovoz tiklanishini tekshiring.');
+    await replaceAudioPreservingPrevious(project.id, { bytes, mimeType }, audio);
     setAudio({ bytes, mimeType }); setMouth(a.mouth);
-    patch({ audioDuration: a.duration, shots: [] }); setCaptions(null);
-    void saveAudio(project.id, { bytes, mimeType });
+    patch({ audioDuration: a.duration, shotsAudioStale: project.shots.length > 0 }); setCaptions(null);
+    void loadArchivedAudio(project.id).then(setArchives).catch(() => undefined);
   };
 
-  const aiVoice = () => run('voice', async (signal) => {
-    if (!aiStudioBridgeReady()) throw new Error(aiStudioBridgeMessage());
-    const chunks = splitIntoChunks(scriptForVoice(project.script), 900);
-    if (!chunks.length) throw new Error('Avval ssenariy yarating.');
-    const got = await aiStudioSpeak(chunks.map((t, i) => ({ id: String(i), text: t })), {
-      voice, style: geminiStyleForNiche('horror'), signal, onProgress: (m, d, t) => setStage(`AI Studio ovozi: ${m} (${d}/${t})`),
-    });
-    const ordered = chunks.map((_, i) => got.find(g => g.id === String(i))?.bytes).filter((b): b is Uint8Array => !!b);
-    if (ordered.length !== chunks.length) throw new Error('Ba’zi ovoz bo‘laklari kelmadi. Qayta urinib ko‘ring.');
-    setStage('Ovoz bo‘laklari birlashtirilmoqda…');
-    const wav = await concatAudioToWav(ordered);
-    await setVoiceAudio(wav.bytes, 'audio/wav');
-    setStage(`Ovoz tayyor: ${Math.round(wav.duration)} s.`);
+  const confirmNewVoice = () => !audio && !project.audioDuration || window.confirm('Yangi ovoz faol ovoz bo‘ladi. Avvalgi ovoz alohida saqlanadi; eski kadrlar saqlanadi, ammo yangi ovoz uchun kadrlarni qayta yaratish kerak. Davom etilsinmi?');
+  const piperVoice = () => confirmNewVoice() && run('voice', async signal => {
+    if (project.audioDuration && !audio) throw new Error('Avvalgi ovoz hali tiklanmadi. Uni saqlash uchun sahifani yangilang.');
+    const wav = await generateHorrorPiperVoice(project.id, project.script, signal, setStage);
+    await setVoiceAudio(wav.bytes, 'audio/wav', signal);
+    setStage(`Piper ovozi tayyor: ${Math.round(wav.duration)} s.`);
   });
 
-  const previewVoice = () => run('sample', async (signal) => {
-    const [a] = await aiStudioSpeak([{ id: 's', text: 'Raat ke do baje, ghar ki ghanti apne aap baj uthi.' }], { voice, style: geminiStyleForNiche('horror'), signal });
-    if (a) new Audio(bytesToDataUrl(a.bytes, a.mimeType)).play().catch(() => undefined);
+  const previewVoice = () => run('sample', async signal => {
+    const result = await generatePiperSample(setStage);
+    if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
+    setSample(result); setStage('Piper namunasi tayyor.');
   });
 
-  const uploadVoice = (f: File | null) => f && run('upload', async () => {
+  const uploadVoice = (f: File | null) => f && confirmNewVoice() && run('upload', async signal => {
     const bytes = new Uint8Array(await f.arrayBuffer());
-    await setVoiceAudio(bytes, f.type || 'audio/mpeg');
+    await setVoiceAudio(bytes, f.type || 'audio/mpeg', signal);
     setStage(`Ovoz yuklandi: ${f.name}`);
   });
 
@@ -144,7 +146,7 @@ export default function HorrorPage() {
     const words = sentenceTimings(captionScript, dur).flatMap(t => buildCaptionWords(t.text, t.start, t.end, DANGER_WORDS));
     void signal;
     setCaptions(words);
-    patch({ shots, cast, captionScript, audioDuration: dur });
+    patch({ shots, cast, captionScript, audioDuration: dur, shotsAudioStale: false });
   };
 
   const createFrames = () => confirmTextAI() && run('frames', async (signal) => {
@@ -173,7 +175,7 @@ export default function HorrorPage() {
   });
 
   const Spin = ({ n }: { n: string }) => busy === n ? <Loader2 className="animate-spin" size={16} /> : null;
-  const ready = project.shots.length > 0;
+  const ready = project.shots.length > 0 && !project.shotsAudioStale;
 
   return <div className="mx-auto max-w-5xl space-y-6 pb-16">
     <header>
@@ -193,7 +195,7 @@ export default function HorrorPage() {
         <label className="text-xs text-gray-300">Animatsiya uslubi<select className={field} value={project.style} disabled={!!busy} onChange={e => patch({ style: e.target.value as HorrorStyle })}><option value="cutout_ink">A: qalin konturli qo‘g‘irchoq (standart)</option><option value="lineless">B: konturlarsiz vektor</option></select></label>
         <label className="text-xs text-gray-300">Format<select className={field} value={project.format} disabled={!!busy} onChange={e => patch({ format: e.target.value as HorrorFormat, idea: project.idea ? { ...project.idea, format: e.target.value as HorrorFormat } : undefined })}><option value="film">Bitta film</option><option value="series">Mini-serial (60–90 s qismlar)</option></select></label>
         {<label className="text-xs text-gray-300">{project.format === 'series' ? 'Serial umumiy davomiyligi (daqiqa)' : 'Davomiyligi (daqiqa)'}<select className={field} value={project.minutes} disabled={!!busy} onChange={e => patch({ minutes: Number(e.target.value) })}>{[3, 5, 7, 10].map(m => <option key={m} value={m}>{m} daqiqa</option>)}</select></label>}
-        <label className="text-xs text-gray-300">AI Studio ovozi<div className="flex gap-2"><select className={field} value={voice} disabled={!!busy} onChange={e => setVoice(e.target.value)}>{GEMINI_VOICES.map(v => <option key={v.name} value={v.name}>{v.name} — {v.gender === 'Male' ? 'erkak' : 'ayol'}, {v.tone.toLowerCase()}</option>)}</select><button type="button" className="btn btn-secondary mt-1 shrink-0" disabled={!!busy || !bridge} onClick={() => void previewVoice()} title="Ovozni eshitish"><Play size={14} /></button></div></label>
+        <div className="text-xs text-gray-300">Ovoz: Piper Norman · inglizcha erkak<div><button type="button" className="btn btn-secondary mt-1" disabled={!!busy} onClick={() => void previewVoice()}><Play size={14} /> Piper ovozini sinash</button></div>{sample && <audio controls src={sample} className="mt-2 max-w-full" />}</div>
       </div>
     </section>
 
@@ -228,7 +230,7 @@ export default function HorrorPage() {
     {project.idea && <section className={section}>
       <p className="text-xs font-bold text-yellow-400">04 · SSENARIY</p>
       <button type="button" className="btn btn-primary" disabled={!!busy || !project.outline.length} onClick={() => void makeScript()}><Spin n="script" />{busy !== 'script' && <Wand2 size={16} />} Ssenariy yozish</button>
-      <textarea className={`${field} min-h-72 font-mono`} value={project.script} onChange={e => patch({ script: e.target.value, captionScript: undefined })} />
+      <textarea className={`${field} min-h-72 font-mono`} value={project.script} disabled={!!busy} onChange={e => patch({ script: e.target.value, captionScript: undefined })} />
       {project.script && <div className="rounded-lg border border-white/10 bg-black/20 p-3 text-xs text-gray-300">
         <p>So‘zlar: <strong>{lint.words}</strong> · taxminiy davomiylik: <strong>{Math.round(lint.estSeconds)} s</strong></p>
         <ul className="mt-1 space-y-0.5">{lint.issues.map((it, i) => <li key={i} className={it.level === 'error' ? 'text-red-300' : 'text-amber-300'}>{it.level === 'error' ? 'Xato' : 'Ogohlantirish'}: {it.message}</li>)}</ul>
@@ -239,17 +241,19 @@ export default function HorrorPage() {
     {project.script && <section className={section}>
       <p className="text-xs font-bold text-yellow-400">05 · OVOZ</p>
       <div className="flex flex-wrap gap-3">
-        <button type="button" className="btn btn-primary" disabled={!!busy} onClick={() => void aiVoice()}><Spin n="voice" />{busy !== 'voice' && <Mic size={16} />} AI Studio orqali ovoz</button>
-        <label className="btn btn-secondary cursor-pointer"><Upload size={16} /> Ovoz faylini yuklash<input type="file" accept=".mp3,.wav,.m4a,audio/*" className="hidden" disabled={!!busy} onChange={e => { void uploadVoice(e.target.files?.[0] ?? null); e.target.value = ''; }} /></label>
+        <button type="button" className="btn btn-primary" disabled={!!busy || audioLoading} onClick={() => void piperVoice()}><Spin n="voice" />{busy !== 'voice' && <Mic size={16} />} Piper orqali ovoz yaratish</button>
+        <label className="btn btn-secondary cursor-pointer"><Upload size={16} /> Ovoz faylini yuklash<input type="file" accept=".mp3,.wav,.m4a,audio/*" className="hidden" disabled={!!busy || audioLoading} onChange={e => { void uploadVoice(e.target.files?.[0] ?? null); e.target.value = ''; }} /></label>
       </div>
-      {!bridge && <p className="text-xs text-amber-300">AI Studio ovozi uchun NurAuto Chrome kengaytmasi va aistudio.google.com ga kirgan Google hisobi kerak. Kengaytmasiz ovoz faylini yuklang.</p>}
+      <p className="text-xs text-amber-200">Piper inglizcha Norman ovozini shu brauzerda yaratadi; AI Studio va API kaliti kerak emas. Birinchi safar taxminan 63 MB model va qo‘shimcha fayllar yuklanadi; internet, HTTPS va yetarli xotira kerak. Matn qismlarga bo‘linadi, tayyor qismlar saqlanadi. Bekor qilish joriy qism tugagach ishlaydi. Uzun ssenariy ovozi tanlangan davomiylikdan uzun chiqishi mumkin; matn avtomatik kesilmaydi.</p>
       {audioUrl && <audio controls src={audioUrl} className="w-full" />}
+      {archivedUrls.length > 0 && <details className="text-xs text-gray-300"><summary>Avvalgi saqlangan ovozlar ({archivedUrls.length})</summary>{archivedUrls.map((url,i) => <div key={url} className="mt-2"><audio controls src={url} className="max-w-full"/><a className="text-yellow-300 underline" href={url} download={`avvalgi-ovoz-${i+1}.${archives[i]?.mimeType.includes('wav') ? 'wav' : archives[i]?.mimeType.includes('mpeg') ? 'mp3' : 'audio'}`}>Avvalgi ovozni yuklab olish</a></div>)}</details>}
       {project.audioDuration ? <p className="text-xs text-gray-400">Ovoz davomiyligi: {Math.round(project.audioDuration)} s</p> : null}
       {!audio && project.audioDuration ? <p className="text-xs text-amber-300">Ovoz xotiradan tiklanmadi — qayta yuklang.</p> : null}
     </section>}
 
     {audio && <section className={section}>
       <p className="text-xs font-bold text-yellow-400">06 · ANIMATSIYA</p>
+      {project.shotsAudioStale && <p className="text-xs text-amber-200">Oldingi kadrlar saqlangan, lekin yangi ovozga moslash uchun kadrlarni qayta yaratish kerak.</p>}
       <div className="flex flex-wrap gap-3">
         <button type="button" className="btn btn-primary" disabled={!!busy} onClick={() => void createFrames()}><Spin n="frames" />{busy !== 'frames' && <Film size={16} />} Kadrlarni yaratish</button>
         {ready && <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => void reshuffle()}><RefreshCw size={16} /> Kadrlarni qayta taqsimlash</button>}

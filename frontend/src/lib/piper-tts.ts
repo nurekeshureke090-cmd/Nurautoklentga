@@ -6,7 +6,7 @@ import { narrationOf } from './synchronized-timeline';
 export const PIPER_VOICE = 'en_US-norman-medium';
 export const PIPER_ENGINE = 'piper-web-norman';
 type Synthesize = (text: string) => Promise<Blob>;
-type Options = { resumeParts?: VoiceoverPart[]; onPart?: (part: VoiceoverPart) => void | Promise<void>; onProgress?: (done: number, total: number) => void; onStatus?: (message: string) => void; synthesize?: Synthesize };
+type Options = { signal?: AbortSignal; resumeParts?: VoiceoverPart[]; onPart?: (part: VoiceoverPart) => void | Promise<void>; onProgress?: (done: number, total: number) => void; onStatus?: (message: string) => void; synthesize?: Synthesize };
 function dataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -55,8 +55,10 @@ export async function generatePiperVoiceover(script: Script, settings: VoiceSett
   options.onProgress?.(parts.size, eligible.length);
   let synthesize = options.synthesize;
   for (const item of eligible) {
+    if (options.signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
     if (parts.has(item.part)) continue;
     synthesize ??= await browserSynthesizer(options.onStatus);
+    if (options.signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
     options.onStatus?.(`Piper ovoz yaratmoqda: ${item.part}-qism. Brauzer oynasini ochiq qoldiring.`);
     const text = narrationOf(item);
     const blob = await synthesize(text);
@@ -66,7 +68,9 @@ export async function generatePiperVoiceover(script: Script, settings: VoiceSett
     await options.onPart?.(part);
     parts.set(item.part, part);
     options.onProgress?.(parts.size, eligible.length);
+    if (options.signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
   }
+  if (options.signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
   const ordered = eligible.map(p => parts.get(p.part)!);
   return { parts: ordered, totalParts: ordered.length, totalSize: ordered.reduce((n, p) => n + p.size, 0), language: 'en', generatedAt: new Date().toISOString() };
 }

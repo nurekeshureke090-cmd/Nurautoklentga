@@ -359,14 +359,14 @@ function heuristicCast(idea: HorrorIdea, script: string): CastSeed[] {
   return cast;
 }
 
-export async function planCast(idea: HorrorIdea, script: string, language: HorrorLanguage, ai: HorrorTextAI, signal?: AbortSignal): Promise<CastSeed[]> {
+export async function planCast(idea: HorrorIdea, script: string, language: HorrorLanguage | 'es' | 'ru', ai: HorrorTextAI, signal?: AbortSignal): Promise<CastSeed[]> {
   try {
     const prompt = `Story title: "${idea.title}". Hook: ${idea.hook}. Language of story: ${language}.
 Script excerpt:
 ${scriptForVoice(script).slice(0, 2600)}
 
 List the 2 to 4 main characters who appear in this story, including the ghost/spirit or the human villain if the story has one. Return ONLY a JSON array like [{"name":"Rakesh","role":"hero","gender":"male"}].
-role is one of: hero, side, elder, child, ghost, villain. Exactly one hero. gender is male or female. Names must be short Latin-letter Indian names (use the script's names if they exist).`;
+role is one of: hero, side, elder, child, ghost, villain. Exactly one hero. gender is male or female. Use the names in the script when present; choose short names appropriate to the story's setting. Do not add unrelated characters.`;
     const raw = await ai.json<unknown>(prompt, 600, signal);
     const arr = Array.isArray(raw) ? raw : [];
     const used = new Set<string>();
