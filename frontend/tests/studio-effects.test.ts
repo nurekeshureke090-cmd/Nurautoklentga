@@ -85,3 +85,53 @@ test('saved effects and uploaded clips survive reload without changing narration
   assert.deepEqual(loaded?.media, media); assert.deepEqual(loaded?.voiceover, narration);
   assert.deepEqual(loaded?.stickFigures, work.stickFigures); assert.deepEqual(loaded?.soundEffects, work.soundEffects); assert.deepEqual(loaded?.motionClips, work.motionClips);
 });
+
+test('automatic effects cover every frame, vary, and preserve saved cues without duplication', async () => {
+  const { automaticStudioCues } = await import('../src/lib/studio-effects');
+  const frames = [
+    { num: 1, startSec: 0, durationSec: 3, prompt: 'A person walking along the street', voiceText: 'They walked home.', sceneNum: 1 },
+    { num: 2, startSec: 3, durationSec: 4, prompt: 'Glasses clink at a toast', voiceText: 'They raised a glass.', sceneNum: 2 },
+    { num: 3, startSec: 7, durationSec: 3, prompt: 'A quiet factory', voiceText: 'The business expanded.', sceneNum: 3 },
+    { num: 4, startSec: 10, durationSec: 2, prompt: 'A factory exterior', voiceText: 'Production grew.', sceneNum: 4 },
+    { num: 5, startSec: 12, durationSec: 4, prompt: 'A historical map', voiceText: 'New markets.', sceneNum: 5 },
+  ];
+  const saved = [{ frame: 4, name: 'whoosh' as const, offsetSec: .2, volume: .15 }];
+  const original = structuredClone({ frames, saved });
+  const cues = automaticStudioCues(frames, saved);
+  assert.equal(cues.length, frames.length);
+  assert.deepEqual(cues.find(c => c.frame === 4), saved[0]);
+  assert.equal(cues.find(c => c.frame === 1)?.name, 'footstep');
+  assert.equal(cues.find(c => c.frame === 2)?.name, 'clink');
+  assert.ok(new Set(cues.map(c => c.name)).size >= 4);
+  assert.deepEqual({ frames, saved }, original);
+  assert.deepEqual(automaticStudioCues(frames, saved), cues);
+  const tracks = planStudioSfx(frames, cues, studioSfxSources(cues.map(c => c.name)));
+  assert.equal(tracks.length, frames.length);
+  for (const track of tracks) assert.ok(track.volume <= .15 && track.durationSec > 0);
+});
+
+test('stale saved cues do not break montage or get erased, and repeated narration is not treated as per-frame evidence', async () => {
+  const { automaticStudioCues } = await import('../src/lib/studio-effects');
+  const frames = [
+    { num: 1, startSec: 0, durationSec: 1, prompt: 'A landscape', voiceText: 'An explosion happened.', sceneNum: 1 },
+    { num: 2, startSec: 1, durationSec: 1, prompt: 'A building', voiceText: 'An explosion happened.', sceneNum: 1 },
+  ];
+  const saved = [{ frame: 1, name: 'clink' as const, offsetSec: 5, volume: .2 }, { frame: 9, name: 'boom' as const, offsetSec: 0, volume: .2 }];
+  const original = structuredClone(saved);
+  const cues = automaticStudioCues(frames, saved);
+  assert.equal(cues.length, 2);
+  assert.ok(cues.every(c => c.name !== 'boom' && c.name !== 'clink'));
+  assert.deepEqual(saved, original);
+  assert.equal(planStudioSfx(frames, cues, studioSfxSources(cues.map(c => c.name))).length, 2);
+});
+
+test('removed gesture is not rendered and saved figure data stays intact', async () => {
+  const { retainedStudioFigures } = await import('../src/lib/studio-effects');
+  const saved = [{ frame: 1, action: 'gesture' as const, side: 'left' as const }, { frame: 2, action: 'toast' as const, side: 'right' as const }];
+  const copy = structuredClone(saved);
+  const figures = retainedStudioFigures(saved);
+  const frames = applyStickFigures([{ num: 1 }, { num: 2 }], figures);
+  assert.equal(frames[0]?.stick, undefined);
+  assert.equal(frames[1]?.stick?.action, 'toast');
+  assert.deepEqual(saved, copy);
+});

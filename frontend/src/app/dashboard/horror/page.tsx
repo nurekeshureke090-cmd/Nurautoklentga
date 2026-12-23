@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Download, Film, Ghost, Loader2, Mic, Play, RefreshCw, Sparkles, Upload, Wand2 } from 'lucide-react';
 import { GEMINI_VOICES, bytesToDataUrl, geminiStyleForNiche } from '@/lib/gemini-tts';
 import { aiStudioBridgeMessage, aiStudioBridgeReady, aiStudioSpeak, audioDurationSec } from '@/lib/aistudio-tts';
@@ -175,6 +176,7 @@ export default function HorrorPage() {
       <h1 className="flex items-center gap-2 text-2xl font-extrabold text-white"><Ghost /> Qo‘rqinchli 2D studiya</h1>
       <p className="mt-1 text-sm text-gray-400">Videolar kod bilan chiziladi: 2D qo‘g‘irchoq animatsiya, AI rasmlardan slayd-shou emas. Monetizatsiya uchun xavfsiz, hech qanday suv belgisi yo‘q. Hammasi brauzeringizda bajariladi.</p>
     </header>
+    <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100"><Link className="font-semibold underline" href="/dashboard/horror/reference">Yangi reference Horror Story jarayonini ochish →</Link><p className="mt-1 text-xs">Alohida ish: mavzu, ssenariy va ovoz bosqichlari. Namunaga mos animatsiya hali tayyor emas; mavjud loyihalar o‘zgarmaydi.</p></div>
     {error && <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
     {busy && <div className="flex items-center gap-3 text-sm text-yellow-200"><Loader2 className="animate-spin" size={16} />{stage || 'Ishlanmoqda…'}<button type="button" className="btn btn-secondary" onClick={() => abort.current?.abort()}>Bekor qilish</button></div>}
     {!busy && stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}

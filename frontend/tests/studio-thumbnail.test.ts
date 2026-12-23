@@ -66,3 +66,35 @@ test('2D concept uses supplied script and optional person without replacing exis
   assert.equal(updated.thumbnail?.imageUrl,work.thumbnail.imageUrl); assert.equal(updated.thumbnail?.prompt,'new scene'); assert.deepEqual(updated.media,work.media);
   work.niche='history'; assert.equal(thumbnailIdeaForWork(work,'').thumbnailStyle,'');
 });
+
+test('saved or new concepts send the actual Coca-Cola topic and branded product to the image model', async () => {
+  const { thumbnailPromptWithText, thumbnailConceptUpdate } = await import('../src/lib/studio-thumbnail');
+  const work = newStudioWork('cola-test', settings, '');
+  work.idea = { title: 'The Entire History of Coca-Cola' } as any;
+  work.thumbnail = { ...newThumbnailDraft('SECRECY'), prompt: 'A secret vault and a generic bottle.', imageUrl: 'data:image/png;base64,b2xk' };
+  work.thumbnailFlowStarted = true;
+  work.media = [{id:'saved',base64:'c2F2ZWQ=',mimeType:'image/png',isVideo:false}];
+  const prompt = thumbnailPromptWithText(work.thumbnail, { title: work.idea!.title });
+  assert.match(prompt, /The Entire History of Coca-Cola/);
+  assert.match(prompt, /recognizable Coca-Cola product the main focal point/);
+  assert.match(prompt, /red-and-white Coca-Cola label/);
+  assert.match(prompt.slice(0, 420), /red-and-white Coca-Cola label/);
+  assert.match(prompt.slice(0, 420), /The Entire History of Coca-Cola/);
+  assert.match(prompt, /if the scene conflicts with it, correct the scene/);
+  assert.match(prompt, /brand may retain its label or logo/);
+  assert.match(prompt, /Write exactly "SECRECY"/);
+  const patch = thumbnailConceptUpdate(work, { ...newThumbnailDraft('NEW'), prompt: 'A Coca-Cola bottle' }, '');
+  assert.equal(patch.thumbnail?.imageUrl, work.thumbnail.imageUrl);
+  assert.equal(work.thumbnailFlowStarted, true);
+  assert.equal(work.media[0]!.base64, 'c2F2ZWQ=');
+});
+
+test('topic guidance stays generic for unrelated titles and manual drafts', async () => {
+  const { thumbnailPromptWithText } = await import('../src/lib/studio-thumbnail');
+  const draft = { ...newThumbnailDraft(''), prompt: 'A desert landscape' };
+  const prompt = thumbnailPromptWithText(draft, { title: 'The history of ancient Egypt', subject: 'a pyramid' });
+  assert.match(prompt, /The history of ancient Egypt/);
+  assert.match(prompt, /a pyramid/);
+  assert.doesNotMatch(prompt, /Coca-Cola/i);
+  assert.doesNotMatch(thumbnailPromptWithText(draft), /Video topic/);
+});
