@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { generateThumbnailConcept } from '@/lib/thumbnail-concept';
 import { CHROME_BRIDGE_VERSION, CHROME_BRIDGE_ZIP, outdatedBridgeMessage, outdatedChromeBridge, pingExtension, recoverFlowImages, runFlow, supportsFlowImageRecovery, type FlowMedia } from '@/lib/flow-extension';
-import { downloadStudioThumbnail, newThumbnailDraft, thumbnailConceptUpdate, thumbnailIdeaForWork, thumbnailPromptWithText, thumbnailWithImage } from '@/lib/studio-thumbnail';
+import { downloadStudioThumbnail, newThumbnailDraft, thumbnailConceptUpdate, thumbnailIdeaForWork, thumbnailPromptWithText, thumbnailStyleForWork, thumbnailWithImage, type ThumbnailVisualStyle } from '@/lib/studio-thumbnail';
 import type { StudioWork } from '@/lib/unified-studio';
 import type { Thumbnail } from '@/types';
 
@@ -17,6 +17,8 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   const [prompt, setPrompt] = useState(thumb?.prompt ?? '');
   const [primary, setPrimary] = useState(thumb?.textOverlay?.primary ?? '');
   const [subject, setSubject] = useState(work.thumbnailSubject ?? '');
+  const [visualStyle, setVisualStyle] = useState<ThumbnailVisualStyle>(() => thumbnailStyleForWork(work));
+  const [horrorText, setHorrorText] = useState(work.thumbnailHorrorText === true);
   const [secondary, setSecondary] = useState(thumb?.textOverlay?.secondary ?? '');
   const [localError, setLocalError] = useState('');
   const [info, setInfo] = useState('');
@@ -26,6 +28,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   useEffect(() => { if (localError) noticeRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [localError]);
   // Only reset editor on a new concept; not on an ordinary text or image save.
   useEffect(() => { setPrompt(work.thumbnail?.prompt ?? ''); setPrimary(work.thumbnail?.textOverlay?.primary ?? ''); setSecondary(work.thumbnail?.textOverlay?.secondary ?? ''); setSubject(work.thumbnailSubject ?? ''); }, [work.id, Boolean(work.thumbnail)]);
+  useEffect(() => { setVisualStyle(thumbnailStyleForWork(work)); setHorrorText(work.thumbnailHorrorText === true); }, [work.id]);
   const draft = (base: Thumbnail): Thumbnail => ({ ...base, prompt, textOverlay: { primary, secondary } });
   const saveEdits = async () => {
     if (!thumb) throw new Error('Avval miniatyura rejasini tayyorlang.');
@@ -44,7 +47,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
     const controller = new AbortController(); cancel.current = () => controller.abort();
     try {
       progress('Miniatyura konsepti yaratilmoqda. Bu bir daqiqagacha vaqt olishi mumkin…');
-      const idea = thumbnailIdeaForWork(work, subject);
+      const idea = thumbnailIdeaForWork(work, subject, visualStyle);
       const thumbnail = await generateThumbnailConcept(idea, work.research, work.analysis.analysis, controller.signal,
         () => window.confirm('Serverdagi bepul Pollinations javob bermadi. Video nomi va g‘oya matnini brauzeringizdan Pollinations xizmatiga yuborib, bepul zaxirani sinashga rozimisiz? Google yoki sayt kalitlari yuborilmaydi.'),
         () => progress('Bepul Pollinations brauzer orqali miniatyura konseptini yaratmoqda…'),
@@ -77,7 +80,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       await update({ thumbnailFlowStarted: true });
       let mediaSaved = false;
       let pending: Promise<void> = Promise.resolve();
-      const { promise, cancel: stop } = runFlow([{ id: 'thumbnail-1', prompt: thumbnailPromptWithText(edited, { title: work.idea?.title || work.script?.title, subject }), mode: 'image' }], {
+      const { promise, cancel: stop } = runFlow([{ id: 'thumbnail-1', prompt: thumbnailPromptWithText(edited, { title: work.idea?.title || work.script?.title, subject, style: visualStyle, includeHorrorText: horrorText }), mode: 'image' }], {
         onProgress: p => progress(p.message || 'Flow miniatyura rasmini yaratmoqda…'),
         onMedia: media => {
           if (media.id !== 'thumbnail-1' || media.isVideo || !media.base64 || (media.base64.startsWith('data:') && !/^data:image\/(png|jpeg|webp|gif);base64,/i.test(media.base64))) return;
@@ -130,7 +133,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 65000); cancel.current = () => controller.abort();
       try {
         progress('Miniatyura rasmi yaratilmoqda…');
-        const res = await fetch('/api/image-gen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: thumbnailPromptWithText(edited, { title: work.idea?.title || work.script?.title, subject }) }), signal: controller.signal });
+        const res = await fetch('/api/image-gen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: thumbnailPromptWithText(edited, { title: work.idea?.title || work.script?.title, subject, style: visualStyle, includeHorrorText: horrorText }) }), signal: controller.signal });
         const json = await res.json().catch(() => null);
         if (!res.ok || !json?.success || !json.data?.imageUrl) throw new Error(json?.message || 'Rasm yaratilmadi.');
         await update(thumbnailWithImage(work, edited, json.data.imageUrl, json.data.provider || 'image'));
@@ -167,6 +170,8 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
   </div>;
   return <section id="miniatyura" className="scroll-mt-20 space-y-4 rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6" aria-label="Miniatyura">
     <div><p className="text-xs font-bold text-yellow-400">MINIATYURA · SHU ISH JOYIDA</p><h2 className="mt-1 text-lg font-bold text-white">Video muqovasini tayyorlash</h2><p className="mt-1 text-sm text-gray-400">Konsept, rasm, matn va yuklab olish — shu yerda. Mavjud ish va boshqa bo‘limlardagi ma’lumotlar o‘zgarmaydi.</p></div>
+    <label className="block text-xs text-gray-300">Miniatyura uslubi<select className={field} value={visualStyle} disabled={disabled} onChange={e => { const style = e.target.value as ThumbnailVisualStyle; setVisualStyle(style); void update({ thumbnailVisualStyle: style }).catch(() => setLocalError('Uslub tanlovini saqlab bo‘lmadi.')); }}><option value="standard">Standart</option><option value="cinematic-horror">Kino uslubidagi 2D Horror</option></select></label>
+    {visualStyle === 'cinematic-horror' && <div className="space-y-2 text-xs text-gray-300"><p>Qorong‘i kino sahnasi, ko‘k tun va tabiiy ifodalar. Bu yangi so‘rovlarga qo‘llanadi; eski rasm yoki kiritilgan matn o‘zgarmaydi. Natija AI modeliga bog‘liq.</p><label className="flex items-center gap-2"><input type="checkbox" checked={horrorText} disabled={disabled} onChange={e => { const checked=e.target.checked; setHorrorText(checked); void update({ thumbnailHorrorText: checked }).catch(() => setLocalError('Matn tanlovini saqlab bo‘lmadi.')); }}/>Rasmga kiritilgan yozuvlarni qo‘shish (odatda o‘chiq)</label></div>}
     <label className="block text-xs text-gray-300">Asosiy qahramon yoki muhim obyekt (ixtiyoriy)<input className={field} value={subject} maxLength={300} disabled={disabled} onChange={e => setSubject(e.target.value)} onBlur={() => { if (!disabled && subject !== (work.thumbnailSubject ?? '')) void update({ thumbnailSubject: subject.trim().slice(0, 300) }).catch(() => {}); }} placeholder="Masalan: Jensen Huang, ko‘zoynak va qora kurtka"/></label>
     <p className="text-xs text-gray-400">Video sarlavhasi va bu maydon yangi rasm so‘roviga ham qo‘shiladi: masalan, Coca-Cola mavzusida mahsulotning o‘zi va yorlig‘i so‘raladi. AI tasviri va yozuvini tekshiring; natija kafolatlanmaydi. Mavjud rasm o‘zgarmaydi.</p>
     {!thumb && notices}
@@ -180,7 +185,7 @@ export default function StudioThumbnail({ work, update, runTask, disabled, activ
       {work.thumbnailImageSource === 'cinematic-svg' && <p className="text-xs text-amber-300">Bu AI rasmi emas, xizmat ishlamaganda yaratilgan oddiy zaxira dizayn.</p>}
       <label className="block text-xs text-gray-300">Rasm prompti<textarea className={`${field} min-h-24`} value={prompt} disabled={disabled} onChange={e => setPrompt(e.target.value)} onBlur={() => { if (!disabled) void saveEdits().catch(() => {}); }}/></label>
       <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs text-gray-300">AI rasmga yozadigan asosiy matn<input className={field} value={primary} maxLength={120} disabled={disabled} onChange={e => setPrimary(e.target.value)} onBlur={() => { if (!disabled) void saveEdits().catch(() => {}); }}/></label><label className="text-xs text-gray-300">AI rasmga yozadigan qo‘shimcha matn<input className={field} value={secondary} maxLength={120} disabled={disabled} onChange={e => setSecondary(e.target.value)} onBlur={() => { if (!disabled) void saveEdits().catch(() => {}); }}/></label></div>
-      <p className="text-xs text-gray-400">Matn yangi rasm so‘rovi bilan AI’ga beriladi; sayt keyin ustiga yozmaydi. AI imlosini tekshiring. Mavjud rasm o‘zgarmaydi.</p>
+      <p className="text-xs text-gray-400">{visualStyle === 'cinematic-horror' && !horrorText ? 'Horror uslubida matn hozir rasmga yuborilmaydi; qo‘shish uchun yuqoridagi katakni belgilang. Saqlangan matn qoladi.' : 'Matn yangi rasm so‘rovi bilan AI’ga beriladi; sayt keyin ustiga yozmaydi. AI imlosini tekshiring.'} Mavjud rasm o‘zgarmaydi.</p>
       <div className="flex flex-wrap items-center gap-2"><button type="button" className="btn btn-secondary" disabled={disabled} onClick={save}>Matn va promptni saqlash</button></div>
       <div className="flex flex-wrap gap-2"><button type="button" className="btn btn-primary" disabled={disabled || !!work.thumbnailFlowStarted} onClick={onFlow}>Flow’da miniatyura yaratish</button><button type="button" className="btn btn-secondary" disabled={disabled} onClick={direct}>Shu yerda rasm yaratish</button><label className={`btn btn-secondary ${disabled ? 'opacity-50' : 'cursor-pointer'}`}>Rasm yuklash<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={disabled} onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; upload(file); }}/></label><button type="button" className="btn btn-secondary" disabled={!thumb.imageUrl || disabled} onClick={() => void download()}>PNG yuklab olish</button></div>
       {notices}

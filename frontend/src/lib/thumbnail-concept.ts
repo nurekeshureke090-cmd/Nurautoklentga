@@ -13,6 +13,8 @@ export async function generateThumbnailConcept(idea: VideoIdea, research: Resear
     if (signal.aborted || experientialSelected || readGateway().enabled || code !== 'POLLINATIONS_THUMBNAIL_FALLBACK') throw error;
     if (!confirmFallback()) throw error;
     onFallback();
-    return generateBrowserThumbnail(idea, signal);
+    const extras = idea as VideoIdea & { thumbnailStyle?: string };
+    const fallbackIdea = !extras.thumbnailStyle && /^horror(?:_|$)/i.test(research.niche ?? '') ? { ...idea, thumbnailStyle: 'cinematic-horror' } : idea;
+    return generateBrowserThumbnail(fallbackIdea, signal);
   }
 }

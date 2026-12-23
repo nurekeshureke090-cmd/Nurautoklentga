@@ -64,7 +64,7 @@ test('2D concept uses supplied script and optional person without replacing exis
   const revised = { ...newThumbnailDraft('NEW'), prompt:'new scene' };
   const updated={...work,...thumbnailConceptUpdate(work,revised,'Jensen Huang')};
   assert.equal(updated.thumbnail?.imageUrl,work.thumbnail.imageUrl); assert.equal(updated.thumbnail?.prompt,'new scene'); assert.deepEqual(updated.media,work.media);
-  work.niche='history'; assert.equal(thumbnailIdeaForWork(work,'').thumbnailStyle,'');
+  work.niche='history'; assert.equal(thumbnailIdeaForWork(work,'').thumbnailStyle,'standard');
 });
 
 test('saved or new concepts send the actual Coca-Cola topic and branded product to the image model', async () => {
@@ -97,4 +97,36 @@ test('topic guidance stays generic for unrelated titles and manual drafts', asyn
   assert.match(prompt, /a pyramid/);
   assert.doesNotMatch(prompt, /Coca-Cola/i);
   assert.doesNotMatch(thumbnailPromptWithText(draft), /Video topic/);
+});
+
+
+test('cinematic horror sends story-specific style for new generation without touching old image or editor text', async () => {
+  const { thumbnailStyleForWork, thumbnailPromptWithText, thumbnailIdeaForWork } = await import('../src/lib/studio-thumbnail');
+  const work=newStudioWork('horror-thumbnail-test',settings,'');
+  work.niche='horror_espanol';work.idea={title:'The Stranger at the Window'} as any;
+  work.thumbnail={...newThumbnailDraft('OLD HEADLINE'),prompt:'A woman beside a dark window. Bright sticker cartoon and big letters.',imageUrl:'data:image/png;base64,b2xk'};
+  work.media=[{id:'saved',base64:'c2F2ZWQ=',mimeType:'image/png',isVideo:false}];
+  const snapshot=structuredClone(work);
+  assert.equal(thumbnailStyleForWork(work),'cinematic-horror');
+  assert.equal(thumbnailIdeaForWork(work,'').thumbnailStyle,'cinematic-horror');
+  const prompt=thumbnailPromptWithText(work.thumbnail,{title:work.idea!.title,style:'cinematic-horror'});
+  assert.match(prompt,/The Stranger at the Window/);assert.match(prompt,/hand-painted 2D animated horror/);assert.match(prompt,/midnight navy/);assert.match(prompt,/No text, letters/);
+  assert.match(prompt,/override conflicting style/);assert.doesNotMatch(prompt,/Write exactly/);
+  assert.deepEqual(work,snapshot);
+  const withText=thumbnailPromptWithText(work.thumbnail,{style:'cinematic-horror',includeHorrorText:true});
+  assert.match(withText,/Write exactly "OLD HEADLINE"/);
+  work.thumbnailVisualStyle='standard'; assert.equal(thumbnailStyleForWork(work),'standard');
+  assert.equal(thumbnailIdeaForWork(work,'').thumbnailStyle,'standard');
+  work.niche='history'; delete work.thumbnailVisualStyle;assert.equal(thumbnailStyleForWork(work),'standard');
+});
+
+test('horror style preference persists independently from saved thumbnail and all other media', async () => {
+  const work=newStudioWork('horror-pref-test',settings,'');
+  work.thumbnail={...newThumbnailDraft('OLD'),prompt:'Original scene',imageUrl:'data:image/png;base64,b2xk'};
+  work.thumbnailVersions=[{...work.thumbnail}];work.media=[{id:'s',base64:'c2F2ZWQ=',mimeType:'image/png',isVideo:false}];
+  const before=structuredClone(work);await saveStudioWork(work);
+  await saveStudioWork({...work,thumbnailVisualStyle:'cinematic-horror',thumbnailHorrorText:false});
+  const after=await loadStudioWork(work.id);assert.ok(after);
+  assert.equal(after.thumbnailVisualStyle,'cinematic-horror');assert.deepEqual(after.thumbnail,before.thumbnail);
+  assert.deepEqual(after.thumbnailVersions,before.thumbnailVersions);assert.deepEqual(after.media,before.media);
 });

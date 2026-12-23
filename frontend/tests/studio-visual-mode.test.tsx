@@ -4,7 +4,7 @@ import React from 'react';
 import { renderToString } from 'react-dom/server';
 import 'fake-indexeddb/auto';
 import StudioVisualMode from '../src/components/studio/StudioVisualMode';
-import { canStartImageFlow, studioVisualMode } from '../src/lib/studio-visual-mode';
+import { canStartImageFlow, confirmHorrorImageFlow, studioVisualMode } from '../src/lib/studio-visual-mode';
 import { newStudioWork, saveStudioWork, loadStudioWork } from '../src/lib/unified-studio';
 
 const prompts = [{ id: '1-0', prompt: 'A still image', mode: 'image' as const }, { id: '1-1', prompt: 'Another image', mode: 'image' as const }];
@@ -59,4 +59,14 @@ test('choosing an option invokes selection only and never starts generation', as
     if (priorDocument) globalThis.document = priorDocument; else Reflect.deleteProperty(globalThis, 'document');
     Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
   }
+});
+
+
+test('Horror Flow images need explicit consent and do not claim to be coded animation', () => {
+  let calls=0, message='';
+  const reject=(value:string)=>{calls++;message=value;return false;};
+  assert.equal(confirmHorrorImageFlow('horror',reject),false);assert.equal(calls,1);
+  assert.match(message,/statik rasmlarni yaratadi/);assert.match(message,/hali saytga ulanmagan/);
+  assert.equal(confirmHorrorImageFlow('horror_espanol',()=>true),true);
+  assert.equal(confirmHorrorImageFlow('vault_verse',reject),true);assert.equal(calls,1);
 });
