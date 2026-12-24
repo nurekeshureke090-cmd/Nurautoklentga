@@ -61,7 +61,7 @@ export default function ThumbnailPage() {
   const [directGenerating, setDirectGenerating] = useState(false);
   const [flowProgress, setFlowProgress] = useState<FlowProgress | null>(null);
   const [customPrompt, setCustomPrompt] = useState('');
-  const [showOverlay, setShowOverlay] = useState(true);
+  const [showOverlay, setShowOverlay] = useState(false);
 
   const cancelFlowRef = useRef<(() => void) | null>(null);
   const cancelConceptRef = useRef<AbortController | null>(null);

@@ -7,7 +7,14 @@ export function isHorrorThumbnail(idea: VideoIdea, research: ResearchResult): bo
   const style = (idea as VideoIdea & {thumbnailStyle?: string}).thumbnailStyle;
   if (style === 'cinematic-horror') return true;
   if (typeof style === 'string' && style.trim()) return false;
-  return /^horror(?:_|$)/i.test(research.niche ?? '');
+  const horrorPattern = /\b(horror|scary|creepy|creepypasta|haunted|ghost|nightmare|paranormal)\b/i;
+  if (/^horror(?:_|$)/i.test(research.niche ?? '')) return true;
+  return (
+    horrorPattern.test(research.niche ?? '') ||
+    horrorPattern.test(idea.niche ?? '') ||
+    horrorPattern.test(idea.subniche ?? '') ||
+    horrorPattern.test(idea.title ?? '')
+  );
 }
 
 export const HORROR_IMAGE_RULES = 'Original story-specific cinematic hand-painted 2D animated horror film still, landscape 16:9. Natural human proportions and restrained readable fear; coherent single scene, deep navy and violet shadows, cool window or moon light, subtle warm accent, clear faces, atmospheric depth. No candy colors, neon swirls, stickers, arrows, collage, childish cartoon, captions, text, logos or watermarks. Do not copy existing artwork.';

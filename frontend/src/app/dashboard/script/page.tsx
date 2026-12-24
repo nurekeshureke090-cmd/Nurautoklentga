@@ -31,6 +31,7 @@ export default function ScriptPage() {
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [durationMinutes, setDurationMinutes] = useState<number>(10);
   const {
     selectedIdea,
     script: pipelineScript,
@@ -71,7 +72,7 @@ export default function ScriptPage() {
       }
 
       toast.loading('Ssenariy yaratilmoqda...', { id: 'script-gen' });
-      const result = await scriptApi.generate(idea, research, analysis);
+      const result = await scriptApi.generate(idea, research, analysis, durationMinutes);
       setScript(result.script);
       setPipelineScript(result.script);
       toast.success('Ssenariy yaratildi!', { id: 'script-gen' });
@@ -82,7 +83,7 @@ export default function ScriptPage() {
     } finally {
       setLoading(false);
     }
-  }, [idea, pipelineResearch, pipelineAnalysis, setPipelineScript]);
+  }, [idea, pipelineResearch, pipelineAnalysis, durationMinutes, setPipelineScript]);
 
   const copyScript = async () => {
     if (!script) return;
@@ -144,13 +145,33 @@ export default function ScriptPage() {
             <p className="break-words text-[14px] text-[var(--text-secondary)] leading-[1.6]">{idea.hook}</p>
           </div>
 
-          <div className="flex flex-wrap gap-2 mb-6">
+          <div className="flex flex-wrap gap-2 mb-4">
             <span className={`badge text-[10px] ${pipelineResearch ? 'badge-success' : 'badge-neutral'}`}>
               {pipelineResearch ? '✓ Tadqiqot' : `○ ${t.researchWillFetch}`}
             </span>
             <span className={`badge text-[10px] ${pipelineAnalysis ? 'badge-success' : 'badge-neutral'}`}>
               {pipelineAnalysis ? '✓ Tahlil' : `○ ${t.analysisWillFetch}`}
             </span>
+          </div>
+
+          <div className="mb-5">
+            <p className="text-[11px] font-medium text-[var(--text-secondary)] mb-2">Davomiylik (daqiqa)</p>
+            <div className="flex flex-wrap gap-2">
+              {[3, 5, 8, 10, 12, 15].map((min) => (
+                <button
+                  key={min}
+                  type="button"
+                  onClick={() => setDurationMinutes(min)}
+                  className={`px-3 py-1.5 rounded-lg text-[12px] font-medium border transition-colors ${
+                    durationMinutes === min
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                      : 'bg-white/[0.03] border-white/[0.08] text-[var(--text-tertiary)] hover:text-white'
+                  }`}
+                >
+                  {min} daq
+                </button>
+              ))}
+            </div>
           </div>
 
           <motion.button
