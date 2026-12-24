@@ -28,8 +28,8 @@
   const RUN_WORDS = ['run', 'generate', 'запуст', 'выполн', 'сгенер', 'ishga', 'yarat'];
 
   function editors() {
-    const list = [...document.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""]')].filter(visible);
-    return list.filter((el) => !el.closest('[role="dialog"]'));
+    const list = [...document.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]')].filter(visible);
+    return list.filter((el) => !el.closest('[role="dialog"]') && !/search.*voice/i.test(label(el)));
   }
 
   /** Style field = editor whose label/placeholder or nearby heading mentions style; text field = the biggest other one. */
@@ -191,7 +191,7 @@
 
   function runButton(includeDisabled = false) {
     const buttons = [...document.querySelectorAll('button, [role="button"]')].filter(visible).filter((b) => includeDisabled || (!b.disabled && b.getAttribute('aria-disabled') !== 'true'));
-    const exact = buttons.find((b) => /^(run|запустить|выполнить)\b/i.test((b.textContent || '').trim()) || /^(run|запустить)\b/i.test(b.getAttribute('aria-label') || ''));
+    const exact = buttons.find((b) => /^(run|запустить|выполнить)(\s+ctrl|\b)/i.test((b.textContent || '').trim()) || /^(run|запустить)\b/i.test(b.getAttribute('aria-label') || ''));
     return exact || buttons.find((b) => RUN_WORDS.some((w) => label(b).startsWith(w))) || null;
   }
 
@@ -238,8 +238,8 @@
       // The new UI disables Run until text is entered.
       if (findFields().text && runButton(true)) return 'ok';
       if (!openedDialog) {
-        const create = [...document.querySelectorAll('button, [role="button"]')].filter(visible)
-          .find((el) => /^(create new dialog|create new dialogue)$/i.test((el.textContent || '').trim()));
+        const create = [...document.querySelectorAll('button, [role="button"], div, mat-card, .card, a')].filter(visible)
+          .find((el) => /create.*new.*dialog|create.*dialog|create.*new.*voice/i.test((el.textContent || '').trim()));
         if (create) { openedDialog = true; create.click(); }
       }
       await sleep(500);
