@@ -219,6 +219,17 @@ export interface VideoIdea {
   /** Roblox niche only: the game to play and what to record, in order. */
   robloxGame?: string;
   recordingPlan?: string[];
+  /** Baki Niche/Subniche framework (optional, backward-compatible). */
+  direction?: string;
+  niche?: string;
+  subniche?: string;
+  formatType?: string;
+  topicLifecycle?: 'Hype' | 'Evergreen';
+  monetizationRisk?: 'Low' | 'Medium' | 'High';
+  riskNote?: string;
+  validationChecklist?: string[];
+  rpmEstimateNote?: string;
+  crossNicheTwists?: string[];
 }
 
 export interface ScoredIdea extends VideoIdea {
