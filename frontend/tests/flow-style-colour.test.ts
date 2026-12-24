@@ -21,12 +21,12 @@ test('old untouched sepia defaults are upgraded; custom styles are kept', () => 
   assert.ok(isDefaultFlowStyle(OLD_SEPIA));
 });
 
-test('entire_history asks Flow for the cartoon history-channel look; old realistic default upgrades', () => {
+test('entire_history asks Flow for realistic documentary visuals and maps; old cartoon default upgrades', () => {
   const style = defaultFlowStyleForNiche('entire_history');
-  assert.match(style, /2D cartoon/);
+  assert.match(style, /Realistic history documentary/);
   assert.match(style, /map/);
-  assert.match(style, /never photorealistic/);
-  const oldRealistic = 'Epic history documentary visuals in FULL COLOUR: realistic painted scenes of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, rich saturated natural colours (crimson, gold, deep blue, warm skin tones, green landscapes), dramatic cinematic lighting with strong contrast, one clear subject per image, 16:9 landscape, never black-and-white, never sepia, never grey or washed out, no text, no letters, no watermark, no graphic gore. Show a map only when the line itself mentions a map.';
-  assert.equal(upgradeLegacyFlowStyle(oldRealistic), style);
-  assert.ok(isDefaultFlowStyle(oldRealistic));
+  assert.match(style, /never 2D cartoon/);
+  const oldCartoon = 'Hand-drawn 2D cartoon illustration for an educational history YouTube channel, in full colour: bold clean black outlines, flat vibrant colours, soft cel shading, simple expressive cartoon characters with big eyes and exaggerated emotions in era-accurate clothes, detailed colourful background of the exact place and event in each numbered line. When a line names countries, regions, cities, borders, a journey or a war front, draw a colourful cartoon map of that area instead: bright flat country colours, small cartoon buildings, ships, soldiers or icons, bold arrows for movement. 16:9 landscape, never photorealistic, never sepia, never grey, no text, no letters, no labels, no captions, no watermark, no gore.';
+  assert.equal(upgradeLegacyFlowStyle(oldCartoon), style);
+  assert.ok(isDefaultFlowStyle(oldCartoon));
 });
