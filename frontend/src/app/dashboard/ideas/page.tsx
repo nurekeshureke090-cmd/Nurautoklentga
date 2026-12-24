@@ -201,14 +201,67 @@ export default function IdeasPage() {
                         {idea.competition === 'Low' ? 'Past' : idea.competition === 'Medium' ? "O'rta" : 'Yuqori'}
                       </span>
                       <span className="badge badge-neutral text-[10px]">{idea.difficulty === 'Easy' ? 'Oson' : idea.difficulty === 'Medium' ? "O'rta" : 'Qiyin'}</span>
+                      {idea.topicLifecycle && (
+                        <span className={`badge text-[10px] ${idea.topicLifecycle === 'Hype' ? 'badge-warning' : 'badge-purple'}`}>
+                          {idea.topicLifecycle === 'Hype' ? '🔥 Hype (2–4 oy)' : '🌲 Evergreen'}
+                        </span>
+                      )}
+                      {idea.monetizationRisk && (
+                        <span className={`badge text-[10px] ${idea.monetizationRisk === 'Low' ? 'badge-success' : idea.monetizationRisk === 'Medium' ? 'badge-warning' : 'badge-danger'}`}>
+                          Monetizatsiya xavfi: {idea.monetizationRisk === 'Low' ? 'Past' : idea.monetizationRisk === 'Medium' ? "O'rta" : 'Yuqori'}
+                        </span>
+                      )}
                     </div>
                     <h4 className="break-words text-[15px] font-semibold text-white mb-1.5">{idea.title}</h4>
                     <p className="break-words text-[13px] text-[var(--text-tertiary)] line-clamp-2">{idea.summary}</p>
+
+                    {(idea.direction || idea.niche || idea.subniche) && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                        {idea.direction && <span className="rounded-md bg-white/[0.04] border border-white/[0.06] px-2 py-0.5">{idea.direction}</span>}
+                        {idea.direction && (idea.niche || idea.subniche) && <span className="text-[var(--text-muted)]">→</span>}
+                        {idea.niche && <span className="rounded-md bg-white/[0.04] border border-white/[0.06] px-2 py-0.5">{idea.niche}</span>}
+                        {idea.niche && idea.subniche && <span className="text-[var(--text-muted)]">→</span>}
+                        {idea.subniche && <span className="rounded-md bg-purple-500/[0.08] border border-purple-500/[0.18] px-2 py-0.5 text-purple-200 font-medium">🎯 {idea.subniche}</span>}
+                      </div>
+                    )}
 
                     <div className="mt-3 p-3 rounded-xl bg-amber-500/[0.04] border border-amber-500/[0.08]">
                       <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-amber-400/80 mb-1">🎣 {t.hook}</p>
                       <p className="break-words text-[13px] text-[var(--text-secondary)] leading-[1.5]">{idea.hook}</p>
                     </div>
+
+                    {(idea.riskNote || idea.rpmEstimateNote || (idea.crossNicheTwists?.length ?? 0) > 0 || (idea.validationChecklist?.length ?? 0) > 0) && (
+                      <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+                        {idea.rpmEstimateNote && (
+                          <div className="rounded-lg bg-emerald-500/[0.04] border border-emerald-500/[0.10] p-2.5 text-[var(--text-secondary)]">
+                            <p className="text-[9px] font-bold uppercase tracking-[0.1em] text-emerald-300/90 mb-0.5">💰 RPM / Daromad</p>
+                            <p className="break-words">{idea.rpmEstimateNote}</p>
+                          </div>
+                        )}
+                        {idea.riskNote && (
+                          <div className="rounded-lg bg-red-500/[0.04] border border-red-500/[0.10] p-2.5 text-[var(--text-secondary)]">
+                            <p className="text-[9px] font-bold uppercase tracking-[0.1em] text-red-300/90 mb-0.5">⚠️ Xavf / Eslatma</p>
+                            <p className="break-words">{idea.riskNote}</p>
+                          </div>
+                        )}
+                        {(idea.validationChecklist?.length ?? 0) > 0 && (
+                          <div className="rounded-lg bg-white/[0.03] border border-white/[0.07] p-2.5 text-[var(--text-secondary)]">
+                            <p className="text-[9px] font-bold uppercase tracking-[0.1em] text-sky-300/90 mb-1">✅ Tekshiruv (Go/No-Go)</p>
+                            <ul className="list-disc list-inside space-y-0.5">
+                              {idea.validationChecklist!.map((item, idx) => <li key={idx} className="break-words">{item}</li>)}
+                            </ul>
+                          </div>
+                        )}
+                        {(idea.crossNicheTwists?.length ?? 0) > 0 && (
+                          <div className="rounded-lg bg-white/[0.03] border border-white/[0.07] p-2.5 text-[var(--text-secondary)]">
+                            <p className="text-[9px] font-bold uppercase tracking-[0.1em] text-amber-300/90 mb-1">🔁 Mexanika burilishlari</p>
+                            <ul className="list-disc list-inside space-y-0.5">
+                              {idea.crossNicheTwists!.map((item, idx) => <li key={idx} className="break-words">{item}</li>)}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap gap-3 mt-3">
                       {Object.entries(idea.scoreBreakdown).map(([k, v]) => (

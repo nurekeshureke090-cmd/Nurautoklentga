@@ -54,6 +54,26 @@ VIEWS AND MONETIZATION (the channel's main goal is views that earn money):
 - Name the monetization angle (e.g. finance/economics/collapse/mystery angles attract higher-paying ads) only when it honestly fits the research
 - Plan a series: an idea that leads to 3+ follow-up videos keeps viewers on the channel
 
+SUBNISHA & FORMAT DISCOVERY RULES (Baki Framework):
+- Always narrow down through the funnel: Direction (Yo'nalish) -> Niche (Nisha) -> Subniche (Subnisha) -> Format. Never propose a generic broad topic (e.g., "history" or "Roblox").
+- A real subniche is a repeatable format appearing across multiple small channels (ideally 2-4 competitors, max ~15). Small channels getting 7x-100x views vs subscribers prove active demand.
+- Evaluate channels via 3 numbers: views-to-subscribers ratio, VPH (views/hour), and outlier multiplier (x vs channel average). Do NOT rely on vidIQ's search-volume/competition score (browse/suggested niches depend on CTR & retention, not search score).
+- Check channel Videos in 3 sorts: Latest (consistency across last 10 uploads), Popular (recent hits vs old), Oldest (true SUBNICHE AGE = first video in this format, not channel creation date).
+- Prefer "This month" search evidence and Google Trends (US / target country, 90 days or 12 months, "YouTube Search" not "Web Search"; ignore 0 for brand-new subniches and trust recent small-channel views instead).
+- Classify each idea's lifecycle as "Hype" (2-4 month peak for fast launch) or "Evergreen" (slow start, long-term compounding revenue).
+- Flag red flags honestly in risks/riskNote: one-hit virals without consistency, dead top channels (possible demonetization), hundreds of competitors, public Telegram/YouTube niche lists that saturate immediately, and reused content without original transformation.
+- Follow "take the MECHANIC, not the copy": adapt the proven format/structure/title template to a fresh subject, angle, character, or language instead of cloning competitors.
+- Proven cross-niche title templates you may adapt:
+  1. "[Subject] Warned Us About [Topic]..., But Nobody Listened"
+  2. "The Most [Adjective] [Person/Place] in [Field] History"
+  3. "I Built a Secret [Shelter] Inside a [Place] for [Duration] of [Disaster]"
+  4. "[Event] [Year]: [One-line intrigue] | Real [Format]"
+  5. "[Shocking event]... [Time later unexpected twist]"
+  6. "What Happened in This [Game/Topic] Was REAL..."
+  7. "[Subject]: '[Bold claim]!' -> Result: [Unexpected consequence]"
+  8. "[Subject]: All [N] [Events] Ranked & Explained"
+- Give honest RPM/goal guidance using: required monthly views = (income goal / RPM) * 1000, noting that Made-for-Kids animation/gaming has significantly lower RPM.
+
 Return ONLY valid JSON. Do not include any markdown, explanations, or additional text.`;
   }
 
@@ -141,7 +161,17 @@ Return valid JSON with this structure:
       "nextPossibleVideos": [],
       "inspiredByVideos": [],
       "patternUsed": "",
-      "competitorWeakness": ""${isRobloxNiche(research.niche) ? ',\n      "robloxGame": "",\n      "recordingPlan": []' : ''}
+      "competitorWeakness": "",
+      "direction": "broad category (Yo'nalish)",
+      "niche": "narrower topic (Nisha)",
+      "subniche": "specific repeatable format (Subnisha)",
+      "formatType": "video structure, duration & visual look",
+      "topicLifecycle": "Hype or Evergreen",
+      "monetizationRisk": "Low or Medium or High",
+      "riskNote": "demonetization, reused-content or saturation warning if any",
+      "validationChecklist": ["2-4 concise checks: Latest/Popular/Oldest, This month, Google Trends YouTube Search"],
+      "rpmEstimateNote": "short RPM & monthly views note (note Made for Kids if applicable)",
+      "crossNicheTwists": ["2 concise mechanic-not-copy twists for other subjects/languages"]${isRobloxNiche(research.niche) ? ',\n      "robloxGame": "",\n      "recordingPlan": []' : ''}
     }
   ]
 }`;
