@@ -18,7 +18,7 @@ export const DEFAULT_FLOW_HEADER =
   'I am making a history explainer video. Generate the images below ONE BY ONE, as separate images, in order. Do not combine them and do not skip any.';
 
 export const DEFAULT_FLOW_STYLE =
-  'flat 2D vector cartoon illustration, simple expressive characters with big heads and thick black outlines, educational history explainer style, slightly humorous, clean simple backgrounds, muted earthy palette (olive, brown, slate blue, sand) with bright red and yellow accents, 16:9 landscape, no text, no watermark, no gore.';
+  'Realistic history documentary visuals in FULL COLOUR: photorealistic cinematic scenes and archival-style historical portraits, era-accurate uniforms, flags, architecture and faces, rich natural documentary colours, dramatic lighting, 16:9 landscape, never 2D cartoon, never sepia, no text, no watermark, no gore.';
 
 /** Old entire_history default: it pushed maps and war tables into every image. */
 const LEGACY_ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals: realistic painted battle and court scenes, sepia archival-photo look, vintage campaign maps with arrows and borders, era-accurate uniforms, flags, architecture and leaders, dramatic cinematic lighting, 16:9 landscape, no text, no letters, no watermark, no graphic gore.';
@@ -29,13 +29,15 @@ const SEPIA_ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals: realistic 
 /** Previous entire_history default (photoreal painted): user said it does not look like history channels. */
 const REALISTIC_ENTIRE_HISTORY_STYLE = 'Epic history documentary visuals in FULL COLOUR: realistic painted scenes of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, rich saturated natural colours (crimson, gold, deep blue, warm skin tones, green landscapes), dramatic cinematic lighting with strong contrast, one clear subject per image, 16:9 landscape, never black-and-white, never sepia, never grey or washed out, no text, no letters, no watermark, no graphic gore. Show a map only when the line itself mentions a map.';
 
+/** Previous entire_history cartoon default: user requested realistic documentary & map style instead of 2D cartoons. */
+const CARTOON_ENTIRE_HISTORY_STYLE = 'Hand-drawn 2D cartoon illustration for an educational history YouTube channel, in full colour: bold clean black outlines, flat vibrant colours, soft cel shading, simple expressive cartoon characters with big eyes and exaggerated emotions in era-accurate clothes, detailed colourful background of the exact place and event in each numbered line. When a line names countries, regions, cities, borders, a journey or a war front, draw a colourful cartoon map of that area instead: bright flat country colours, small cartoon buildings, ships, soldiers or icons, bold arrows for movement. 16:9 landscape, never photorealistic, never sepia, never grey, no text, no letters, no labels, no captions, no watermark, no gore.';
+
 /**
- * entire_history = illustrated explainer look of the big history channels
- * (Historically, Knowledgia, Fun History, History in Minutes): hand-drawn 2D
- * cartoon, bold outlines, flat vibrant colours, colourful maps for places.
+ * entire_history = realistic history documentary visuals + GeoLayers-style historical maps
+ * (archival/cinematic historical scenes, era-accurate portraits, and shaded campaign maps).
  * Flow must not draw text (AI lettering is garbled); the montage adds labels.
  */
-export const ENTIRE_HISTORY_STYLE = 'Hand-drawn 2D cartoon illustration for an educational history YouTube channel, in full colour: bold clean black outlines, flat vibrant colours, soft cel shading, simple expressive cartoon characters with big eyes and exaggerated emotions in era-accurate clothes, detailed colourful background of the exact place and event in each numbered line. When a line names countries, regions, cities, borders, a journey or a war front, draw a colourful cartoon map of that area instead: bright flat country colours, small cartoon buildings, ships, soldiers or icons, bold arrows for movement. 16:9 landscape, never photorealistic, never sepia, never grey, no text, no letters, no labels, no captions, no watermark, no gore.';
+export const ENTIRE_HISTORY_STYLE = 'Realistic history documentary visuals in FULL COLOUR: photorealistic cinematic scenes and archival-style historical portraits of the exact people, places and events named in each numbered line, era-accurate uniforms, flags, architecture and faces, rich natural documentary colours with dramatic lighting and subtle film grain, one clear subject per image. When a line names countries, regions, cities, borders, a journey or a war front, show a detailed vintage-style historical map of that area with warm ochre, terracotta and olive country shading, clear borders, and bold campaign arrows instead. 16:9 landscape, never 2D cartoon, never flat illustration, never sepia, never grey, no text, no letters, no labels, no captions, no watermark, no gore.';
 
 /** Previous vault_verse default: "muted sepia and slate-blue" read as grey on phones. */
 const MUTED_VAULT_VERSE_STYLE = 'Documentary 2D illustration, muted sepia and slate-blue palette, soft ink outlines, painterly texture, realistic proportions, calm expressions, historically plausible settings, 16:9, no text, no letters, no watermark, nothing graphic.';
@@ -49,6 +51,7 @@ const LEGACY_STYLE_UPGRADES: Record<string, string> = {
   [LEGACY_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
   [SEPIA_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
   [REALISTIC_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
+  [CARTOON_ENTIRE_HISTORY_STYLE]: ENTIRE_HISTORY_STYLE,
   [MUTED_VAULT_VERSE_STYLE]: VAULT_VERSE_STYLE,
 };
 
@@ -229,7 +232,7 @@ export function extensionVersion(): string | null {
 }
 
 /** Chrome Flow Bridge version shipped in /extension/nurauto-flow-extension.zip. */
-export const CHROME_BRIDGE_VERSION = '1.18.0';
+export const CHROME_BRIDGE_VERSION = '1.18.1';
 // 1.13 adds background TTS, but existing 1.12 Flow users need not upgrade.
 export const FLOW_MIN_BRIDGE_VERSION = '1.12.0';
 /** Versiyali fayl nomi: brauzer/CDN eski ZIP'ni keshdan bermaydi, yuklangan fayl nomida versiya ko‘rinadi. */
