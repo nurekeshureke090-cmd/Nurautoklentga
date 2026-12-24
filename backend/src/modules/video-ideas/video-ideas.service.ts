@@ -88,6 +88,8 @@ export class VideoIdeaService {
       if (!title) continue;
       const competition = ['Low', 'Medium', 'High'].includes(String(idea.competition)) ? idea.competition as VideoIdea['competition'] : 'Medium';
       const difficulty = ['Easy', 'Medium', 'Hard'].includes(String(idea.difficulty)) ? idea.difficulty as VideoIdea['difficulty'] : 'Medium';
+      const lifecycle = idea.topicLifecycle === 'Hype' || idea.topicLifecycle === 'Evergreen' ? idea.topicLifecycle : undefined;
+      const monetizationRisk = idea.monetizationRisk === 'Low' || idea.monetizationRisk === 'Medium' || idea.monetizationRisk === 'High' ? idea.monetizationRisk : undefined;
       result.push({
         id: result.length + 1, title,
         hook: text(idea.hook), summary: text(idea.summary), whyItWillWork: text(idea.whyItWillWork), targetEmotion: text(idea.targetEmotion),
@@ -100,6 +102,16 @@ export class VideoIdeaService {
         patternUsed: text(idea.patternUsed), competitorWeakness: text(idea.competitorWeakness),
         ...(text(idea.robloxGame, 120) ? { robloxGame: text(idea.robloxGame, 120) } : {}),
         ...(list(idea.recordingPlan).length ? { recordingPlan: list(idea.recordingPlan).slice(0, 8) } : {}),
+        ...(text(idea.direction, 120) ? { direction: text(idea.direction, 120) } : {}),
+        ...(text(idea.niche, 160) ? { niche: text(idea.niche, 160) } : {}),
+        ...(text(idea.subniche, 200) ? { subniche: text(idea.subniche, 200) } : {}),
+        ...(text(idea.formatType, 200) ? { formatType: text(idea.formatType, 200) } : {}),
+        ...(lifecycle ? { topicLifecycle: lifecycle } : {}),
+        ...(monetizationRisk ? { monetizationRisk } : {}),
+        ...(text(idea.riskNote, 300) ? { riskNote: text(idea.riskNote, 300) } : {}),
+        ...(list(idea.validationChecklist).length ? { validationChecklist: list(idea.validationChecklist).slice(0, 6) } : {}),
+        ...(text(idea.rpmEstimateNote, 300) ? { rpmEstimateNote: text(idea.rpmEstimateNote, 300) } : {}),
+        ...(list(idea.crossNicheTwists).length ? { crossNicheTwists: list(idea.crossNicheTwists).slice(0, 4) } : {}),
       });
     }
     return result;
