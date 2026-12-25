@@ -28,8 +28,8 @@
   const RUN_WORDS = ['run', 'generate', 'запуст', 'выполн', 'сгенер', 'ishga', 'yarat'];
 
   function editors() {
-    const list = [...document.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""]')].filter(visible);
-    return list.filter((el) => !el.closest('[role="dialog"]'));
+    const list = [...document.querySelectorAll('textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]')].filter(visible);
+    return list.filter((el) => !el.closest('[role="dialog"]') && !/search.*voice/i.test(label(el)));
   }
 
   /** Style field = editor whose label/placeholder or nearby heading mentions style; text field = the biggest other one. */
@@ -62,11 +62,14 @@
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
     } else {
-      document.execCommand('selectAll', false, null);
-      document.execCommand('insertText', false, value);
+      if (typeof document.execCommand === 'function') {
+        document.execCommand('selectAll', false, null);
+        document.execCommand('insertText', false, value);
+      }
       if ((el.textContent || '').trim() !== value.trim()) {
         el.textContent = value;
-        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: value }));
+        const InputEv = typeof InputEvent === 'function' ? InputEvent : Event;
+        el.dispatchEvent(new InputEv('input', { bubbles: true, data: value }));
       }
     }
     el.blur();
@@ -191,7 +194,7 @@
 
   function runButton(includeDisabled = false) {
     const buttons = [...document.querySelectorAll('button, [role="button"]')].filter(visible).filter((b) => includeDisabled || (!b.disabled && b.getAttribute('aria-disabled') !== 'true'));
-    const exact = buttons.find((b) => /^(run|запустить|выполнить)\b/i.test((b.textContent || '').trim()) || /^(run|запустить)\b/i.test(b.getAttribute('aria-label') || ''));
+    const exact = buttons.find((b) => /^(run|запустить|выполнить)(\s+ctrl|\b)/i.test((b.textContent || '').trim()) || /^(run|запустить)\b/i.test(b.getAttribute('aria-label') || ''));
     return exact || buttons.find((b) => RUN_WORDS.some((w) => label(b).startsWith(w))) || null;
   }
 
@@ -238,8 +241,13 @@
       // The new UI disables Run until text is entered.
       if (findFields().text && runButton(true)) return 'ok';
       if (!openedDialog) {
-        const create = [...document.querySelectorAll('button, [role="button"]')].filter(visible)
-          .find((el) => /^(create new dialog|create new dialogue)$/i.test((el.textContent || '').trim()));
+        const re = /create.*new.*dialog|create.*dialog|create.*new.*voice/i;
+        const create =
+          [...document.querySelectorAll('button, [role="button"], mat-card, .card, a')].filter(visible)
+            .find((el) => re.test((el.textContent || '').trim())) ||
+          [...document.querySelectorAll('div')].filter(visible)
+            .filter((el) => re.test((el.textContent || '').trim()))
+            .pop();
         if (create) { openedDialog = true; create.click(); }
       }
       await sleep(500);

@@ -164,3 +164,29 @@ test('Bodi can close an unlabeled unique icon beside the settings heading', asyn
   const result=await a.speak({text:'A true story.',voice:'Bodi'});
   assert.equal(result.ok,true); assert.equal(a.clicks,1);
 });
+
+test('new AI Studio layout with div card and Run Ctrl button opens editor and generates audio', async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div role="button" class="card">Create new dialog</div></body></html>', { url: 'https://aistudio.google.com/generate-speech', runScripts: 'outside-only' });
+  const w = dom.window;
+  w.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 100, height: 100 });
+  w.CSS = { escape: s => s };
+  w.setTimeout = fn => { queueMicrotask(fn); return 1; };
+  w.fetch = async () => ({ ok: true, blob: async () => ({ type: 'audio/wav', arrayBuffer: async () => new Uint8Array(3000).buffer }) });
+  let listener, clicks = 0;
+  w.chrome = { runtime: { onMessage: { addListener: fn => { listener = fn; } } } };
+  
+  w.document.querySelector('.card').addEventListener('click', () => {
+    w.document.body.innerHTML = '<div contenteditable="true" role="textbox"></div><button id="speaker">Speaker 1 - Fola</button><button id="run" disabled>Run Ctrl ↵</button>';
+    const editor = w.document.querySelector('[role="textbox"]');
+    const run = w.document.querySelector('#run');
+    editor.addEventListener('input', () => { run.disabled = !editor.textContent; });
+    run.addEventListener('click', () => { clicks++; const audio = w.document.createElement('audio'); audio.src = 'blob:generated'; w.document.body.appendChild(audio); });
+  });
+
+  const source = readFileSync(new URL('../../extension/aistudio-agent.js', import.meta.url), 'utf8');
+  w.eval(source);
+
+  const result = await new Promise(resolve => listener({ type: 'AISTUDIO_SPEAK', text: 'A new speech story.', voice: '' }, {}, resolve));
+  assert.equal(result.ok, true);
+  assert.equal(clicks, 1);
+});
