@@ -207,6 +207,8 @@ export function filmLookForNiche(niche: string | undefined, enabled?: boolean): 
  */
 export function beatLabel(text: string | undefined): string | undefined {
   if (!text) return undefined;
+  const fullDate = /\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(1[0-9]{3}|20[0-9]{2})\b/i.exec(text);
+  if (fullDate) return `${fullDate[1]} ${fullDate[2]}, ${fullDate[3]}`;
   const m = /\b(\d{3,4})(s)?\s*(BC|BCE|AD|CE)\b|\b(1[0-9]{3}|20[0-9]{2})(s)?\b|\b(\d{1,2})(?:st|nd|rd|th) century(?: (BC|BCE|AD|CE))?/i.exec(text);
   if (!m) return undefined;
   if (m[1]) return `${m[1]}${m[2] ?? ''} ${m[3]!.toUpperCase().replace('BCE', 'BC').replace('CE', 'AD')}`;
@@ -214,11 +216,11 @@ export function beatLabel(text: string | undefined): string | undefined {
   return `${m[6]}${['', 'st', 'nd', 'rd'][Number(m[6]) % 10 > 3 || [11, 12, 13].includes(Number(m[6])) ? 0 : Number(m[6]) % 10] || 'th'} CENTURY${m[7] ? ` ${m[7].toUpperCase().replace('BCE', 'BC').replace('CE', 'AD')}` : ''}`;
 }
 
-/** Explainer look only: show a date label when a beat names a new year. */
+/** Documentary looks: show a date badge when a beat names a new date/year. */
 export function applyBeatLabels<T extends { voiceText?: string; look?: FilmLook }>(frames: T[]): Array<T & { label?: string }> {
   let last: string | undefined;
   return frames.map((frame) => {
-    if (frame.look !== 'explainer') return frame;
+    if (frame.look !== 'explainer' && frame.look !== 'archival-film') return frame;
     const label = beatLabel(frame.voiceText);
     if (!label || label === last) return frame;
     last = label;
