@@ -62,11 +62,14 @@
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
     } else {
-      document.execCommand('selectAll', false, null);
-      document.execCommand('insertText', false, value);
+      if (typeof document.execCommand === 'function') {
+        document.execCommand('selectAll', false, null);
+        document.execCommand('insertText', false, value);
+      }
       if ((el.textContent || '').trim() !== value.trim()) {
         el.textContent = value;
-        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: value }));
+        const InputEv = typeof InputEvent === 'function' ? InputEvent : Event;
+        el.dispatchEvent(new InputEv('input', { bubbles: true, data: value }));
       }
     }
     el.blur();
@@ -238,8 +241,13 @@
       // The new UI disables Run until text is entered.
       if (findFields().text && runButton(true)) return 'ok';
       if (!openedDialog) {
-        const create = [...document.querySelectorAll('button, [role="button"], div, mat-card, .card, a')].filter(visible)
-          .find((el) => /create.*new.*dialog|create.*dialog|create.*new.*voice/i.test((el.textContent || '').trim()));
+        const re = /create.*new.*dialog|create.*dialog|create.*new.*voice/i;
+        const create =
+          [...document.querySelectorAll('button, [role="button"], mat-card, .card, a')].filter(visible)
+            .find((el) => re.test((el.textContent || '').trim())) ||
+          [...document.querySelectorAll('div')].filter(visible)
+            .filter((el) => re.test((el.textContent || '').trim()))
+            .pop();
         if (create) { openedDialog = true; create.click(); }
       }
       await sleep(500);
