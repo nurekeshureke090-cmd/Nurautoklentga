@@ -24,7 +24,7 @@ export async function generateBrowserIdeas(research: ResearchResult, analysis: A
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       signal: controller.signal,
-      body: JSON.stringify({ model: 'openai-fast', messages: [{ role: 'user', content: prompt }], max_tokens: 1200 }),
+      body: JSON.stringify({ model: 'openai-fast', response_format: { type: 'json_object' }, messages: [{ role: 'user', content: prompt }], max_tokens: 1200 }),
     });
   } catch {
     throw new Error('Pollinations bilan bog‘lanib bo‘lmadi. Internetni tekshirib, birozdan so‘ng qayta urinib ko‘ring.');
