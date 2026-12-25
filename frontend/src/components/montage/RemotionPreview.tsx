@@ -71,13 +71,17 @@ export function aspectToSize(ratio: MontageCompositionProps['aspectRatio']): { w
   return { width: 1280, height: 720 };
 }
 
-/** History-channel style date stamp: pops in, holds, slides out. */
+/** History documentary style lower-third date badge: classic serif pill centered at bottom. */
 function DateLabel({ label }: { label: string }) {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
-  const pop = spring({ frame, fps, config: { damping: 12, stiffness: 180 } });
-  const out = interpolate(frame, [Math.min(durationInFrames - 1, fps * 3.2), Math.min(durationInFrames, fps * 3.6)], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  return <div style={{ position: 'absolute', left: '4%', top: '6%', opacity: out, transform: `scale(${0.6 + pop * 0.4}) rotate(${(1 - pop) * -8}deg)`, transformOrigin: 'left top', background: '#111', color: '#fff', fontFamily: 'Impact, "Arial Black", ui-sans-serif, system-ui', fontWeight: 900, fontSize: 44, letterSpacing: 1, padding: '6px 18px', border: '4px solid #fff', boxShadow: '6px 6px 0 rgba(0,0,0,0.55)' }}>{label}</div>;
+  const enter = spring({ frame, fps, config: { damping: 18, stiffness: 140 } });
+  const out = interpolate(frame, [Math.min(durationInFrames - 1, fps * 3.4), Math.min(durationInFrames, fps * 3.9)], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  return (
+    <div style={{ position: 'absolute', left: '50%', bottom: '6%', opacity: Math.min(enter, out), transform: `translate(-50%, ${(1 - enter) * 14}px)`, background: 'rgba(12, 12, 18, 0.84)', color: '#f8f5ec', fontFamily: 'Georgia, "Times New Roman", serif', fontWeight: 700, fontSize: 32, letterSpacing: 1.5, padding: '8px 26px', border: '1.5px solid rgba(212, 184, 94, 0.75)', borderRadius: 6, boxShadow: '0 8px 24px rgba(0,0,0,0.6)', whiteSpace: 'nowrap' }}>
+      {label}
+    </div>
+  );
 }
 
 /** Bitta kadr (6 sekund) — asta zoom + yumshoq fade */
@@ -177,7 +181,11 @@ function FrameShot({
 
       {item.stick && <StickFigure selection={item.stick} />}
       {item.label && <DateLabel label={item.label} />}
-      {!archival && film && flash > 0 && <AbsoluteFill style={{ pointerEvents: 'none', backgroundColor: `rgba(255,255,255,${(flash * 0.8).toFixed(3)})` }} />}
+      {!archival && film && <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
+        <AbsoluteFill style={{ background: VIGNETTE }} />
+        <Img src={GRAIN_SVG} style={{ position: 'absolute', left: '-10%', top: '-10%', width: '120%', height: '120%', objectFit: 'cover', opacity: 0.045, mixBlendMode: 'overlay' }} />
+        {flash > 0 && <AbsoluteFill style={{ backgroundColor: `rgba(255,255,255,${(flash * 0.8).toFixed(3)})` }} />}
+      </AbsoluteFill>}
 
       {item.card && <div style={{
         position: 'absolute', top: '23%', width: '42%', aspectRatio: '16 / 9',
