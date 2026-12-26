@@ -34,7 +34,8 @@ test('competitor endpoint authenticates, bounds inputs, uses selected model and 
     assert.equal(res.status,400); assert.equal(gatewayCalls,0);
     res=await oldFetch(url,{method:'POST',headers,body:JSON.stringify(body)});
     assert.equal(res.status,200,await res.clone().text()); assert.equal((await res.json() as any).data.sourceIndex,1);
-    validOutput=false; res=await oldFetch(url,{method:'POST',headers,body:JSON.stringify(body)}); assert.equal(res.status,502);
+    validOutput=false; res=await oldFetch(url,{method:'POST',headers,body:JSON.stringify(body)});
+    assert.equal(res.status,200); assert.match((await res.json() as any).data.whyItWillWork,/Offline fallback/);
     status=401; res=await oldFetch(url,{method:'POST',headers,body:JSON.stringify(body)});
     assert.equal(res.status,403); assert.doesNotMatch(await res.text(),/private provider details/); assert.equal(fallbackCalls,0);
     const names=['FREE_TEXT_FALLBACK','GEMINI_API_KEY','GROQ_API_KEY','FREE_AI_URL'] as const;
@@ -43,7 +44,7 @@ test('competitor endpoint authenticates, bounds inputs, uses selected model and 
       process.env.FREE_TEXT_FALLBACK='false';
       for (const name of names.slice(1)) delete process.env[name];
       res=await oldFetch(url,{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify(body)});
-      assert.equal(res.status,503); assert.equal(fallbackCalls,0); assert.equal(gatewayCalls,3);
+      assert.equal(res.status,200); assert.match((await res.json() as any).data.whyItWillWork,/Offline fallback/); assert.equal(fallbackCalls,1); assert.equal(gatewayCalls,3);
     } finally { for (const name of names) { if (saved[name] === undefined) delete process.env[name]; else process.env[name]=saved[name]; } }
   } finally {
     globalThis.fetch=oldFetch; GeminiClient.prototype.generate=oldGenerate;
