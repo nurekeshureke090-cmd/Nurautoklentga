@@ -25,9 +25,8 @@ export class VideoIdeaController {
       if (!parsed.success) { res.status(400).json({ success: false, message: 'Tadqiqot ma’lumotlari noto‘g‘ri formatda.' }); return; }
       const input = parsed.data;
       const selected = gatewaySelection(req);
-      if (!selected && !hasTextAiKey((req as any).user?.id ?? (req as any).user?.userId)) {
-        res.status(503).json({ success: false, message: 'Matn AI xizmati sozlanmagan yoki o‘chirilgan. Sozlamalardagi AI kaliti va xizmat holatini tekshiring.' }); return;
-      }
+      // AI keys are optional for this bounded topic step: if all normal providers
+      // are unavailable, generateCompetitorIdea returns a clearly labelled local draft.
       const userId = (req as any).user?.id ?? (req as any).user?.userId;
       const configuredClient = selected ? geminiClient : new GeminiClient({ apiKey: resolveTextAiKey(userId), model: process.env.MODEL || 'gemini-2.5-flash' });
       const data = await generateCompetitorIdea(clientForRequest(req, configuredClient), input);
