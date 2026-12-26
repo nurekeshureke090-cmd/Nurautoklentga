@@ -83,8 +83,11 @@ export async function generateCompetitorIdea(client: GeminiClient, input: z.infe
     const result = CompetitorIdeaOutput.parse(response);
     if (result.sourceIndex > input.videos.length) throw new Error('Invalid AI source index');
     return result;
-  } catch {
-    // Never lose the already-collected research because one AI endpoint failed.
+  } catch (error) {
+    // A user-selected gateway rejection must stay visible, and a timeout may still
+    // complete upstream. Do not mask it with a second provider request.
+    if (error instanceof Error && (error.name === 'GatewayError' || error.name === 'AIProviderTimeout')) throw error;
+    // Never lose the already-collected research because an ordinary AI endpoint failed.
     // This local draft is clearly labelled and does not claim AI or fact verification.
     return offlineCompetitorIdea(input.videos[0]!.title);
   }
