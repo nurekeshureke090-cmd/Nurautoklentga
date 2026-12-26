@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { generateCompetitorIdea, offlineCompetitorIdea, type CompetitorIdeaInput } from '../src/modules/video-ideas/competitor-idea.js';
+import { CompetitorIdeaInput, generateCompetitorIdea, offlineCompetitorIdea } from '../src/modules/video-ideas/competitor-idea.js';
 
 const title = 'The 1983 Swedish Embassy Siege: What Really Happened?';
 
@@ -26,14 +26,14 @@ test('failed AI provider returns one clearly labelled local draft without retryi
       throw new Error('provider temporarily unavailable');
     },
   };
-  const input = {
+  const input = CompetitorIdeaInput.parse({
     videos: [
       { title, channel: 'Example', views: 1200, relativeToChannelSampleMedian: 1.8 },
       { title: 'The History of Swedish Naval Trade', channel: 'Example', views: 900, relativeToChannelSampleMedian: 1.2 },
     ],
     analysis: '{"direction":"history"}',
     retry: false,
-  } satisfies CompetitorIdeaInput;
+  });
   const result = await generateCompetitorIdea(fakeClient as never, input);
   assert.equal(calls, 1);
   assert.equal(result.sourceIndex, 1);
