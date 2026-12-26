@@ -17,6 +17,7 @@ import type { StickSelection, StudioSfxTrack } from '@/lib/studio-effects';
 import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
 import { cinematicCardMotion, type CinematicCard } from '@/lib/cinematic-card';
 import { perspectiveBackground, perspectiveSweep, type DocumentaryMotion } from '@/lib/documentary-motion';
+import type { DocumentaryChapterCard, DocumentaryMapOverlay, DocumentaryPolaroid, DocumentaryPortraitLayer } from '@/lib/history-documentary';
 import { EMBER_GLOW, FILM_DISSOLVE_FRAMES, GRAIN_OPACITY, GRAIN_SVG, VIGNETTE, beatFlash, cameraBeatMove, cutFlash, dissolveOpacity, dust, embers, filmGrade, gateWeave, grainOffset, scratches, type FilmLook } from '@/lib/archival-film';
 
 export interface MontageFrameItem {
@@ -47,6 +48,11 @@ export interface MontageFrameItem {
   playbackRate?: number;
   /** Optional user-selected vector puppet over the original image. */
   stick?: StickSelection;
+  chapterCard?: DocumentaryChapterCard;
+  mapOverlay?: DocumentaryMapOverlay;
+  polaroid?: DocumentaryPolaroid;
+  portraitLayers?: DocumentaryPortraitLayer[];
+  transition?: 'ink-flash' | 'cut' | 'dissolve';
 }
 
 export interface MontageCompositionProps {
@@ -181,6 +187,11 @@ function FrameShot({
 
       {item.stick && <StickFigure selection={item.stick} />}
       {item.label && <DateLabel label={item.label} />}
+      {item.chapterCard && <ChapterCardOverlay card={item.chapterCard} />}
+      {item.mapOverlay && <MapMotionOverlay spec={item.mapOverlay} />}
+      {item.polaroid && item.src && <PolaroidOverlay src={item.src} spec={item.polaroid} />}
+      {item.portraitLayers?.length ? <PortraitStack layers={item.portraitLayers} /> : null}
+      {item.transition === 'ink-flash' && <InkFlashOverlay />}
       {!archival && film && <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
         <AbsoluteFill style={{ background: VIGNETTE }} />
         <Img src={GRAIN_SVG} style={{ position: 'absolute', left: '-10%', top: '-10%', width: '120%', height: '120%', objectFit: 'cover', opacity: 0.045, mixBlendMode: 'overlay' }} />
@@ -276,6 +287,102 @@ export function filmDissolve(frames: MontageFrameItem[], i: number, fps: number)
   // the opening second that decides whether a viewer stays.
   const fadeIn = i === 0 ? 0 : Math.max(1, Math.min(FILM_DISSOLVE_FRAMES, Math.floor(range.durationInFrames / 2)));
   return { tail, fadeIn, fadeOut: tail > 0 ? 0 : Math.min(FILM_DISSOLVE_FRAMES, Math.floor(range.durationInFrames / 3)) };
+}
+
+
+function ChapterCardOverlay({ card }: { card: DocumentaryChapterCard }) {
+  const frame = useCurrentFrame();
+  const { fps, durationInFrames } = useVideoConfig();
+  const fadeOutStart = Math.max(14, Math.min(durationInFrames - 1, Math.round(fps * 2.25)));
+  const fadeOutEnd = Math.max(fadeOutStart + 1, Math.min(durationInFrames, fadeOutStart + Math.round(fps * 0.55)));
+  const opacity = interpolate(frame, [0, 10, fadeOutStart, fadeOutEnd], [0, 1, 1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const titleIn = spring({ frame: frame - 6, fps, config: { damping: 20, stiffness: 90 } });
+  return (
+    <AbsoluteFill style={{ opacity, zIndex: 20, alignItems: 'center', justifyContent: 'center', background: 'linear-gradient(135deg, rgba(7,8,10,0.96), rgba(27,22,20,0.94) 58%, rgba(12,12,16,0.97))', borderTop: '3px solid rgba(177,45,48,0.7)', borderBottom: '3px solid rgba(177,45,48,0.7)' }}>
+      <div style={{ position: 'absolute', inset: '5%', border: '1px solid rgba(201,173,89,0.35)' }} />
+      <div style={{ color: '#c9ad59', fontFamily: 'Georgia, Times New Roman, serif', fontSize: 17, letterSpacing: 5, textTransform: 'uppercase', opacity: titleIn, marginBottom: 22 }}>{card.eyebrow}</div>
+      <div style={{ maxWidth: '82%', color: '#f5f0e6', fontFamily: 'Georgia, Times New Roman, serif', fontSize: 58, fontWeight: 700, lineHeight: 1.08, textAlign: 'center', textShadow: '0 8px 30px rgba(0,0,0,0.75)', transform: 'translateY(' + ((1 - titleIn) * 22) + 'px)', opacity: titleIn }}>{card.title}</div>
+      {card.date && <div style={{ marginTop: 24, color: '#c9ad59', fontFamily: 'Georgia, Times New Roman, serif', fontSize: 20, letterSpacing: 2 }}>{card.date}</div>}
+      <div style={{ width: 110, height: 2, background: '#9d3437', marginTop: 28 }} />
+    </AbsoluteFill>
+  );
+}
+
+function MapMotionOverlay({ spec }: { spec: DocumentaryMapOverlay }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const progress = interpolate(frame, [0, fps * 1.45, fps * 2.4], [0, 0.84, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  const x1 = spec.from.x * 10;
+  const y1 = spec.from.y * 5.62;
+  const x2 = spec.to.x * 10;
+  const y2 = spec.to.y * 5.62;
+  const curveX = (x1 + x2) / 2;
+  const curveY = Math.min(y1, y2) - 86;
+  const path = 'M ' + x1 + ' ' + y1 + ' Q ' + curveX + ' ' + curveY + ' ' + x2 + ' ' + y2;
+  const routeLength = 900;
+  return (
+    <AbsoluteFill style={{ zIndex: 12, pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(13,17,19,0.12), transparent 45%, rgba(13,17,19,0.08))' }} />
+      <svg viewBox="0 0 1000 562" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
+        <defs>
+          <marker id="nurauto-history-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#e5bd57" />
+          </marker>
+        </defs>
+        <path d={path} fill="none" stroke="rgba(229,189,87,0.24)" strokeWidth="12" strokeLinecap="round" />
+        <path d={path} fill="none" stroke="#e5bd57" strokeWidth="3.5" strokeDasharray={routeLength} strokeDashoffset={routeLength * (1 - progress)} strokeLinecap="round" markerEnd="url(#nurauto-history-arrow)" />
+        <circle cx={x1} cy={y1} r="13" fill="#a73538" stroke="#f4e8cf" strokeWidth="4" />
+        <circle cx={x2} cy={y2} r="11" fill="#d8b45b" stroke="#161719" strokeWidth="4" />
+        <circle cx={x2} cy={y2} r="20" fill="none" stroke="#e5bd57" strokeWidth="2" opacity={0.4 + 0.35 * Math.sin(frame / 7)} />
+        <text x={x1 + 19} y={y1 + 6} fill="#fff8e8" fontFamily="Georgia, serif" fontSize="20" paintOrder="stroke" stroke="#101214" strokeWidth="5">{spec.from.label}</text>
+        <text x={x2 - 14} y={y2 - 24} textAnchor="end" fill="#fff8e8" fontFamily="Georgia, serif" fontSize="20" paintOrder="stroke" stroke="#101214" strokeWidth="5">{spec.to.label}</text>
+        <path d="M 34 80 H 966 M 34 480 H 966" stroke="rgba(232,216,178,0.22)" strokeDasharray="5 11" strokeWidth="1.5" />
+      </svg>
+      <div style={{ position: 'absolute', top: '6%', left: '5%', padding: '8px 15px', background: 'rgba(13,17,19,0.82)', color: '#e9d8ad', border: '1px solid rgba(201,173,89,0.65)', fontFamily: 'Georgia, serif', fontSize: 18, letterSpacing: 2 }}>{spec.title}</div>
+      <div style={{ position: 'absolute', right: '5%', bottom: '7%', padding: '7px 12px', background: 'rgba(13,17,19,0.72)', color: '#f3e7c8', fontFamily: 'Georgia, serif', fontSize: 13, letterSpacing: 2 }}>{spec.routeLabel}</div>
+    </AbsoluteFill>
+  );
+}
+
+function PolaroidOverlay({ src, spec }: { src: string; spec: DocumentaryPolaroid }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const enter = spring({ frame, fps, config: { damping: 17, stiffness: 105 } });
+  const left = spec.side === 'left';
+  const rotation = left ? -3.5 : 3.5;
+  return (
+    <div style={{ position: 'absolute', zIndex: 14, bottom: '12%', ...(left ? { left: '7%' } : { right: '7%' }), width: '27%', padding: '10px 10px 19px', background: '#eee9dd', boxShadow: '0 16px 45px rgba(0,0,0,0.58)', opacity: enter, transform: 'translateY(' + ((1 - enter) * 35) + 'px) rotate(' + rotation + 'deg) scale(' + (0.92 + enter * 0.08) + ')' }}>
+      <Img src={src} style={{ width: '100%', aspectRatio: '4 / 3', display: 'block', objectFit: 'cover', filter: 'sepia(0.14) contrast(1.04)' }} />
+      <div style={{ paddingTop: 11, color: '#292722', fontFamily: 'Georgia, Times New Roman, serif', fontSize: 14, letterSpacing: 1.2, textAlign: 'center' }}>{spec.caption}</div>
+    </div>
+  );
+}
+
+function PortraitStack({ layers }: { layers: DocumentaryPortraitLayer[] }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  return (
+    <AbsoluteFill style={{ zIndex: 15, overflow: 'hidden', pointerEvents: 'none' }}>
+      {layers.slice(0, 5).map((layer, index) => {
+        const revealAt = Math.max(0, layer.delaySec ?? index * 0.22);
+        const enter = spring({ frame: frame - Math.round(revealAt * fps), fps, config: { damping: 18, stiffness: 90 } });
+        const left = layer.x ?? (5 + index * 18);
+        const width = layer.width ?? 32;
+        return (
+          <div key={layer.src + '-' + index} style={{ position: 'absolute', left: left + '%', bottom: 0, width: width + '%', height: '84%', opacity: enter, transform: 'translateY(' + ((1 - enter) * 52) + 'px) scale(' + (0.9 + enter * 0.1) + ')', transformOrigin: 'bottom center', filter: 'drop-shadow(0 8px 18px rgba(0,0,0,0.7))' }}>
+            <Img src={layer.src} style={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'bottom center' }} />
+            {layer.name && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 8, margin: 'auto', width: 'fit-content', padding: '5px 9px', background: 'rgba(10,12,14,0.82)', color: '#f0dfb2', fontFamily: 'Georgia, serif', fontSize: 14 }}>{layer.name}</div>}
+          </div>
+        );
+      })}
+    </AbsoluteFill>
+  );
+}
+
+function InkFlashOverlay() {
+  const frame = useCurrentFrame();
+  const opacity = interpolate(frame, [0, 3, 12, 19], [0, 0.38, 0.09, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
+  return <AbsoluteFill style={{ zIndex: 25, pointerEvents: 'none', background: 'radial-gradient(ellipse at 50% 50%, rgba(178,38,45,0.72), rgba(178,38,45,0.05) 72%)', opacity }} />;
 }
 
 export function MontageComposition({ frames, audioTracks = [], sfxTracks = [], aspectRatio, subscribeReminder, reminderFrameIndexes, subtitles }: MontageCompositionProps) {

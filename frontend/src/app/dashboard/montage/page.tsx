@@ -29,6 +29,7 @@ import { imageFileUrl, audioFileUrl } from '@/lib/api';
 import { buildSceneTimeline, measureAudioDuration, type SyncTimeline } from '@/lib/synchronized-timeline';
 import { getUI } from '@/lib/i18n';
 import { applyFilmLook } from '@/lib/archival-film';
+import { applyHistoryDocumentaryPreset } from '@/lib/history-documentary';
 import { loadProjects, loadScenes, totalDuration, totalFrames, FRAME_SECONDS, buildFramePromptList, type Project, type Scene } from '@/lib/projects';
 import RemotionPreview, { type MontageFrameItem } from '@/components/montage/RemotionPreview';
 import { useMp4Export, saveBlobToFolder, formatBytes, formatEta } from '@/components/montage/useMp4Export';
@@ -60,6 +61,7 @@ export default function MontagePage() {
   const [building, setBuilding] = useState(false);
   const [built, setBuilt] = useState(false);
   const [filmLook, setFilmLook] = useState(false);
+  const [historyDocumentary, setHistoryDocumentary] = useState(false);
   const [savingToFolder, setSavingToFolder] = useState(false);
   const mp4 = useMp4Export();
 
@@ -139,8 +141,15 @@ export default function MontagePage() {
         globalNum += 1;
       }
     }
-    return applyFilmLook<MontageFrameItem>(sync?.frames ?? items, filmLook ? 'archival-film' : undefined);
-  }, [scenes, matchingFlowFrames, sync, filmLook]);
+    const synced = (sync?.frames ?? items).map((frame) => ({
+      ...frame,
+      act: scenes.find((scene) => scene.num === frame.sceneNum)?.act,
+    }));
+    const documentary = historyDocumentary
+      ? applyHistoryDocumentaryPreset(synced, project?.title)
+      : synced;
+    return applyFilmLook<MontageFrameItem>(documentary, filmLook || historyDocumentary ? 'archival-film' : undefined);
+  }, [scenes, matchingFlowFrames, sync, filmLook, historyDocumentary, project?.title]);
 
   /** Subscribe eslatma vaqtlari — video o'rtasida ikki marta */
   const reminderTimes = useMemo(() => {
@@ -315,6 +324,18 @@ export default function MontagePage() {
               onClick={() => setSubscribeReminder(!subscribeReminder)}
               className={`toggle ${subscribeReminder ? 'on' : ''}`}
               aria-label="Obuna eslatmasi"
+            />
+          </div>
+          <div className="card flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[12px] font-bold text-white">History Documentary montaji</p>
+              <p className="text-[10.5px] text-[var(--text-tertiary)]">Bob title-cardlari, sxematik xarita yo‘nalishlari, arxiv Polaroid kartalari va kino o‘tishlari</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => { setHistoryDocumentary(!historyDocumentary); setBuilt(false); }}
+              className={`toggle ${historyDocumentary ? 'on' : ''}`}
+              aria-label="History Documentary montaji"
             />
           </div>
           <div className="card flex items-center justify-between gap-3">
