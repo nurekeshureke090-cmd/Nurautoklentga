@@ -1,4 +1,4 @@
-import { settingsService } from '../settings/settings.service.js';
+﻿import { settingsService } from '../settings/settings.service.js';
 
 /**
  * Bepul matn zaxirasi (Pollinations) o'chirilmaganmi?
@@ -52,3 +52,4 @@ export function resolveTextAiKey(userId?: string | null): string {
     (process.env.GEMINI_API_KEY ?? '').trim() || (process.env.GROQ_API_KEY ?? '').trim()
   );
 }
+

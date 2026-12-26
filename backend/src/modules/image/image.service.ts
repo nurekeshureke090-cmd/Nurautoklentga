@@ -1,4 +1,4 @@
-import fs from 'fs/promises';
+﻿import fs from 'fs/promises';
 import path from 'path';
 import { GeminiClient, pollinationsText } from '../ai/gemini.client.js';
 import { type ImageGenerationRequest, type ImageGenerationResponse, type ImagePart } from './image.types.js';
@@ -398,3 +398,4 @@ export class ImageService {
     }
   }
 }
+

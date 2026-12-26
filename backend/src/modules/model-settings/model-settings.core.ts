@@ -1,5 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
-import { logger } from '../../utils/logger.js';
+﻿import { logger } from '../../utils/logger.js';
 import { getDatabaseSafe } from '../../database/resilient.js';
 import { getSetting, setSetting } from '../../database/settings.js';
 
@@ -235,3 +234,4 @@ export async function generateImageWithFallback(
     ? lastError
     : new Error('All image models failed');
 }
+
