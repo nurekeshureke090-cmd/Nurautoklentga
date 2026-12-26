@@ -75,6 +75,15 @@ test('WebLLM worker string errors remain diagnosable without exposing credential
   assert.match(localAIError(undefined).message, /sababi olinmadi/);
 });
 
+test('disposed WebGPU error recommends in-place Server AI recovery without refreshing', async () => {
+  const { localAIError } = await import('../src/lib/local-ai');
+  const message = localAIError('Error: Object has already been disposed').message;
+  assert.match(message, /Server AI bilan davom ettirish/);
+  assert.match(message, /shu oynada saqlangan/);
+  assert.match(message, /qayta qidirish shart emas/);
+  assert.doesNotMatch(message, /sahifani yangilang/i);
+});
+
 test('worker generation string rejection reaches the UI as a meaningful Error', async () => {
   const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
