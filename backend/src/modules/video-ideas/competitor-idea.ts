@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { GeminiClient } from '../ai/gemini.client.js';
+import { AIProviderTimeout, type GeminiClient } from '../ai/gemini.client.js';
+import { GatewayError } from '../ai/experiential.client.js';
 
 // Only bounded research fields are accepted; this is not a general-purpose prompt proxy.
 export const CompetitorIdeaInput = z.object({
@@ -86,7 +87,7 @@ export async function generateCompetitorIdea(client: GeminiClient, input: z.infe
   } catch (error) {
     // A user-selected gateway rejection must stay visible, and a timeout may still
     // complete upstream. Do not mask it with a second provider request.
-    if (error instanceof Error && (error.name === 'GatewayError' || error.name === 'AIProviderTimeout')) throw error;
+    if (error instanceof GatewayError || error instanceof AIProviderTimeout) throw error;
     // Never lose the already-collected research because an ordinary AI endpoint failed.
     // This local draft is clearly labelled and does not claim AI or fact verification.
     return offlineCompetitorIdea(input.videos[0]!.title);
