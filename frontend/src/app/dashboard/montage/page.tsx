@@ -143,7 +143,7 @@ export default function MontagePage() {
     }
     const synced = (sync?.frames ?? items).map((frame) => ({
       ...frame,
-      act: frame.act ?? scenes.find((scene) => scene.num === frame.sceneNum)?.act,
+      act: scenes.find((scene) => scene.num === frame.sceneNum)?.act,
     }));
     const documentary = historyDocumentary
       ? applyHistoryDocumentaryPreset(synced, project?.title)
