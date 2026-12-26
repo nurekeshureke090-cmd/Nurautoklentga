@@ -46,8 +46,8 @@ export default function MapMotionOverlay({ spec }: { spec: DocumentaryMapOverlay
   const points = geographic
     ? projectRoute(spec)
     : [
-        { x: spec.from.x * 10, y: spec.from.y * 5.62 },
-        { x: spec.to.x * 10, y: spec.to.y * 5.62 },
+        { x: (spec.from?.x ?? 22) * 10, y: (spec.from?.y ?? 70) * 5.62 },
+        { x: (spec.to?.x ?? 77) * 10, y: (spec.to?.y ?? 37) * 5.62 },
       ];
   const path = geographic
     ? svgPath(points)
@@ -76,8 +76,8 @@ export default function MapMotionOverlay({ spec }: { spec: DocumentaryMapOverlay
         <circle cx={start.x} cy={start.y} r="13" fill="#a73538" stroke="#f4e8cf" strokeWidth="4" />
         <circle cx={end.x} cy={end.y} r="11" fill="#d8b45b" stroke="#161719" strokeWidth="4" />
         <circle cx={end.x} cy={end.y} r="20" fill="none" stroke="#e5bd57" strokeWidth="2" opacity={0.4 + 0.35 * Math.sin(frame / 7)} />
-        <text x={start.x + 19} y={start.y + 6} fill="#fff8e8" fontFamily="Georgia, serif" fontSize="20" paintOrder="stroke" stroke="#101214" strokeWidth="5">{spec.from.label}</text>
-        <text x={end.x - 14} y={end.y - 24} textAnchor="end" fill="#fff8e8" fontFamily="Georgia, serif" fontSize="20" paintOrder="stroke" stroke="#101214" strokeWidth="5">{spec.to.label}</text>
+        <text x={start.x + 19} y={start.y + 6} fill="#fff8e8" fontFamily="Georgia, serif" fontSize="20" paintOrder="stroke" stroke="#101214" strokeWidth="5">{spec.from?.label ?? 'ORIGIN'}</text>
+        <text x={end.x - 14} y={end.y - 24} textAnchor="end" fill="#fff8e8" fontFamily="Georgia, serif" fontSize="20" paintOrder="stroke" stroke="#101214" strokeWidth="5">{spec.to?.label ?? 'DESTINATION'}</text>
         <path d="M 34 80 H 966 M 34 480 H 966" stroke="rgba(232,216,178,0.22)" strokeDasharray="5 11" strokeWidth="1.5" />
       </svg>
       <div style={{ position: 'absolute', top: '6%', left: '5%', padding: '8px 15px', background: 'rgba(13,17,19,0.82)', color: '#e9d8ad', border: '1px solid rgba(201,173,89,0.65)', fontFamily: 'Georgia, serif', fontSize: 18, letterSpacing: 2 }}>{spec.title}</div>
