@@ -321,8 +321,8 @@ export class GeminiClient {
   }
 
   async generateImage(options: ImageGenerationOptions): Promise<ImageGenerationResponse> {
-    // Rasm generatsiyasi hozircha Requesty orqali qo'llab-quvvatlanmaydi
-    // Keyinchalik flux yoki stable-diffusion modellarini qo'shish mumkin
-    throw new Error('Rasm generatsiyasi hozircha ishlamaydi. Faqat matn generatsiyasi qo'llab-quvvatlanadi.');
+    // Rasm generatsiyasi hozircha Requesty orqali qollab-quvvatlanmaydi
+    // Keyinchalik flux yoki stable-diffusion modellarini qoshish mumkin
+    throw new Error('Rasm generatsiyasi hozircha ishlamaydi. Faqat matn generatsiyasi qollab-quvvatlanadi.');
   }
 }

@@ -1,4 +1,4 @@
-import express, { type Express, type Request, type Response, type NextFunction } from "express";
+﻿import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import { youtubeCookieContext } from "./modules/youtube/youtube.cookie-store.js";
@@ -21,7 +21,7 @@ import { createJobsRouter } from "./modules/jobs/jobs.routes.js";
 import { AudioService } from "./modules/audio/audio.service.js";
 import { ImageService } from "./modules/image/image.service.js";
 import { VideoService } from "./modules/video/video.service.js";
-import { GeminiClient, aiProviders } from "./modules/ai/gemini.client.js";
+import { GeminiClient} from "./modules/ai/gemini.client.js";
 import { errorHandler, notFoundHandler } from "./middlewares/errorHandler.js";
 import { setupSwagger } from "./swagger/swagger.js";
 import { logger } from "./utils/logger.js";
@@ -165,13 +165,9 @@ export function createApp(): Express {
          */
         youtubeServerOAuth: has("GOOGLE_CLIENT_ID") && has("GOOGLE_CLIENT_SECRET"),
         googleClientId: has("GOOGLE_CLIENT_ID"),
-        gemini: has("GEMINI_API_KEY"),
-        geminiKeys: aiProviders().geminiKeys,
         freeAiUrl: has("FREE_AI_URL"),
-        freeAiPreset: aiProviders().freeAiPreset,
-        aiText: has("GEMINI_API_KEY") || has("GROQ_API_KEY") || process.env.FREE_TEXT_FALLBACK !== "false",
+        aiText: has("FREE_AI_KEY") || has("FREE_AI_URL"),
         imageFree: true,
-        groq: has("GROQ_API_KEY"),
         youtubeApiKey: has("YOUTUBE_API_KEY"),
         guestMode: isGuestModeEnabled(),
         googleLogin: isGoogleLoginEnabled(),
@@ -273,3 +269,4 @@ export function createApp(): Express {
 
   return app;
 }
+

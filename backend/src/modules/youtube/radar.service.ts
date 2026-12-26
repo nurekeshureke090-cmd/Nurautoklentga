@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Nisha radari — YouTube'da qizib turgan mavzularni topadi.
  *
  * Maqsad: mijoz raqobat kam paytida mavzuga kirib ulgurishi. Shuning uchun
@@ -12,7 +12,7 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { pollinationsText } from '../ai/gemini.client.js';
+import {} from '../ai/gemini.client.js';
 
 export interface RadarVideo {
   videoId: string;
@@ -209,7 +209,7 @@ export class RadarService {
     );
 
     try {
-      const res = await pollinationsText(system, user, { temperature: 0.7, maxOutputTokens: 1800 });
+      const res = await(system, user, { temperature: 0.7, maxOutputTokens: 1800 });
       const raw = res.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
       const parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) as {
         verdict?: unknown;
@@ -291,3 +291,4 @@ export class RadarService {
     return { seeds: clean, checkedVideos: checked, topics, verdict, ideas };
   }
 }
+

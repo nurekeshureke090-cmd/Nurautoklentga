@@ -1,9 +1,9 @@
-import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
+﻿import { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
 import { freeTextFallbackEnabled, hasTextAiKey, resolveTextAiKey } from './ai-keys.js';
 import { ZodError } from 'zod';
 import { AIService } from './ai.service.js';
 import { clientForRequest, gatewaySelection, listExperientialModels, GatewayError } from './experiential.client.js';
-import { GeminiClient, AIProviderTimeout, refreshKeyPool } from './gemini.client.js';
+import { GeminiClient, AIProviderTimeout} from './gemini.client.js';
 import { AIAnalysisSchema } from './ai.types.js';
 import { logger } from '../../utils/logger.js';
 
@@ -58,7 +58,7 @@ export class AIController {
         res.status(400).json({ success: false, message: 'Matn so‘rovi yoki hajmi noto‘g‘ri.' }); return;
       }
       const selected = gatewaySelection(req);
-      const key = resolveTextAiKey(user.id ?? user.userId) || refreshKeyPool()[0] || '';
+      const key = resolveTextAiKey(user.id ?? user.userId)  || '';
       if (!selected && !key && !hasTextAiKey(user.id ?? user.userId)) {
         res.status(503).json({ success: false, message: 'Server AI sozlanmagan va bepul zaxira o‘chirilgan. Administrator AI sozlamalarini tekshirsin; ishlaringiz o‘zgarmaydi.' }); return;
       }

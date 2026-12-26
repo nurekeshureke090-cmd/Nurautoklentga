@@ -1,5 +1,4 @@
 import { Router, type RequestHandler } from 'express';
-import { GoogleGenAI } from '@google/genai';
 import { authenticate } from '../auth/auth.middleware.js';
 import { logger } from '../../utils/logger.js';
 import {

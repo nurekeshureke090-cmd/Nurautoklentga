@@ -1,6 +1,6 @@
 ﻿import fs from 'fs/promises';
 import path from 'path';
-import { GeminiClient, pollinationsText } from '../ai/gemini.client.js';
+import { GeminiClient} from '../ai/gemini.client.js';
 import { type ImageGenerationRequest, type ImageGenerationResponse, type ImagePart } from './image.types.js';
 import { logger } from '../../utils/logger.js';
 import { fallbackBeatPrompt, splitNarrationIntoBeats } from './shot-beats.js';
@@ -169,7 +169,7 @@ export class ImageService {
     );
 
     try {
-      const res = await pollinationsText(system, user, {
+      const res = await(system, user, {
         temperature: 0.6,
         maxOutputTokens: 16000,
         // Frontend 30s kutadi — undan oldin shablonga o'tamiz
@@ -398,4 +398,5 @@ export class ImageService {
     }
   }
 }
+
 

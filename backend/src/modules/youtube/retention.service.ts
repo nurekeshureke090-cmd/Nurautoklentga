@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Retention tahlili — tomoshabinlar videoning qaysi joyida chiqib ketadi va nega.
  *
  * YouTube Analytics `elapsedVideoTimeRatio` o'lchovi videoni 0..1 oralig'ida
@@ -12,7 +12,7 @@
  */
 
 import { logger } from '../../utils/logger.js';
-import { pollinationsText } from '../ai/gemini.client.js';
+import {} from '../ai/gemini.client.js';
 
 /** Egri chiziqning bitta nuqtasi */
 export interface RetentionPoint {
@@ -203,7 +203,7 @@ export class RetentionService {
     }, null, 1);
 
     try {
-      const res = await pollinationsText(system, user, { temperature: 0.6, maxOutputTokens: 1500 });
+      const res = await(system, user, { temperature: 0.6, maxOutputTokens: 1500 });
       const raw = res.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
       const parsed = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) as {
         verdict?: unknown;
@@ -335,3 +335,4 @@ export class RetentionService {
 }
 
 export const retentionService = new RetentionService();
+
