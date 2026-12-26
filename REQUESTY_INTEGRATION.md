@@ -26,6 +26,8 @@
 
 ### 2. Backend konfiguratsiyasi
 
+#### Variant 1: Bitta model (oddiy)
+
 `backend/.env` fayliga qo'shing:
 
 ```bash
@@ -34,6 +36,23 @@ FREE_AI_URL=requesty
 FREE_AI_KEY=rqa_...  # sizning kalitingiz
 FREE_AI_MODEL=openai/gpt-4o-mini  # yoki boshqa model
 ```
+
+#### Variant 2: Ko'p modellar (avtomatik fallback) ⭐ Tavsiya
+
+Agar birinchi model xato bersa, avtomatik ikkinchisiga o'tadi:
+
+```bash
+FREE_AI_URL=requesty
+FREE_AI_KEY=rqa_...
+FREE_AI_MODELS=openai/gpt-4o-mini,anthropic/claude-haiku-5-5,deepseek/deepseek-chat
+```
+
+Bu yerda:
+1. Avval `openai/gpt-4o-mini` ishlatiladi (tez va arzon)
+2. Agar xato bersa → `anthropic/claude-haiku-5-5` (sifatli)
+3. Agar u ham ishlamasa → `deepseek/deepseek-chat` (eng arzon)
+
+**Muhim:** `FREE_AI_MODELS` ishlatilsa, `FREE_AI_MODEL` e'tiborga olinmaydi.
 
 Yoki to'liq URL bilan:
 

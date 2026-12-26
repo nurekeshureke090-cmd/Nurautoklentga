@@ -201,14 +201,24 @@ async function freeOpenAiChat(
   const effectiveKey = key || (resolved.preset === 'groq' ? groqKey() : '');
   if (!base || !effectiveKey) return null;
 
-  let res: Response;
-  try {
-    res = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${effectiveKey}` },
-      signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
-      body: JSON.stringify({
-        model: resolved.model || 'meta-llama/llama-3.3-70b-instruct:free',
+  // Ko'p modellar ro'yxati (vergul bilan: FREE_AI_MODELS=model1,model2,model3)
+  const modelsEnv = (process.env.FREE_AI_MODELS ?? '').trim();
+  const modelsList = modelsEnv
+    ? modelsEnv.split(',').map((m: string) => m.trim()).filter((m: string) => m.length > 0)
+    : [resolved.model || 'meta-llama/llama-3.3-70b-instruct:free'];
+
+  let lastError = '';
+
+  // Har bir modelni ketma-ket sinab ko'ramiz
+  for (let i = 0; i < modelsList.length; i++) {
+    const model = modelsList[i]!;
+    try {
+      const res = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${effectiveKey}` },
+        signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
+        body: JSON.stringify({
+          model,
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
@@ -224,32 +234,64 @@ async function freeOpenAiChat(
     );
   }
 
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`Bepul AI xizmati ${res.status}: ${body.slice(0, 160)}`);
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        lastError = `Model "${model}" (${res.status}): ${body.slice(0, 120)}`;
+        if (i < modelsList.length - 1) {
+          logger.warn(`FREE_AI model "${model}" ishlamadi (${res.status}) — keyingisi sinaladi`);
+          continue;
+        }
+        throw new Error(lastError);
+      }
+
+      const json = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+      };
+      const text = json.choices?.[0]?.message?.content ?? '';
+      if (!text) {
+        lastError = `Model "${model}" bo'sh javob qaytardi`;
+        if (i < modelsList.length - 1) {
+          logger.warn(`FREE_AI model "${model}" bo'sh javob — keyingisi sinaladi`);
+          continue;
+        }
+        throw new Error(lastError);
+      }
+
+      logger.info('Bepul AI (OpenAI-mos) ishlatildi', {
+        model,
+        preset: resolved.preset ?? 'custom',
+        tokens: json.usage?.total_tokens ?? 0,
+        attemptNumber: i + 1,
+        totalModels: modelsList.length,
+      });
+
+      return {
+        text,
+        usage: {
+          promptTokens: json.usage?.prompt_tokens ?? 0,
+          candidatesTokens: json.usage?.completion_tokens ?? 0,
+          totalTokens: json.usage?.total_tokens ?? 0,
+        },
+      };
+    } catch (err) {
+      if (isProviderTimeout(err)) throw new AIProviderTimeout();
+      lastError = err instanceof Error ? err.message : String(err);
+      
+      if (i === modelsList.length - 1) {
+        if (lastError.includes("ulanib bo'lmadi") || lastError.includes('fetch failed')) {
+          throw new Error(
+            `Bepul AI'ga ulanib bo'lmadi (${lastError}). Internet/chegara yoki FREE_AI_KEY ni tekshiring.`,
+          );
+        }
+        throw new Error(`Bepul AI ishlamadi: ${lastError}`);
+      }
+      
+      logger.warn(`FREE_AI model "${model}" xato berdi — keyingisi sinaladi`, { error: lastError });
+    }
   }
 
-  const json = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
-  };
-  const text = json.choices?.[0]?.message?.content ?? '';
-  if (!text) throw new Error('Bepul AI xizmati bo\'sh javob qaytardi');
-
-  logger.info('Bepul AI (OpenAI-mos) ishlatildi', {
-    model: resolved.model,
-    preset: resolved.preset ?? 'custom',
-    tokens: json.usage?.total_tokens ?? 0,
-  });
-
-  return {
-    text,
-    usage: {
-      promptTokens: json.usage?.prompt_tokens ?? 0,
-      candidatesTokens: json.usage?.completion_tokens ?? 0,
-      totalTokens: json.usage?.total_tokens ?? 0,
-    },
-  };
+  throw new Error(`Bepul AI ishlamadi (${modelsList.length} ta model sinovdan o'tmadi): ${lastError}`);
 }
 
 /**
