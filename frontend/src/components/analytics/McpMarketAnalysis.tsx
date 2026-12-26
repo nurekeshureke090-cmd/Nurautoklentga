@@ -36,14 +36,15 @@ export default function McpMarketAnalysis() {
   const [searching,setSearching]=useState(false);
   const [busy,setBusy]=useState(false); const [stage,setStage]=useState(''); const [error,setError]=useState('');
   const active=useRef(false);
-  const run=async(replaceIdea=false)=>{
+  const run=async(replaceIdea=false, modeOverride?: 'server' | 'local')=>{
+    const selectedAiMode = modeOverride ?? aiMode;
     if (active.current) return;
     const saved=data?.provider===provider && data.niche===niche && data.days===days && data.duration===duration && !data.idea ? data : null;
     const previous=replaceIdea && saved ? {...saved,candidate:undefined,sources:undefined,topicVideos:undefined,warnings:undefined} : saved;
     const referenceOnly = niche === 'vault_verse';
     const normalConfirmation = 'Tanlangan nisha uchun 35 tagacha formatga mos kanal qidiriladi. Har biridan siz belgilagan davr ichidagi ko‘pi bilan 8 ta video olinadi. ';
     const referenceNotice = referenceOnly ? 'Video sarlavhalari Wikinews va Wikipedia qidiruviga, tanlangan video mavzusi alohida YouTube qidiruviga yuboriladi. Server AI rejimida video nomlari va tahlil tanlangan AI xizmatiga yuboriladi; standart rejimda Groq, sozlangan boshqa xizmat yoki Pollinations zaxira bo‘lishi mumkin. Maqolalar bo‘lsa qo‘shimcha kontekst sifatida qidiriladi. ' : '';
-    const aiNotice = aiMode === 'local'
+    const aiNotice = selectedAiMode === 'local'
       ? 'AI tahlili va g‘oya shu brauzerda bajariladi; model fayllari internetdan yuklanadi. 8 tagacha video nomi va topilgan maqola parchalari ishlatiladi; transkript va rasmlar ko‘rilmaydi. Bu ancha sekin bo‘lishi mumkin. Ssenariy va boshqa bosqichlar alohida AI xizmatini talab qiladi. '
       : 'Ochiq ma’lumotlar tanlangan AI xizmatiga yuboriladi; YouTube yoki AI kvotasi/xarajati bo‘lishi mumkin. ';
     if (!window.confirm((provider === 'composio' ? 'Composio qidiruv so‘rovlari va YouTube natijalarini qayta ishlaydi; hisobingizdagi kvota yoki xarajat bo‘lishi mumkin. ' : provider === 'shared' ? 'Saytning umumiy YouTube API kvotasi ishlatiladi. ' : '') + (previous ? 'Saqlangan MCP natijasi ishlatiladi. ' : referenceOnly ? 'Faqat uchta etalon kanalning ochiq videolari olinadi. ' : normalConfirmation) + referenceNotice + aiNotice + 'Davom etilsinmi?')) return;
@@ -66,21 +67,21 @@ export default function McpMarketAnalysis() {
         current={provider,niche,days,duration,market}; setData(current);
       }
       if (!current.analysis) {
-        setStage(aiMode === 'local' ? 'Lokal AI ishga tushmoqda…' : 'Topilgan ma’lumotlar AI bilan tahlil qilinmoqda…');
-        const analysis=aiMode === 'local' ? await (await import('@/lib/local-ai')).localAnalyze(current.market.research, setStage) : await aiApi.analyze(current.market.research);
+        setStage(selectedAiMode === 'local' ? 'Lokal AI ishga tushmoqda…' : 'Topilgan ma’lumotlar AI bilan tahlil qilinmoqda…');
+        const analysis=selectedAiMode === 'local' ? await (await import('@/lib/local-ai')).localAnalyze(current.market.research, setStage) : await aiApi.analyze(current.market.research);
         current={...current,analysis}; setData(current);
       }
       if (current.niche === 'vault_verse' && !current.candidate) {
         setStage('Raqobatchi videolari mavzusidan bitta g‘oya tayyorlanmoqda…');
-        const selected = await createCompetitorIdea(current.market.research,current.analysis!.analysis,aiMode,setStage);
+        const selected = await createCompetitorIdea(current.market.research,current.analysis!.analysis,selectedAiMode,setStage);
         setStage('Tanlangan mavzu uchun maqolalar qo‘shimcha qidirilmoqda…');
         const articles = await optionalCompetitorArticles(current.market.research,selected,findSourcedCandidates);
         current = { ...current, market: { ...current.market, research: attachCompetitorResearch(current.market.research,selected,articles) }, candidate:selected.idea, ideaOptions:selected.ideas, sources:[selected.video], warnings:[...(current.warnings ?? []),'Raqobatchi sarlavhasi faqat mavzu, fakt yoki mualliflik huquqi kafolati emas. Voqea va da’volarni mustaqil manbadan tekshiring.', ...(!articles.wikinews ? ['Mos maqola topilmadi yoki qidirib bo‘lmadi; g‘oya tasdiqlangan voqea deb ko‘rsatilmaydi.'] : [])] };
         setData(current);
       }
       if (!current.candidate) {
-        setStage(aiMode === 'local' ? 'Lokal AI ishga tushmoqda…' : 'Bitta video g‘oyasi tayyorlanmoqda…');
-        const result=aiMode === 'local' ? await (await import('@/lib/local-ai')).localIdeas(current.market.research,current.analysis!.analysis,setStage) : await videoIdeasApi.generate(current.market.research,current.analysis!.analysis);
+        setStage(selectedAiMode === 'local' ? 'Lokal AI ishga tushmoqda…' : 'Bitta video g‘oyasi tayyorlanmoqda…');
+        const result=selectedAiMode === 'local' ? await (await import('@/lib/local-ai')).localIdeas(current.market.research,current.analysis!.analysis,setStage) : await videoIdeasApi.generate(current.market.research,current.analysis!.analysis);
         const supported = groundedIdea(result,current.market.research);
         if (supported) { current={...current,ideaOptions:result,candidate:supported.idea,sources:supported.sources}; }
         else {
@@ -184,7 +185,7 @@ export default function McpMarketAnalysis() {
     {niche !== 'roblox' && niche !== 'alien_dance' ? <ManualTopicEntry disabled={busy} onContinue={startManualTitle}/> : <p className="text-xs text-gray-400">Bu yo‘nalish alohida ish joyidan foydalanadi; qo‘lda sarlavha kiritish u yerda mavjud imkoniyatlarga bog‘liq.</p>}
     {niche === 'vault_verse' && <p className="text-xs text-gray-400">2D rejimida ham davr va video turi filtri ishlaydi. Faqat @FaultlineHistory-t5l, @HistoryInMinsYT va @PaperBillionsTV kanallari raqobatchi sifatida tekshiriladi; g‘oya mavzusi alohida butun YouTube qidiruviga yuboriladi. Qidiruv hajmi noma’lum. {aiMode === 'local' ? 'Lokal AI faqat birinchi 8 ta video nomidan foydalanadi; transkript va rasmlarni ko‘rmaydi.' : 'AI matn transkriptlarini va mavjud bo‘lsa thumbnail rasmlarini ko‘rishi mumkin; bu to‘liq video kadrma-kadr tomosha qilish emas.'}</p>}
     {stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}{busy && aiMode === 'local' && stage.startsWith('Lokal') && <button type="button" className="btn btn-secondary btn-sm" onClick={cancelLocalAI}>Lokal AI’ni bekor qilish</button>}{error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-    {error && aiMode === 'local' && /GPU|WebGPU/i.test(error) && <div className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-100"><p>Bu qurilmada lokal WebLLM ishlashi uchun mos GPU kerak. Server AI tanlansa, topilgan ma’lumotlar AI xizmatiga yuboriladi; davom ettirishdan oldin rozilik so‘raladi.</p><button type="button" className="btn btn-secondary btn-sm mt-2" disabled={busy} onClick={() => { setAiMode('server'); setError(''); }}>Server AI’ni tanlash</button></div>}
+    {error && aiMode === 'local' && data?.market?.research && /GPU|WebGPU|disposed|resurs|xotira/i.test(error) && <div className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-100"><p>Mahalliy WebGPU modeli to‘xtadi. Tadqiqot natijalari shu oynada saqlangan. Tugmani bossangiz, avval Server AI’ga ma’lumot yuborish haqida rozilik so‘raladi; tasdiqlasangiz, mavjud tadqiqotdan davom etadi va YouTube qayta qidirilmaydi.</p><button type="button" className="btn btn-secondary btn-sm mt-2" disabled={busy} onClick={() => { setAiMode('server'); void run(false, 'server'); }}>Server AI bilan davom ettirish</button></div>}
     {error && data?.market?.research && !data.idea && <div className="rounded-lg border border-amber-400/30 bg-amber-400/5 p-4 space-y-2">
       <p className="text-sm font-semibold text-amber-200">Tahlil yoki maqola qidiruvi yakunlanmadi, lekin topilgan videolar tadqiqoti saqlanishi mumkin.</p>
       <p className="text-xs text-gray-300">Quyidagi tugma AI javobini kutmasdan keyingi studiya bosqichini ochadi. U yerda tadqiqot saqlanadi; xato bartaraf etilgach, g‘oya va ssenariyni shu tadqiqotdan davom ettirish mumkin.</p>
