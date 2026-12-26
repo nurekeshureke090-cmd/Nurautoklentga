@@ -19,7 +19,7 @@ test('adds a title card once at the opening and chapter cards when the act chang
 
 test('only explicit map prompts receive a schematic route overlay', () => {
   const result = applyHistoryDocumentaryPreset(sample);
-  assert.equal(result[1]?.mapOverlay?.routeLabel, 'MOVEMENT SCHEMATIC');
+  assert.equal(result[1]?.mapOverlay?.routeLabel, 'SCHEMATIC — NOT TO SCALE');
   assert.equal(result[0]?.mapOverlay, undefined);
   assert.equal(result[2]?.mapOverlay, undefined);
 });
@@ -37,4 +37,34 @@ test('does not invent a date label when narration has no date', () => {
     { num: 1, prompt: 'An old room', src: 'room.jpg', startSec: 0, durationSec: 6, sceneNum: 1, voiceText: 'A long time ago.' },
   ]);
   assert.equal(result[0]?.label, undefined);
+});
+
+test('preserves verified geographic route metadata supplied by the scene', () => {
+  const route = {
+    title: 'WESTERN FRONT',
+    routeLabel: 'ADVANCE',
+    coordinates: [[2.35, 48.86], [3.06, 50.63], [4.35, 50.85]] as Array<[number, number]>,
+    bounds: { west: 0, south: 45, east: 8, north: 53 },
+    sourceNote: 'Source: supplied historical atlas',
+  };
+  const result = applyHistoryDocumentaryPreset([
+    { ...sample[1]!, mapOverlay: route },
+  ]);
+  assert.deepEqual(result[0]?.mapOverlay?.coordinates, route.coordinates);
+  assert.deepEqual(result[0]?.mapOverlay?.bounds, route.bounds);
+  assert.equal(result[0]?.mapOverlay?.sourceNote, route.sourceNote);
+  assert.equal(result[0]?.mapOverlay?.routeLabel, 'ADVANCE');
+});
+
+test('does not silently replace a supplied map overlay on a non-map prompt', () => {
+  const route = {
+    title: 'ROUTE',
+    routeLabel: 'MOVEMENT',
+    coordinates: [[2, 48], [3, 49]] as Array<[number, number]>,
+    bounds: { west: 0, south: 45, east: 5, north: 52 },
+  };
+  const result = applyHistoryDocumentaryPreset([
+    { ...sample[2]!, mapOverlay: route },
+  ]);
+  assert.deepEqual(result[0]?.mapOverlay?.coordinates, route.coordinates);
 });
