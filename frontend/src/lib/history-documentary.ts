@@ -8,8 +8,8 @@ export interface DocumentaryChapterCard {
 export interface DocumentaryMapOverlay {
   title: string;
   routeLabel: string;
-  from: { x: number; y: number; label: string };
-  to: { x: number; y: number; label: string };
+  from?: { x: number; y: number; label: string };
+  to?: { x: number; y: number; label: string };
   /** Verified [longitude, latitude] points, in GeoJSON order. */
   coordinates?: Array<[number, number]>;
   /** Geographic bounds of the exact map plate used under this overlay. */
