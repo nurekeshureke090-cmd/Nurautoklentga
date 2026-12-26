@@ -18,6 +18,7 @@ import { frameRange, type SyncAudio } from '@/lib/synchronized-timeline';
 import { cinematicCardMotion, type CinematicCard } from '@/lib/cinematic-card';
 import { perspectiveBackground, perspectiveSweep, type DocumentaryMotion } from '@/lib/documentary-motion';
 import type { DocumentaryChapterCard, DocumentaryMapOverlay, DocumentaryPolaroid, DocumentaryPortraitLayer } from '@/lib/history-documentary';
+import MapMotionOverlay from './MapMotionOverlay';
 import { EMBER_GLOW, FILM_DISSOLVE_FRAMES, GRAIN_OPACITY, GRAIN_SVG, VIGNETTE, beatFlash, cameraBeatMove, cutFlash, dissolveOpacity, dust, embers, filmGrade, gateWeave, grainOffset, scratches, type FilmLook } from '@/lib/archival-film';
 
 export interface MontageFrameItem {
@@ -304,42 +305,6 @@ function ChapterCardOverlay({ card }: { card: DocumentaryChapterCard }) {
       <div style={{ maxWidth: '82%', color: '#f5f0e6', fontFamily: 'Georgia, Times New Roman, serif', fontSize: 58, fontWeight: 700, lineHeight: 1.08, textAlign: 'center', textShadow: '0 8px 30px rgba(0,0,0,0.75)', transform: 'translateY(' + ((1 - titleIn) * 22) + 'px)', opacity: titleIn }}>{card.title}</div>
       {card.date && <div style={{ marginTop: 24, color: '#c9ad59', fontFamily: 'Georgia, Times New Roman, serif', fontSize: 20, letterSpacing: 2 }}>{card.date}</div>}
       <div style={{ width: 110, height: 2, background: '#9d3437', marginTop: 28 }} />
-    </AbsoluteFill>
-  );
-}
-
-function MapMotionOverlay({ spec }: { spec: DocumentaryMapOverlay }) {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const progress = interpolate(frame, [0, fps * 1.45, fps * 2.4], [0, 0.84, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
-  const x1 = spec.from.x * 10;
-  const y1 = spec.from.y * 5.62;
-  const x2 = spec.to.x * 10;
-  const y2 = spec.to.y * 5.62;
-  const curveX = (x1 + x2) / 2;
-  const curveY = Math.min(y1, y2) - 86;
-  const path = 'M ' + x1 + ' ' + y1 + ' Q ' + curveX + ' ' + curveY + ' ' + x2 + ' ' + y2;
-  const routeLength = 900;
-  return (
-    <AbsoluteFill style={{ zIndex: 12, pointerEvents: 'none' }}>
-      <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(90deg, rgba(13,17,19,0.12), transparent 45%, rgba(13,17,19,0.08))' }} />
-      <svg viewBox="0 0 1000 562" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
-        <defs>
-          <marker id="nurauto-history-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-            <path d="M 0 0 L 10 5 L 0 10 z" fill="#e5bd57" />
-          </marker>
-        </defs>
-        <path d={path} fill="none" stroke="rgba(229,189,87,0.24)" strokeWidth="12" strokeLinecap="round" />
-        <path d={path} fill="none" stroke="#e5bd57" strokeWidth="3.5" strokeDasharray={routeLength} strokeDashoffset={routeLength * (1 - progress)} strokeLinecap="round" markerEnd="url(#nurauto-history-arrow)" />
-        <circle cx={x1} cy={y1} r="13" fill="#a73538" stroke="#f4e8cf" strokeWidth="4" />
-        <circle cx={x2} cy={y2} r="11" fill="#d8b45b" stroke="#161719" strokeWidth="4" />
-        <circle cx={x2} cy={y2} r="20" fill="none" stroke="#e5bd57" strokeWidth="2" opacity={0.4 + 0.35 * Math.sin(frame / 7)} />
-        <text x={x1 + 19} y={y1 + 6} fill="#fff8e8" fontFamily="Georgia, serif" fontSize="20" paintOrder="stroke" stroke="#101214" strokeWidth="5">{spec.from.label}</text>
-        <text x={x2 - 14} y={y2 - 24} textAnchor="end" fill="#fff8e8" fontFamily="Georgia, serif" fontSize="20" paintOrder="stroke" stroke="#101214" strokeWidth="5">{spec.to.label}</text>
-        <path d="M 34 80 H 966 M 34 480 H 966" stroke="rgba(232,216,178,0.22)" strokeDasharray="5 11" strokeWidth="1.5" />
-      </svg>
-      <div style={{ position: 'absolute', top: '6%', left: '5%', padding: '8px 15px', background: 'rgba(13,17,19,0.82)', color: '#e9d8ad', border: '1px solid rgba(201,173,89,0.65)', fontFamily: 'Georgia, serif', fontSize: 18, letterSpacing: 2 }}>{spec.title}</div>
-      <div style={{ position: 'absolute', right: '5%', bottom: '7%', padding: '7px 12px', background: 'rgba(13,17,19,0.72)', color: '#f3e7c8', fontFamily: 'Georgia, serif', fontSize: 13, letterSpacing: 2 }}>{spec.routeLabel}</div>
     </AbsoluteFill>
   );
 }

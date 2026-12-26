@@ -8,8 +8,14 @@ export interface DocumentaryChapterCard {
 export interface DocumentaryMapOverlay {
   title: string;
   routeLabel: string;
-  from: { x: number; y: number; label: string };
-  to: { x: number; y: number; label: string };
+  from?: { x: number; y: number; label: string };
+  to?: { x: number; y: number; label: string };
+  /** Verified [longitude, latitude] points, in GeoJSON order. */
+  coordinates?: Array<[number, number]>;
+  /** Geographic bounds of the exact map plate used under this overlay. */
+  bounds?: { west: number; south: number; east: number; north: number };
+  /** Optional provenance displayed on the map. */
+  sourceNote?: string;
 }
 export interface DocumentaryPolaroid {
   caption: string;
@@ -82,13 +88,15 @@ export function applyHistoryDocumentaryPreset<T extends HistoryDocumentaryFrame>
       look: 'archival-film' as const,
       ...(chapterCard ? { chapterCard } : {}),
       ...(isMap ? {
-        mapOverlay: {
+        // Preserve route metadata supplied by a verified scene-analysis step.
+        // Without geographic coordinates, the renderer clearly labels the route schematic.
+        mapOverlay: frame.mapOverlay ?? {
           title: 'HISTORICAL MAP',
-          routeLabel: 'MOVEMENT SCHEMATIC',
+          routeLabel: 'SCHEMATIC — NOT TO SCALE',
           from: { x: 22, y: 70, label: 'ORIGIN' },
           to: { x: 77, y: 37, label: 'ADVANCE' },
         },
-      } : {}),
+      } : frame.mapOverlay ? { mapOverlay: frame.mapOverlay } : {}),
       ...(isPortrait ? {
         polaroid: { caption: 'ARCHIVAL PHOTOGRAPH', side: index % 2 === 0 ? 'left' as const : 'right' as const },
       } : {}),
