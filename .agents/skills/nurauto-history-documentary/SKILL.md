@@ -45,3 +45,14 @@ For a local Remotion installation, official skills can be installed with: npx re
 3. Compare Player preview and browser MP4 renderer at the same frame.
 4. Verify every optional overlay handles missing assets without crashing.
 5. Run npm run type-check and the history-documentary unit test.
+
+
+## Verified geographic route overlays
+
+- Preserve a scene's `mapOverlay` metadata instead of replacing it with generated placeholder coordinates.
+- A geographic route must include verified GeoJSON-order coordinate pairs `[longitude, latitude]` and the exact geographic bounds of the map plate.
+- Project those coordinates into the supplied map bounds and animate the SVG stroke deterministically with Remotion's current frame.
+- Validate every coordinate and reject routes outside the supplied bounds.
+- If coordinates or map bounds are missing, keep the clearly labelled `SCHEMATIC — NOT TO SCALE` fallback. Never present invented endpoints as historical facts.
+- Display a source note when provenance is supplied.
+- Follow the official Remotion Maps skill: https://github.com/remotion-dev/skills/tree/main/skills/remotion-best-practices/remotion-maps (MapLibre is the preferred option when a live, keyless map plate is explicitly required; preserve provider attribution and render deterministically).
