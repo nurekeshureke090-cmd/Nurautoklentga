@@ -58,3 +58,17 @@ Veo video kliplari rasmlar bilan aralash birlashtiriladi.
 
 `.env` fayllari commit qilinmaydi. Kalitlarni hech qachon repoga qo'ymang —
 `.env.example`da faqat o'zgaruvchi nomlari turadi.
+
+
+## Tarixiy hujjatli film montaji
+
+Montaj sahifasida ixtiyoriy **History Documentary** rejimi mavjud. U Remotion timeline'ida:
+- bob boshlanishida animatsiyali title card;
+- matn sanalariga mos serif lower-third;
+- promptda xarita aniq ko'rsatilgan kadrlarga sxematik animatsiyali yo'nalish;
+- portret/fotografiya kadrlarga Polaroid uslubidagi arxiv kartasi;
+- mavjud Ken Burns, dissolve, film grain, vignette va eski kino teksturasini birlashtiradi.
+
+Bu rejim oddiy montaj va 2D animatsiya uslublarini o'zgartirmaydi. Xarita koordinatalari storyboard'da aniq berilmaganda **sxematik** deb belgilanadi; zamonaviy davlat chegaralari tarixiy chegara sifatida ko'rsatilmaydi.
+
+Montaj implementatsiyasi Remotion'ning rasmiy Agent Skills yo'riqnomalariga tayangan: https://github.com/remotion-dev/skills. NurAuto uchun loyiha ko'nikmasi: .agents/skills/nurauto-history-documentary/SKILL.md.
