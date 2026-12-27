@@ -1,5 +1,5 @@
 /**
- * NurAuto — Google AI Studio "Generate speech" agenti (v1.19.0).
+ * NurAuto — Google AI Studio "Generate speech" agenti (v1.20.0).
  *
  * aistudio.google.com/generate-speech sahifasida ishlaydi.
  * Yangi UI: avval "Create new dialog" bosadi, keyin ovoz va matnni sozlaydi.
@@ -65,7 +65,7 @@
     el.blur();
   }
 
-  const VOICES = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat'];
+  const VOICES = ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat', 'Bodi'];
 
   async function selectVoice(name) {
     if (!name) return true;
@@ -99,13 +99,20 @@
     const out = [];
     for (const a of document.querySelectorAll('audio, audio source')) {
       const src = a.currentSrc || a.src || a.getAttribute('src');
-      if (src) out.push(src);
+      if (src && src.length > 10) out.push(src);
     }
     for (const a of document.querySelectorAll('a[download], a[href^="blob:"], a[href^="data:audio"]')) {
       const href = a.getAttribute('href');
       if (href && (href.startsWith('blob:') || href.startsWith('data:audio'))) out.push(href);
     }
     return [...new Set(out)];
+  }
+
+  function hasAudioPlayer() {
+    const audio = document.querySelector('audio');
+    if (audio && audio.duration > 0) return true;
+    const player = document.querySelector('[class*="player"], [class*="audio"], [aria-label*="play"]');
+    return !!player;
   }
 
   function errorText() {
@@ -162,7 +169,7 @@
     return 'timeout';
   }
 
-  async function speak({ text, style, voice, timeoutMs = 180000 }) {
+  async function speak({ text, style, voice, timeoutMs = 300000 }) {
     const ready = await waitForPage(45000);
     if (ready === 'login') return { ok: false, error: 'AI Studio\u2019ga Google hisobingiz bilan kiring, keyin qayta bosing.' };
     if (ready !== 'ok') return { ok: false, error: `AI Studio “Generate speech” sahifasi topilmadi. ${diagnostics()}` };
@@ -183,20 +190,34 @@
     btn.click();
     
     const end = Date.now() + timeoutMs;
+    let lastCheck = 0;
     while (Date.now() < end) {
-      await sleep(1500);
+      await sleep(2000);
       const err = errorText();
       if (err) return { ok: false, error: `AI Studio xatosi: ${err}`, quota: /quota|rate|limit|exceed/i.test(err) };
-      const fresh = audioSources().filter((s) => !before.has(s));
+      
+      const sources = audioSources();
+      const fresh = sources.filter((s) => !before.has(s));
       if (fresh.length) {
-        await sleep(800);
+        await sleep(1000);
         try {
           const audio = await readAudio(fresh[fresh.length - 1]);
-          if (audio.size < 2000) continue;
-          return { ok: true, ...audio, voiceSelected: voiceOk };
+          if (audio.size > 2000) {
+            return { ok: true, ...audio, voiceSelected: voiceOk };
+          }
         } catch (e) {
-          return { ok: false, error: `Audio o\u2018qilmadi: ${e?.message || e}` };
+          console.warn('[NurAuto] Audio read failed:', e);
         }
+      }
+      
+      if (hasAudioPlayer() && sources.length > 0 && Date.now() - lastCheck > 5000) {
+        lastCheck = Date.now();
+        try {
+          const audio = await readAudio(sources[sources.length - 1]);
+          if (audio.size > 2000) {
+            return { ok: true, ...audio, voiceSelected: voiceOk };
+          }
+        } catch (e) {}
       }
     }
     return { ok: false, error: `AI Studio ovozni ${Math.round(timeoutMs / 1000)} soniyada bermadi.` };
@@ -211,5 +232,5 @@
     }
     return false;
   });
-  console.log('[NurAuto] AI Studio agent ulandi (v1.19.0)');
+  console.log('[NurAuto] AI Studio agent ulandi (v1.20.0)');
 })();
