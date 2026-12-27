@@ -1,17 +1,17 @@
 /**
  * Google AI Studio voice through the Chrome extension (no API key).
  *
- * Like Flow images: the site asks the NurAuto Flow Bridge extension (≥ 1.14.0),
+ * Like Flow images: the site asks the NurAuto Flow Bridge extension (≥ 1.19.0),
  * which opens aistudio.google.com/generate-speech in the user's own Chrome,
- * types the style + text, picks the voice, presses Run and sends the audio back.
+ * clicks "Create new dialog", types the style + text, picks the voice, presses Run and sends the audio back.
  */
 
 import { extensionVersion } from '@/lib/flow-extension';
 import { GEMINI_STYLES, type GeminiStyle } from '@/lib/gemini-tts';
 
-export const AISTUDIO_BRIDGE_VERSION = '1.14.0';
-export const AISTUDIO_BACKGROUND_BRIDGE_VERSION = '1.14.0';
-export const AISTUDIO_BODI_BRIDGE_VERSION = '1.17.0';
+export const AISTUDIO_BRIDGE_VERSION = '1.19.0';
+export const AISTUDIO_BACKGROUND_BRIDGE_VERSION = '1.19.0';
+export const AISTUDIO_BODI_BRIDGE_VERSION = '1.19.0';
 export const AISTUDIO_BACKGROUND_ZIP = `/extension/nurauto-flow-extension-v${AISTUDIO_BACKGROUND_BRIDGE_VERSION}.zip`;
 export function aiStudioBackgroundReady(): boolean {
   const v = extensionVersion();
@@ -58,7 +58,7 @@ export function aiStudioSpeak(
     if (typeof window === 'undefined') { reject(new Error('Brauzer kerak.')); return; }
     if (!aiStudioBridgeReady()) { reject(new Error(aiStudioBridgeMessage())); return; }
     if (opts.voice === 'Bodi' && !versionAtLeast(extensionVersion() || '0.0.0', AISTUDIO_BODI_BRIDGE_VERSION)) {
-      reject(new Error('Bodi uchun NurAuto Chrome kengaytmasi v1.17.0 kerak. Yangi kengaytmani o‘rnating va sayt hamda AI Studio sahifalarini yangilang.')); return;
+      reject(new Error('Bodi uchun NurAuto Chrome kengaytmasi v1.19.0 kerak. Yangi kengaytmani o‘rnating va sayt hamda AI Studio sahifalarini yangilang.')); return;
     }
     if (opts.background && !aiStudioBackgroundReady()) { reject(new Error(`Fonda ovoz uchun NurAuto kengaytmasi v${AISTUDIO_BACKGROUND_BRIDGE_VERSION} kerak.`)); return; }
     const jobId = `tts-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
