@@ -21,9 +21,7 @@ export class ScriptService {
   async generateScript(request: ScriptRequest): Promise<ScriptResponse> {
     const startTime = Date.now();
 
-    logger.info('Starting script generation', {
-      title: request.idea.title,
-    });
+    logger.info('Starting script generation', { title: request.idea.title });
 
     try {
       const systemPrompt = this.promptBuilder.buildSystemPrompt();
@@ -38,12 +36,7 @@ export class ScriptService {
       const response = await this.geminiClient.generate(
         systemPrompt,
         userPrompt,
-        {
-          temperature: 0.7,
-          maxOutputTokens: 4096,
-          topP: 0.9,
-          timeoutMs: 55000,
-        }
+        { temperature: 0.7, maxOutputTokens: 4096, topP: 0.9, timeoutMs: 55000 }
       );
 
       let validatedScript: Script;
@@ -51,129 +44,81 @@ export class ScriptService {
       
       try {
         const parsed = this.geminiClient.parseJSON<{ script: Script }>(response);
-        if (!parsed.script) throw new Error('No script in response');
+        if (!parsed.script) throw new Error('No script');
         validatedScript = this.prepareScript(parsed.script, wpm);
-      } catch (parseError) {
-        logger.warn('JSON parse failed, using fallback script', { error: parseError });
+      } catch {
         validatedScript = this.createFallbackScript(request, wpm);
       }
 
-      const executionTime = Date.now() - startTime;
-
-      logger.info('Script generated successfully', {
-        title: validatedScript.title,
-        wordCount: validatedScript.metadata.wordCount,
-        executionTime,
-      });
-
       return { script: validatedScript };
     } catch (error) {
-      const executionTime = Date.now() - startTime;
-      logger.error('Failed to generate script', {
-        title: request.idea.title,
-        error: error instanceof Error ? error.message : 'Unknown error',
-        executionTime,
-      });
-      
+      logger.error('Script generation failed, using fallback', { error });
       const wpm = isAnimationNiche(request.research.niche) ? 120 : 156;
-      const fallback = this.createFallbackScript(request, wpm);
-      return { script: fallback };
+      return { script: this.createFallbackScript(request, wpm) };
     }
   }
 
   private createFallbackScript(request: ScriptRequest, wpm: number): Script {
     const idea = request.idea;
     const duration = request.durationMinutes || 5;
-    const wordsNeeded = Math.round(duration * wpm);
+    const title = idea.title;
     
-    const hook = idea.hook || `Today we're exploring ${idea.title}.`;
-    const body = `This is a fascinating topic that has captured the attention of many. ${idea.description || idea.title} offers unique insights into our world. Let me walk you through the key points that make this story so compelling. We'll examine the historical context, the main events, and why this matters today. The story begins with a simple observation that leads to profound discoveries. As we dig deeper, we uncover layers of meaning that connect past to present. Each detail adds to our understanding of this remarkable subject. The implications extend far beyond what we initially see. By the end, you'll have a clearer picture of why this topic continues to resonate with audiences worldwide.`;
-    
+    const hook = idea.hook || `What if everything you knew about ${title} was wrong?`
+    const intro = `${hook} In the next few minutes, we're going to uncover something most people never hear about. And by the end, you'll understand why this changes everything.`
+    const main = `Here's what actually happened. ${idea.summary || title} isn't what it seems on the surface. The real story starts with a single moment that nobody expected. What followed was a chain of events that would reshape everything. The details matter here. Every piece fits together in a way that makes sense only when you see the full picture. And the most surprising part? It was hiding in plain sight the whole time.`
+    const end = `So now you know. ${title} is more than just a story — it's a reminder that things aren't always what they appear to be. If this made you think differently, drop a comment below. And if you want more videos like this, subscribe.`
+
     const parts: ScriptPart[] = [
-      {
-        part: 1,
-        timecode: '0:00 - 0:30',
-        type: 'intro',
-        content: hook,
-        visual: `Opening scene about ${idea.title}`,
-        audio: hook,
-        tone: 'engaging',
-        durationSeconds: 30,
-      },
-      {
-        part: 2,
-        timecode: '0:30 - ' + formatTime(duration * 60 - 30),
-        type: 'main',
-        content: body,
-        visual: `Main content about ${idea.title}`,
-        audio: body,
-        tone: 'informative',
-        durationSeconds: duration * 60 - 30,
-      },
-      {
-        part: 3,
-        timecode: formatTime(duration * 60 - 30) + ' - ' + formatTime(duration * 60),
-        type: 'conclusion',
-        content: `Thank you for watching. If you enjoyed this video about ${idea.title}, please like and subscribe.`,
-        visual: 'Closing scene with call to action',
-        audio: `Thank you for watching. If you enjoyed this video about ${idea.title}, please like and subscribe.`,
-        tone: 'friendly',
-        durationSeconds: 30,
-      },
+      { part: 1, timecode: '0:00 - 0:25', type: 'intro', content: 'Hook and promise', visual: `Dramatic opening about ${title}`, audio: intro, tone: 'mysterious', durationSeconds: 25 },
+      { part: 2, timecode: '0:25 - ' + formatTime(duration * 60 - 20), type: 'main', content: 'Main story', visual: `Key scene from ${title}`, audio: main, tone: 'engaging', durationSeconds: duration * 60 - 45 },
+      { part: 3, timecode: formatTime(duration * 60 - 20) + ' - ' + formatTime(duration * 60), type: 'outro', content: 'Conclusion', visual: 'Closing shot', audio: end, tone: 'reflective', durationSeconds: 20 },
     ];
 
     return {
-      title: idea.title,
+      title,
       hook,
       structure: parts,
-      metadata: {
-        totalDuration: `${duration}:00 (taxminiy)`,
-        wordCount: countWords(hook + body),
-        estimatedWordsPerMinute: wpm,
-        tone: 'engaging',
-        difficulty: 'Easy',
-        productionTips: ['Use engaging visuals', 'Add background music', 'Include captions'],
-      },
+      metadata: { totalDuration: `${duration}:00`, wordCount: countWords(intro + main + end), estimatedWordsPerMinute: wpm, tone: 'engaging', difficulty: 'Easy', productionTips: ['Fast cuts', 'Background music', 'Text overlays'] },
     };
   }
 
   prepareScript(raw: unknown, wpm = 156): Script {
-    if (!raw || typeof raw !== 'object') throw new Error('Invalid script: missing script');
+    if (!raw || typeof raw !== 'object') throw new Error('Invalid script');
     const script = raw as Record<string, any>;
-    if (typeof script.title !== 'string' || !script.title.trim()) throw new Error('Invalid script: missing title');
-    if (!Array.isArray(script.structure) || script.structure.length === 0) throw new Error('Invalid script: missing structure');
-    if (script.structure.length > 30) throw new Error('Ssenariy qismlari juda ko\u2018p; matn kesilmadi.');
+    if (typeof script.title !== 'string' || !script.title.trim()) throw new Error('Missing title');
+    if (!Array.isArray(script.structure) || script.structure.length === 0) throw new Error('Missing structure');
+    
     const validParts: ScriptPart[] = [];
     let elapsed = 0;
     for (const part of script.structure) {
-      if (!part || typeof part !== 'object' || typeof part.audio !== 'string' || !part.audio.trim()) continue;
+      if (!part?.audio?.trim()) continue;
       const narration = part.audio.trim();
-      if (narration.length > 10000) throw new Error('Ssenariy qismi juda uzun; matn kesilmadi.');
       const seconds = estimateSeconds(narration, wpm);
-      const timecode = `${formatTime(elapsed)} - ${formatTime(elapsed + seconds)}`;
-      elapsed += seconds;
       validParts.push({
-        part: validParts.length + 1, timecode,
-        type: typeof part.type === 'string' ? part.type.slice(0, 80) : `chapter_${validParts.length + 1}`,
-        content: typeof part.content === 'string' ? part.content.slice(0, 2000) : '',
-        visual: typeof part.visual === 'string' ? part.visual.slice(0, 2000) : '',
-        audio: narration, tone: typeof part.tone === 'string' ? part.tone.slice(0, 100) : '',
+        part: validParts.length + 1,
+        timecode: `${formatTime(elapsed)} - ${formatTime(elapsed + seconds)}`,
+        type: part.type || `part_${validParts.length + 1}`,
+        content: part.content || '',
+        visual: part.visual || '',
+        audio: narration,
+        tone: part.tone || 'engaging',
         durationSeconds: seconds,
       });
+      elapsed += seconds;
     }
-    if (!validParts.length) throw new Error('Invalid script: no narration');
-    const narrationWords = validParts.reduce((sum, part) => sum + countWords(part.audio), 0);
-    const meta = script.metadata && typeof script.metadata === 'object' ? script.metadata : {};
-    const difficulty = ['Easy', 'Medium', 'Hard'].includes(meta.difficulty) ? meta.difficulty : 'Medium';
+    if (!validParts.length) throw new Error('No narration');
+    
     return {
       title: script.title.trim().slice(0, 300),
-      hook: typeof script.hook === 'string' ? script.hook.slice(0, 1000) : '',
+      hook: script.hook || validParts[0].audio.slice(0, 200),
       structure: validParts,
       metadata: {
-        totalDuration: `${formatTime(elapsed)} (taxminiy)`, wordCount: narrationWords,
+        totalDuration: formatTime(elapsed),
+        wordCount: validParts.reduce((s, p) => s + countWords(p.audio), 0),
         estimatedWordsPerMinute: wpm,
-        tone: typeof meta.tone === 'string' ? meta.tone.slice(0, 100) : '', difficulty,
-        productionTips: Array.isArray(meta.productionTips) ? meta.productionTips.filter((v: unknown) => typeof v === 'string').slice(0, 10) : [],
+        tone: script.metadata?.tone || 'engaging',
+        difficulty: 'Medium',
+        productionTips: [],
       },
     };
   }
