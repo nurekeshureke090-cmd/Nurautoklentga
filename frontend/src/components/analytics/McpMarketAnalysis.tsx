@@ -25,11 +25,30 @@ export default function McpMarketAnalysis() {
   const [busy,setBusy]=useState(false);
   const [stage,setStage]=useState('');
   const [error,setError]=useState('');
+  const [ideaError,setIdeaError]=useState('');
   const active=useRef(false);
+
+  const generateIdea = async (current: PartialResult) => {
+    if (!current.analysis) return;
+    setIdeaError('');
+    setStage('G\u2018oya tayyorlanmoqda...');
+    try {
+      const ideas = await videoIdeasApi.generate(current.market.research, current.analysis.analysis);
+      const idea = ideas.topIdeas?.[0] || ideas.ideas?.[0];
+      if (idea) {
+        setData({...current, idea, ideaOptions: ideas});
+        setStage('Tayyor.');
+      } else {
+        setIdeaError('AI g\u2018oya qaytarmadi. Qayta urinib ko\u2018ring.');
+      }
+    } catch (e) {
+      setIdeaError(e instanceof Error ? e.message : 'G\u2018oya yaratilmadi.');
+    }
+  };
 
   const run=async()=>{
     if (active.current) return;
-    active.current=true; setBusy(true); setError(''); setData(null); setPreviewVideos([]);
+    active.current=true; setBusy(true); setError(''); setIdeaError(''); setData(null); setPreviewVideos([]);
     try {
       setStage('Videolar qidirilmoqda...');
       setSearching(true);
@@ -50,14 +69,7 @@ export default function McpMarketAnalysis() {
       current = {...current, analysis};
       setData(current);
 
-      setStage('G\u2018oya tayyorlanmoqda...');
-      const ideas = await videoIdeasApi.generate(market.research, analysis.analysis);
-      const idea = ideas.topIdeas?.[0] || ideas.ideas?.[0];
-      if (idea) {
-        current = {...current, idea, ideaOptions: ideas};
-        setData(current);
-      }
-      setStage('Tayyor.');
+      await generateIdea(current);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Xato yuz berdi.');
     } finally {
@@ -90,6 +102,7 @@ export default function McpMarketAnalysis() {
     {stage && <p className="text-sm text-yellow-300">{stage}</p>}
     <MarketVideoGrid videos={previewVideos} searching={searching}/>
     {data?.analysis && <div className="rounded-lg border border-white/10 p-4"><h3 className="font-bold text-white">Trendlar</h3><p className="mt-2 text-sm text-gray-300">{data.analysis.analysis.trendSummary || data.analysis.analysis.marketSummary}</p>{data.analysis.analysis.trendingTopics && <ul className="mt-2 list-disc pl-5 text-sm text-gray-300">{data.analysis.analysis.trendingTopics.map((t,i)=><li key={i}>{t}</li>)}</ul>}</div>}
+    {ideaError && <div className="rounded-lg border border-red-400/30 bg-red-400/5 p-4"><p className="text-sm text-red-300">{ideaError}</p><button type="button" onClick={()=>data && void generateIdea(data)} disabled={busy} className="mt-2 text-sm text-yellow-300 underline">Qayta urinish</button></div>}
     {data?.idea && <div className="rounded-lg border border-yellow-400/30 bg-yellow-400/5 p-4"><h3 className="font-bold text-yellow-200">G\u2018oya</h3><p className="mt-2 text-lg font-semibold text-white">{data.idea.title}</p><p className="mt-1 text-sm text-gray-300">{data.idea.summary}</p><button type="button" onClick={()=>void transfer()} disabled={busy} className="mt-4 rounded-lg bg-yellow-400 px-5 py-2 text-sm font-bold text-black">Studio\u2018ga o\u2018tkazish</button></div>}
   </section>;
 }
