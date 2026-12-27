@@ -97,7 +97,7 @@ async function requestyGenerate(
           'content-type': 'application/json',
           authorization: `Bearer ${apiKey}`,
         },
-        signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
+        signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
         body: JSON.stringify({
           model,
           messages: [
