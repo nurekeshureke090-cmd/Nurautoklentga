@@ -18,7 +18,7 @@ export class AnalysisService {
   }> {
     const startTime = Date.now();
 
-    logger.info('Starting AI analysis for niche:', {
+    logger.info('Starting AI trend analysis for niche:', {
       niche: nicheLabel(research.niche),
       videoCount: research.videoCount,
       competitorCount: research.competitors.length,
@@ -34,14 +34,14 @@ export class AnalysisService {
       userPrompt,
       {
         temperature: 0.3,
-        maxOutputTokens: 3072,
+        maxOutputTokens: 2800,
         topP: 0.9,
         ...(visualInputs.length ? { images: visualInputs.map(item => ({ mimeType: item.mimeType, data: item.data })) } : {}),
         retryRateLimit: false,
         pollinationsPrompt: {
-          systemPrompt: 'Analyze YouTube research evidence carefully. Return only complete JSON.',
+          systemPrompt: 'Analyze YouTube trends in the given niche. Return only complete JSON.',
           userPrompt: this.buildFreePrompt(research),
-          maxOutputTokens: 1100,
+          maxOutputTokens: 1000,
         },
       }
     );
@@ -62,7 +62,7 @@ export class AnalysisService {
       model: 'gemini-2.5-flash',
     };
 
-    logger.info('AI analysis completed:', {
+    logger.info('AI trend analysis completed:', {
       niche: nicheLabel(research.niche),
       confidence: response.confidence,
       responseTime,
@@ -96,7 +96,7 @@ export class AnalysisService {
     mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
     data: string;
   }>> {
-    const samples = (research.visualSamples ?? []).slice(0, 3);
+    const samples = (research.visualSamples ?? []).slice(0, 2);
     const loaded = await Promise.all(samples.map(async sample => {
       try {
         const url = new URL(sample.thumbnail);
@@ -124,80 +124,58 @@ export class AnalysisService {
   }
 
   private buildFreePrompt(research: ResearchResult): string {
-    const videos = research.videos.slice(0, 40).map(v =>
-      '- ' + v.title.slice(0, 100) + ' (' + v.viewCount + ' views; ' + v.channelTitle + ')'
+    const videos = research.videos.slice(0, 35).map(v =>
+      '- ' + v.title.slice(0, 90) + ' (' + v.viewCount + ' views; ' + v.channelTitle + ')'
     ).join('\n');
-    const transcripts = (research.videoTranscripts ?? []).slice(0, 3).map(t =>
-      'Video: ' + (t.title || t.videoId) + '\n' + (t.text || '').slice(0, 800)
-    ).join('\n\n');
     return [
-      'Analyze this YouTube research for the niche: ' + nicheLabel(research.niche),
-      'Focus on sub-niche patterns, hooks, and content gaps specific to this niche.',
-      'Videos (top 40):',
+      'Identify current trends in the niche: ' + nicheLabel(research.niche),
+      'Look for rising topics, new hooks, and emerging patterns in recent videos.',
+      'Videos:',
       videos,
-      'Captions (up to 3):',
-      transcripts || 'None.',
-      'Return concise valid JSON only: {"marketSummary":"","successfulPatterns":[""],"avoidPatterns":[""],"contentGaps":[""],"recommendedDirection":"","audienceProfile":"","confidence":0}'
+      'Return JSON: {"trendSummary":"","trendingTopics":[""],"emergingPatterns":[""],"recommendedDirection":"","confidence":0}'
     ].join('\n\n');
   }
 
   private buildSystemPrompt(): string {
-    return `You are a Senior YouTube Content Strategist specializing in niche and sub-niche analysis.
+    return `You are a YouTube Trend Analyst specializing in niche monitoring.
 
-Analyze the supplied data strictly within the given niche. Identify:
-- Successful patterns and hooks in this specific niche
-- Content gaps and underserved sub-topics
-- What to avoid
-- Strategic direction for a new channel in this niche
+Your task is to identify current and emerging trends within the given niche based on the supplied videos.
+
+Focus on:
+- Topics that appear frequently in recent high-view videos
+- New title/hook patterns that are performing well
+- Emerging sub-topics or angles
+- What a new channel should make next based on these trends
 
 Return ONLY valid JSON:
 {
-  "marketSummary": "Brief niche-focused market summary",
-  "successfulPatterns": ["Pattern 1", "Pattern 2"],
-  "avoidPatterns": ["Pattern 1", "Pattern 2"],
-  "contentGaps": ["Gap 1", "Gap 2"],
-  "recommendedDirection": "Clear strategic recommendation for this niche",
-  "audienceProfile": "Audience description",
-  "confidence": 85
+  "trendSummary": "Short summary of current trends in this niche",
+  "trendingTopics": ["Topic 1", "Topic 2", "Topic 3"],
+  "emergingPatterns": ["Pattern 1", "Pattern 2"],
+  "recommendedDirection": "What to make next based on the trends",
+  "confidence": 80
 }
 
-Be specific to the niche. Do not invent private metrics. Answer in Uzbek.`;
+Be specific. Answer in Uzbek. Do not invent data.`;
   }
 
   private buildUserPrompt(research: ResearchResult, visualLabels: string[] = [], visualInputsAvailable = false): string {
-    const topVideos = research.videos.slice(0, 40).map(v =>
-      '- "' + v.title.slice(0, 100) + '" (' + v.viewCount + ' views; ' + v.channelTitle + ')'
+    const topVideos = research.videos.slice(0, 35).map(v =>
+      '- "' + v.title.slice(0, 90) + '" (' + v.viewCount + ' views; ' + v.channelTitle + ')'
     ).join('\n');
-    const transcripts = (research.videoTranscripts ?? []).slice(0, 3).map(t =>
-      'Video: ' + (t.title || t.videoId) + '\n' + (t.text || '').slice(0, 1200)
-    ).join('\n\n');
-    const competitorSummary = research.competitors.slice(0, 8).map(channel =>
-      channel.channelName + ': avg ' + channel.averageViews + ' views (' + channel.totalVideos + ' videos)'
-    ).join('\n');
-    const keywords = research.keywords.slice(0, 10).map(k =>
-      '"' + k.keyword + '" (' + k.percentage + '%)'
-    ).join(', ');
     const nicheName = nicheLabel(research.niche);
 
     return [
-      'NICHE / SUB-NICHE: ' + nicheName,
-      'LANGUAGE: ' + research.language,
-      'SAMPLE SIZE: ' + research.videoCount + ' videos from ' + research.competitors.length + ' channels',
+      'NICHE: ' + nicheName,
+      'SAMPLE: ' + research.videoCount + ' videos from ' + research.competitors.length + ' channels',
       'AVERAGE VIEWS: ' + research.averageViews.toLocaleString(),
-      'TOP KEYWORDS: ' + keywords,
       '',
-      'COMPETITOR CHANNELS:',
-      competitorSummary,
-      '',
-      'TOP VIDEOS (most relevant 40):',
+      'RECENT / TOP VIDEOS:',
       topVideos,
       '',
-      'CAPTIONS (up to 3 representative videos):',
-      transcripts || 'No captions available.',
+      visualInputsAvailable ? 'THUMBNAILS: ' + visualLabels.join(', ') : '',
       '',
-      visualInputsAvailable ? 'THUMBNAIL SAMPLES ATTACHED: ' + visualLabels.join(', ') : 'No thumbnail images attached.',
-      '',
-      'Analyze specifically for the "' + nicheName + '" niche. Focus on sub-niche opportunities, successful hooks, and content gaps within this niche. Return only the JSON structure requested.'
+      'Identify the current trends, rising topics, and emerging patterns specifically for the "' + nicheName + '" niche. What should a channel make next based on these trends?'
     ].join('\n');
   }
 }
