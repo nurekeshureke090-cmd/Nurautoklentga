@@ -61,36 +61,31 @@ export class ScriptService {
     
     const hook = idea.hook || `What if everything you knew about ${title} was wrong?`
     
-    const paragraphs = [
-      `${hook} In the next ${duration} minutes, we're going to uncover something most people never hear about.`,
-      `The story starts in a place you wouldn't expect. What happened next changed everything.`,
-      `Here's the part that nobody talks about. The details reveal a pattern that was hiding in plain sight.`,
-      `But there's more. The real turning point came when nobody was watching.`,
-      `This is where it gets interesting. The consequences of that moment are still felt today.`,
-      `And the most surprising part? It was all connected from the very beginning.`,
-      `So what does this mean for us? The answer might change how you see ${title} forever.`,
-      `If this made you think differently, let me know in the comments. And subscribe for more stories like this.`,
+    const baseParagraphs = [
+      `${hook} In the next few minutes, we will explore a story that changed history.`,
+      `The beginning was simple. No one expected what would happen next.`,
+      `A single decision set everything in motion. The consequences would last for decades.`,
+      `What followed was a chain of events that reshaped the world.`,
+      `The key turning point came when the situation seemed impossible.`,
+      `Against all odds, a solution emerged from an unexpected place.`,
+      `The impact of these events can still be seen today.`,
+      `This is why ${title} remains one of the most important stories ever told.`,
     ];
     
-    const wordsPerPart = Math.ceil(targetWords / paragraphs.length);
-    const expandedParts = paragraphs.map(p => {
-      if (countWords(p) >= wordsPerPart) return p;
-      const filler = ` The evidence shows a clear pattern. Each piece of information adds to the bigger picture. What seemed random at first now makes perfect sense.`;
-      let result = p;
-      while (countWords(result) < wordsPerPart) {
-        result += filler;
-      }
-      return result;
+    const wordsPerPart = Math.ceil(targetWords / baseParagraphs.length);
+    const expandedParts = baseParagraphs.map(p => {
+      if (countWords(p) >= wordsPerPart * 0.8) return p;
+      return p + ` The details of this moment reveal a deeper truth about human nature and the choices we make when facing the unknown.`;
     });
 
     const parts: ScriptPart[] = expandedParts.map((audio, i) => ({
       part: i + 1,
-      timecode: `${formatTime(i * (duration * 60 / expandedParts.length))} - ${formatTime((i + 1) * (duration * 60 / expandedParts.length))}`,
-      type: i === 0 ? 'intro' : i === expandedParts.length - 1 ? 'outro' : 'main',
-      content: audio.slice(0, 100),
-      visual: `Scene ${i + 1} about ${title}`,
+      timecode: `${formatTime(Math.floor(i * duration * 60 / expandedParts.length))} - ${formatTime(Math.floor((i + 1) * duration * 60 / expandedParts.length))}`,
+      type: i === 0 ? 'intro' : i === expandedParts.length - 1 ? 'outro' : 'chapter',
+      content: audio.slice(0, 150),
+      visual: `Historical scene related to ${title}`,
       audio,
-      tone: 'engaging',
+      tone: 'documentary',
       durationSeconds: Math.round(duration * 60 / expandedParts.length),
     }));
 
@@ -102,7 +97,7 @@ export class ScriptService {
         totalDuration: `${duration}:00`,
         wordCount: parts.reduce((s, p) => s + countWords(p.audio), 0),
         estimatedWordsPerMinute: wpm,
-        tone: 'engaging',
+        tone: 'documentary',
         difficulty: 'Easy',
         productionTips: [],
       },
@@ -128,7 +123,7 @@ export class ScriptService {
         content: part.content || '',
         visual: part.visual || '',
         audio: narration,
-        tone: part.tone || 'engaging',
+        tone: part.tone || 'documentary',
         durationSeconds: seconds,
       });
       elapsed += seconds;
@@ -143,7 +138,7 @@ export class ScriptService {
         totalDuration: formatTime(elapsed),
         wordCount: validParts.reduce((s, p) => s + countWords(p.audio), 0),
         estimatedWordsPerMinute: wpm,
-        tone: 'engaging',
+        tone: 'documentary',
         difficulty: 'Medium',
         productionTips: [],
       },
