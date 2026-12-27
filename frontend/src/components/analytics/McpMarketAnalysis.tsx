@@ -82,7 +82,14 @@ export default function McpMarketAnalysis() {
     setBusy(true);
     try {
       const voice={language:'en' as const, voice:defaultGeminiVoiceId(data.niche), rate:0, pitch:0, volume:0};
-      const work=studioWorkFromMarket(crypto.randomUUID(), voice, defaultFlowStyleForNiche(data.niche), data.niche, data.market.research, data.analysis, undefined, {days:data.days}, data.ideaOptions);
+      const evidence = {
+        days: data.days,
+        publishedAfter: data.market.publishedAfter,
+        publishedBefore: data.market.publishedBefore,
+        channelCount: data.market.channels.length,
+        averageChannelViews: data.market.averageChannelViews,
+      };
+      const work=studioWorkFromMarket(crypto.randomUUID(), voice, defaultFlowStyleForNiche(data.niche), data.niche, data.market.research, data.analysis, data.idea, evidence, data.ideaOptions);
       await saveStudioWork(work);
       router.push(`/dashboard/studio?work=${encodeURIComponent(work.id)}`);
     } catch (e) {
