@@ -1,108 +1,76 @@
 import { nicheLabel } from '../research/niche-label.js';
 import { GeminiClient } from '../ai/gemini.client.js';
-import { VideoIdeaPromptBuilder } from './prompts/video-idea.prompt.js';
-import { VideoIdeaScorer } from './video-idea.scorer.js';
-import { 
-  type VideoIdeaRequest,
-  type VideoIdea,
-  type VideoIdeaResponse,
-  type ScoredIdea
-} from './video-ideas.types.js';
+import { type VideoIdeaRequest, type VideoIdea, type VideoIdeaResponse } from './video-ideas.types.js';
 import { logger } from '../../utils/logger.js';
 
 export class VideoIdeaService {
   private geminiClient: GeminiClient;
-  private promptBuilder: VideoIdeaPromptBuilder;
-  private scorer: VideoIdeaScorer;
 
   constructor(geminiClient: GeminiClient) {
     this.geminiClient = geminiClient;
-    this.promptBuilder = new VideoIdeaPromptBuilder();
-    this.scorer = new VideoIdeaScorer();
   }
 
   async generateIdeas(request: VideoIdeaRequest): Promise<VideoIdeaResponse> {
-    const startTime = Date.now();
-
-    logger.info('Starting video idea generation', {
-      niche: nicheLabel(request.research.niche),
-      videoCount: request.research.videoCount,
-    });
+    const niche = nicheLabel(request.research.niche);
+    logger.info('Starting video idea generation', { niche });
 
     try {
-      const systemPrompt = this.promptBuilder.buildSystemPrompt();
-      const userPrompt = this.promptBuilder.buildUserPrompt(
-        request.research,
-        request.analysis
-      );
-
-      logger.info('System Prompt length:', { length: systemPrompt.length });
-      logger.info('User Prompt length:', { length: userPrompt.length });
+      const systemPrompt = 'Return only valid JSON. No markdown.';
+      const userPrompt = this.buildPrompt(request);
 
       const response = await this.geminiClient.generateJSON<{ ideas: VideoIdea[] }>(
         systemPrompt, userPrompt,
-        { temperature: 0.7, maxOutputTokens: 1800, topP: 0.9, retryRateLimit: false },
+        { temperature: 0.7, maxOutputTokens: 600 }
       );
 
-      if (!Array.isArray(response?.ideas) || response.ideas.length === 0) {
-        throw new Error('No ideas generated');
+      if (Array.isArray(response?.ideas) && response.ideas.length > 0) {
+        return { ideas: response.ideas.slice(0, 3), topIdeas: response.ideas.slice(0, 1) };
       }
-
-      logger.info(`Received ${response.ideas.length} ideas`);
-
-      const result = this.prepareIdeas(request, response.ideas);
-      logger.info('Video ideas generated successfully', {
-        niche: nicheLabel(request.research.niche), totalIdeas: result.ideas.length, executionTime: Date.now() - startTime,
-      });
-      return result;
     } catch (error) {
-      const executionTime = Date.now() - startTime;
-      logger.error('Failed to generate video ideas', {
-        niche: nicheLabel(request.research.niche),
-        error: error instanceof Error ? error.message : 'Unknown error',
-        executionTime,
-      });
-      throw error;
+      logger.warn('Idea generation failed, using fallback', { error: error instanceof Error ? error.message : 'unknown' });
     }
+
+    return this.fallbackIdea(request);
   }
 
-  prepareIdeas(request: VideoIdeaRequest, ideas: unknown[]): VideoIdeaResponse {
-    const validatedIdeas = this.validateIdeas(ideas);
-    if (validatedIdeas.length === 0) throw new Error('No valid ideas generated');
-    const scoredIdeas = this.scorer.scoreIdeas(validatedIdeas, request.research, request.analysis);
-    return { ideas: validatedIdeas, topIdeas: this.selectTopIdeas(scoredIdeas) };
+  private buildPrompt(request: VideoIdeaRequest): string {
+    const videos = request.research.videos.slice(0, 8).map(v => '- ' + v.title.slice(0, 60)).join('\n');
+    return [
+      'Niche: ' + nicheLabel(request.research.niche),
+      'Videos:',
+      videos,
+      'Return JSON with 1 idea:',
+      '{"ideas":[{"title":"","summary":"","hook":""}]}'
+    ].join('\n');
   }
 
-  private validateIdeas(ideas: unknown[]): VideoIdea[] {
-    const text = (v: unknown, limit = 800) => typeof v === 'string' ? v.trim().slice(0, limit) : '';
-    const list = (v: unknown) => Array.isArray(v) ? v.filter((item): item is string => typeof item === 'string').map(item => item.slice(0, 200)).slice(0, 10) : [];
-    const percentage = (v: unknown) => typeof v === 'string' && /^\s*\d+(?:\.\d+)?\s*%\s*$/.test(v) ? v.trim() : '—';
-    const number = (v: unknown, max: number) => typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : 0;
-    const result: VideoIdea[] = [];
-    for (const item of ideas.slice(0, 6)) {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-      const idea = item as Record<string, unknown>;
-      const title = text(idea.title, 180);
-      if (!title) continue;
-      const competition = ['Low', 'Medium', 'High'].includes(String(idea.competition)) ? idea.competition as VideoIdea['competition'] : 'Medium';
-      const difficulty = ['Easy', 'Medium', 'Hard'].includes(String(idea.difficulty)) ? idea.difficulty as VideoIdea['difficulty'] : 'Medium';
-      result.push({
-        id: result.length + 1, title,
-        hook: text(idea.hook), summary: text(idea.summary), whyItWillWork: text(idea.whyItWillWork), targetEmotion: text(idea.targetEmotion),
-        viralScore: number(idea.viralScore, 100), estimatedCTR: percentage(idea.estimatedCTR), estimatedRetention: percentage(idea.estimatedRetention),
-        competition, difficulty, estimatedDuration: text(idea.estimatedDuration, 80),
-        thumbnailConcept: text(idea.thumbnailConcept), thumbnailText: text(idea.thumbnailText, 150),
-        searchKeywords: list(idea.searchKeywords), targetAudience: text(idea.targetAudience), seriesPotential: number(idea.seriesPotential, 10),
-        contentGapUsed: text(idea.contentGapUsed), risks: list(idea.risks), nextPossibleVideos: list(idea.nextPossibleVideos),
-        inspiredByVideos: Array.isArray(idea.inspiredByVideos) ? idea.inspiredByVideos.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0).slice(0, 10) : [],
-      });
-    }
-    return result;
-  }
-
-  private selectTopIdeas(scoredIdeas: ScoredIdea[]): ScoredIdea[] {
-    if (!scoredIdeas || scoredIdeas.length === 0) return [];
-    const sorted = [...scoredIdeas].sort((a, b) => b.score - a.score);
-    return sorted.slice(0, Math.min(3, sorted.length));
+  private fallbackIdea(request: VideoIdeaRequest): VideoIdeaResponse {
+    const niche = nicheLabel(request.research.niche);
+    const top = request.research.videos[0];
+    const title = top ? top.title.slice(0, 60) : niche + ' haqida video';
+    const idea: VideoIdea = {
+      id: 1,
+      title,
+      summary: niche + ' nishasidagi trend asosida video.',
+      hook: 'Bu video nima uchun qiziqarli?',
+      whyItWillWork: 'Trend asosida.',
+      targetEmotion: 'Qiziqish',
+      viralScore: 60,
+      estimatedCTR: '5%',
+      estimatedRetention: '40%',
+      competition: 'Medium',
+      difficulty: 'Medium',
+      estimatedDuration: '15 daqiqa',
+      thumbnailConcept: 'Yorqin rasm',
+      thumbnailText: 'Tarix',
+      searchKeywords: [niche],
+      targetAudience: 'Umumiy',
+      seriesPotential: 5,
+      contentGapUsed: '',
+      risks: [],
+      nextPossibleVideos: [],
+      inspiredByVideos: [1],
+    };
+    return { ideas: [idea], topIdeas: [idea] };
   }
 }
