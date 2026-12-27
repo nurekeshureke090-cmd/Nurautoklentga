@@ -40,29 +40,16 @@ export class ScriptService {
         userPrompt,
         {
           temperature: 0.7,
-          // 12-16 qismli, 10-15 daqiqalik skript ~4000+ so'z bo'ladi — 8192 token kam
-          maxOutputTokens: 32768,
+          maxOutputTokens: 4096,
           topP: 0.9,
-          retryRateLimit: false,
-          pollinationsPrompt: {
-            systemPrompt: 'You are a YouTube scriptwriter. Return only spoken narration in plain text.',
-            userPrompt: this.promptBuilder.buildFreePrompt(request.idea, request.research, request.analysis, request.durationMinutes, request.language) + sectionDirective(request.section) + qualityRepairDirective(request.qualityRepair),
-            maxOutputTokens: request.section ? Math.min(6000, Math.max(900, request.section.targetWords * 3 + 200)) : request.durationMinutes ? Math.min(6000, Math.max(900, Math.ceil(request.durationMinutes * 300 + 200))) : 900,
-            plainText: true,
-          },
+          timeoutMs: 55000,
         }
       );
 
-      let validatedScript: Script;
+      const parsed = this.geminiClient.parseJSON<{ script: Script }>(response);
+      if (!parsed.script) throw new Error('Failed to generate script');
       const wpm = isAnimationNiche(request.research.niche) ? 120 : 156;
-      if (response.provider === 'pollinations') {
-        validatedScript = this.prepareNarration(request.idea, response.text, wpm);
-      } else {
-        const parsed = this.geminiClient.parseJSON<{ script: Script }>(response);
-        if ((parsed as { insufficientEvidence?: boolean }).insufficientEvidence) throw new Error('WIKIPEDIA_INSUFFICIENT_EVIDENCE');
-        if (!parsed.script) throw new Error('Failed to generate script');
-        validatedScript = this.prepareScript(parsed.script, wpm);
-      }
+      const validatedScript = this.prepareScript(parsed.script, wpm);
 
       const executionTime = Date.now() - startTime;
 
@@ -84,47 +71,12 @@ export class ScriptService {
     }
   }
 
-  prepareNarration(idea: ScriptRequest['idea'], input: unknown, wpm = 156): Script {
-    if (typeof input !== 'string' || input.length > 30000) throw new Error('Invalid script: missing narration');
-    const narration = input.trim();
-    if (/INSUFFICIENT_WIKIPEDIA_EVIDENCE/i.test(narration)) throw new Error('WIKIPEDIA_INSUFFICIENT_EVIDENCE');
-    if (countWords(narration) < 30 || /^[{[]/.test(narration) || /^(?:i(?:'|’)m sorry|i cannot|i can(?:'|’)t|as an ai)/i.test(narration)) {
-      throw new Error('Invalid script: no usable narration');
-    }
-    const paragraphs = narration.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
-    // Keep every paragraph: the old slice(0, 20) silently dropped endings.
-    // Group many short paragraphs and split exceptionally long blocks before
-    // prepareScript's per-part size limit, without cutting ordinary words.
-    const batch = Math.max(1, Math.ceil(paragraphs.length / 20));
-    const parts: string[] = [];
-    for (let i = 0; i < paragraphs.length; i += batch) {
-      let block = paragraphs.slice(i, i + batch).join('\n\n');
-      while (block.length > 9000) {
-        const at = block.lastIndexOf(' ', 9000);
-        const cut = at > 4500 ? at : 9000;
-        parts.push(block.slice(0, cut).trim()); block = block.slice(cut).trim();
-      }
-      if (block) parts.push(block);
-    }
-    return this.prepareScript({
-      title: idea.title,
-      hook: typeof idea.hook === 'string' ? idea.hook : '',
-      structure: parts.map((audio, index) => {
-        const content = audio.split(/(?<=[.!?])\s/)[0].slice(0, 300);
-        return {
-          type: index === 0 ? 'intro' : index === parts.length - 1 ? 'conclusion' : `story_${index}`,
-          content, visual: `Illustration inspired by this narration: ${content}`, audio, tone: '',
-        };
-      }),
-    }, wpm);
-  }
-
   prepareScript(raw: unknown, wpm = 156): Script {
     if (!raw || typeof raw !== 'object') throw new Error('Invalid script: missing script');
     const script = raw as Record<string, any>;
     if (typeof script.title !== 'string' || !script.title.trim()) throw new Error('Invalid script: missing title');
     if (!Array.isArray(script.structure) || script.structure.length === 0) throw new Error('Invalid script: missing structure');
-    if (script.structure.length > 30) throw new Error('Ssenariy qismlari juda ko‘p; matn kesilmadi.');
+    if (script.structure.length > 30) throw new Error('Ssenariy qismlari juda ko\u2018p; matn kesilmadi.');
     const validParts: ScriptPart[] = [];
     let elapsed = 0;
     for (const part of script.structure) {
@@ -149,7 +101,6 @@ export class ScriptService {
     const difficulty = ['Easy', 'Medium', 'Hard'].includes(meta.difficulty) ? meta.difficulty : 'Medium';
     return {
       title: script.title.trim().slice(0, 300),
-      ...(Array.isArray(script.factCheck ?? script.fact_check) ? { factCheck: (script.factCheck ?? script.fact_check).filter((v: unknown): v is string => typeof v === 'string').map((v: string) => v.slice(0,500)).slice(0,40) } : {}),
       hook: typeof script.hook === 'string' ? script.hook.slice(0, 1000) : '',
       structure: validParts,
       metadata: {
@@ -160,15 +111,12 @@ export class ScriptService {
       },
     };
   }
-
 }
 
-/** Narration so'zlarini sanash */
 function countWords(text: string): number {
   return text.split(/\s+/).filter(Boolean).length;
 }
 
-/** Estimate duration from the selected niche’s nominal spoken word rate. */
 function estimateSeconds(text: string, wpm = 156): number {
   return Math.max(1, Math.round(countWords(text) / (wpm / 60)));
 }
