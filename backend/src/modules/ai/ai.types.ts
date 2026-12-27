@@ -12,6 +12,9 @@ export interface AIAnalysisResponse {
   viralKeywords?: string[];
   hookPatterns?: string[];
   videoIdeas?: string[];
+  trendingTopics?: string[];
+  emergingPatterns?: string[];
+  trendSummary?: string;
 }
 
 export interface AnalysisMetrics {
