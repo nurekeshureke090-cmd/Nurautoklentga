@@ -105,7 +105,7 @@ async function requestyGenerate(
             { role: 'user', content: userPrompt },
           ],
           temperature: options.temperature ?? config.temperature ?? 0.7,
-          max_tokens: options.maxOutputTokens ?? config.maxOutputTokens ?? 4096,
+          max_tokens: options.maxOutputTokens ?? config.maxOutputTokens ?? 8192,
           top_p: options.topP ?? config.topP ?? 0.95,
         }),
       });
@@ -130,17 +130,27 @@ async function requestyGenerate(
       }
 
       const json = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
+        choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
         usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
       };
       
       const text = json.choices?.[0]?.message?.content ?? '';
+      const finishReason = json.choices?.[0]?.finish_reason ?? '';
       
       if (!text) {
         lastError = `Model "${model}" bo'sh javob qaytardi`;
         logger.warn(lastError);
         if (i < modelsList.length - 1) continue;
         throw new Error(lastError);
+      }
+
+      // Javob to'liq emas - max_tokens limitiga yetgan, keyingi modelni sinash
+      if (finishReason === 'length') {
+        lastError = `Model "${model}" javobni o'rtada to'xtatdi (token limit: ${json.usage?.completion_tokens ?? '?'})`;
+        logger.warn(`Requesty model "${model}" finish_reason=length — to'liqroq javob uchun keyingisi sinaladi`);
+        if (i < modelsList.length - 1) continue;
+        // Oxirgi model bo'lsa ham, to'liqsiz javobni qaytaramiz (parse qilishga urinish)
+        logger.warn('Oxirgi model ham length finish_reason qaytardi — to\'liqsiz javobni qaytaramiz');
       }
 
       logger.info(`Requesty muvaffaqiyatli: model="${model}", attempt=${i + 1}/${modelsList.length}, tokens=${json.usage?.total_tokens ?? 0}`);
