@@ -36,21 +36,19 @@ export class VideoIdeaService {
         request.analysis
       );
 
-      // 🔥 Prompt ni logga chiqaramiz
       logger.info('System Prompt length:', { length: systemPrompt.length });
       logger.info('User Prompt length:', { length: userPrompt.length });
 
-      // A second generation can outlive the serverless deadline and incur a second charge.
       const response = await this.geminiClient.generateJSON<{ ideas: VideoIdea[] }>(
         systemPrompt, userPrompt,
-        { temperature: 0.7, maxOutputTokens: 4096, topP: 0.9, retryRateLimit: false },
+        { temperature: 0.7, maxOutputTokens: 1800, topP: 0.9, retryRateLimit: false },
       );
 
       if (!Array.isArray(response?.ideas) || response.ideas.length === 0) {
         throw new Error('No ideas generated');
       }
 
-      logger.info(`Received ${response.ideas.length} ideas from Gemini`);
+      logger.info(`Received ${response.ideas.length} ideas`);
 
       const result = this.prepareIdeas(request, response.ideas);
       logger.info('Video ideas generated successfully', {
@@ -76,51 +74,34 @@ export class VideoIdeaService {
   }
 
   private validateIdeas(ideas: unknown[]): VideoIdea[] {
-    const text = (v: unknown, limit = 1000) => typeof v === 'string' ? v.trim().slice(0, limit) : '';
-    const list = (v: unknown) => Array.isArray(v) ? v.filter((item): item is string => typeof item === 'string').map(item => item.slice(0, 300)).slice(0, 15) : [];
+    const text = (v: unknown, limit = 800) => typeof v === 'string' ? v.trim().slice(0, limit) : '';
+    const list = (v: unknown) => Array.isArray(v) ? v.filter((item): item is string => typeof item === 'string').map(item => item.slice(0, 200)).slice(0, 10) : [];
     const percentage = (v: unknown) => typeof v === 'string' && /^\s*\d+(?:\.\d+)?\s*%\s*$/.test(v) ? v.trim() : '—';
     const number = (v: unknown, max: number) => typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, v)) : 0;
     const result: VideoIdea[] = [];
-    for (const item of ideas.slice(0, 10)) {
+    for (const item of ideas.slice(0, 6)) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
       const idea = item as Record<string, unknown>;
-      const title = text(idea.title, 200);
+      const title = text(idea.title, 180);
       if (!title) continue;
       const competition = ['Low', 'Medium', 'High'].includes(String(idea.competition)) ? idea.competition as VideoIdea['competition'] : 'Medium';
       const difficulty = ['Easy', 'Medium', 'Hard'].includes(String(idea.difficulty)) ? idea.difficulty as VideoIdea['difficulty'] : 'Medium';
-      const lifecycle = idea.topicLifecycle === 'Hype' || idea.topicLifecycle === 'Evergreen' ? idea.topicLifecycle : undefined;
-      const monetizationRisk = idea.monetizationRisk === 'Low' || idea.monetizationRisk === 'Medium' || idea.monetizationRisk === 'High' ? idea.monetizationRisk : undefined;
       result.push({
         id: result.length + 1, title,
         hook: text(idea.hook), summary: text(idea.summary), whyItWillWork: text(idea.whyItWillWork), targetEmotion: text(idea.targetEmotion),
         viralScore: number(idea.viralScore, 100), estimatedCTR: percentage(idea.estimatedCTR), estimatedRetention: percentage(idea.estimatedRetention),
-        competition, difficulty, estimatedDuration: text(idea.estimatedDuration, 100),
-        thumbnailConcept: text(idea.thumbnailConcept), thumbnailText: text(idea.thumbnailText, 200),
+        competition, difficulty, estimatedDuration: text(idea.estimatedDuration, 80),
+        thumbnailConcept: text(idea.thumbnailConcept), thumbnailText: text(idea.thumbnailText, 150),
         searchKeywords: list(idea.searchKeywords), targetAudience: text(idea.targetAudience), seriesPotential: number(idea.seriesPotential, 10),
         contentGapUsed: text(idea.contentGapUsed), risks: list(idea.risks), nextPossibleVideos: list(idea.nextPossibleVideos),
-        inspiredByVideos: Array.isArray(idea.inspiredByVideos) ? idea.inspiredByVideos.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0).slice(0, 20) : [],
-        patternUsed: text(idea.patternUsed), competitorWeakness: text(idea.competitorWeakness),
-        ...(text(idea.robloxGame, 120) ? { robloxGame: text(idea.robloxGame, 120) } : {}),
-        ...(list(idea.recordingPlan).length ? { recordingPlan: list(idea.recordingPlan).slice(0, 8) } : {}),
-        ...(text(idea.direction, 120) ? { direction: text(idea.direction, 120) } : {}),
-        ...(text(idea.niche, 160) ? { niche: text(idea.niche, 160) } : {}),
-        ...(text(idea.subniche, 200) ? { subniche: text(idea.subniche, 200) } : {}),
-        ...(text(idea.formatType, 200) ? { formatType: text(idea.formatType, 200) } : {}),
-        ...(lifecycle ? { topicLifecycle: lifecycle } : {}),
-        ...(monetizationRisk ? { monetizationRisk } : {}),
-        ...(text(idea.riskNote, 300) ? { riskNote: text(idea.riskNote, 300) } : {}),
-        ...(list(idea.validationChecklist).length ? { validationChecklist: list(idea.validationChecklist).slice(0, 6) } : {}),
-        ...(text(idea.rpmEstimateNote, 300) ? { rpmEstimateNote: text(idea.rpmEstimateNote, 300) } : {}),
-        ...(list(idea.crossNicheTwists).length ? { crossNicheTwists: list(idea.crossNicheTwists).slice(0, 4) } : {}),
+        inspiredByVideos: Array.isArray(idea.inspiredByVideos) ? idea.inspiredByVideos.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0).slice(0, 10) : [],
       });
     }
     return result;
   }
 
   private selectTopIdeas(scoredIdeas: ScoredIdea[]): ScoredIdea[] {
-    if (!scoredIdeas || scoredIdeas.length === 0) {
-      return [];
-    }
+    if (!scoredIdeas || scoredIdeas.length === 0) return [];
     const sorted = [...scoredIdeas].sort((a, b) => b.score - a.score);
     return sorted.slice(0, Math.min(3, sorted.length));
   }
