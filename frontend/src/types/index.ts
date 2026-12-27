@@ -171,7 +171,7 @@ export interface NicheInsights {
   medianEngagementRate: number;
 }
 
-// AI Analysis
+// AI Analysis (trend-focused)
 export interface AIAnalysis {
   marketSummary: string;
   successfulPatterns: string[];
@@ -180,6 +180,9 @@ export interface AIAnalysis {
   recommendedDirection: string;
   audienceProfile: string;
   confidence: number;
+  trendingTopics?: string[];
+  emergingPatterns?: string[];
+  trendSummary?: string;
 }
 
 export interface AnalysisMetrics {
