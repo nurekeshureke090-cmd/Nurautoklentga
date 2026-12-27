@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { aiApi, videoIdeasApi } from '@/lib/api';
 import { streamCompetitorResearch, type YouTubeProvider, type CompetitorAnalysis, type MarketVideoPreview } from '@/lib/youtube/marketing-mcp';
 import MarketVideoGrid from './MarketVideoGrid';
-import type { AIAnalysisResponse, ResearchResult, VideoIdea, VideoIdeasResponse } from '@/types';
+import type { AIAnalysisResponse, VideoIdea, VideoIdeasResponse } from '@/types';
 import { defaultGeminiVoiceId } from '@/lib/gemini-tts';
 import { defaultFlowStyleForNiche } from '@/lib/flow-extension';
 import { studioWorkFromMarket, saveStudioWork } from '@/lib/unified-studio';
@@ -19,7 +19,7 @@ export default function McpMarketAnalysis() {
   const [days,setDays]=useState(30);
   const [duration,setDuration]=useState<Duration>('medium');
   const [data,setData]=useState<PartialResult|null>(null);
-  const [provider,setProvider]=useState<YouTubeProvider>('free');
+  const [provider]=useState<YouTubeProvider>('free');
   const [previewVideos,setPreviewVideos]=useState<MarketVideoPreview[]>([]);
   const [searching,setSearching]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -31,17 +31,18 @@ export default function McpMarketAnalysis() {
     if (active.current) return;
     active.current=true; setBusy(true); setError(''); setData(null); setPreviewVideos([]);
     try {
-      setStage('Kanallar va videolar qidirilmoqda...');
+      setStage('Videolar qidirilmoqda...');
       setSearching(true);
-      const market=await streamCompetitorResearch(niche,days, update => {
-        setPreviewVideos(existing => {
-          const items = new Map(existing.map(v => [v.videoId, v]));
-          for (const v of update.videos) items.set(v.videoId, v);
-          return Array.from(items.values()).slice(0,60);
+      const market=await streamCompetitorResearch(niche, days, update => {
+        setPreviewVideos(prev => {
+          const map = new Map(prev.map(v => [v.videoId, v]));
+          for (const v of update.videos) map.set(v.videoId, v);
+          return Array.from(map.values()).slice(0, 80);
         });
+        setStage(`Topilmoqda: ${update.completed}/${update.total}`);
       }, undefined, duration, provider);
       setSearching(false);
-      let current: PartialResult = {provider,niche,days,duration,market};
+      let current: PartialResult = {provider, niche, days, duration, market};
       setData(current);
 
       setStage('Trendlar tahlil qilinmoqda...');
@@ -87,7 +88,7 @@ export default function McpMarketAnalysis() {
     <button type="button" disabled={busy} onClick={()=>void run()} className="rounded-lg bg-yellow-400 px-5 py-2.5 text-sm font-bold text-black">{busy ? 'Ishlayapti...' : 'Tahlilni boshlash'}</button>
     {error && <p className="text-sm text-red-400">{error}</p>}
     {stage && <p className="text-sm text-yellow-300">{stage}</p>}
-    {(previewVideos.length > 0 || searching) && <MarketVideoGrid videos={previewVideos} searching={searching}/>}
+    <MarketVideoGrid videos={previewVideos} searching={searching}/>
     {data?.analysis && <div className="rounded-lg border border-white/10 p-4"><h3 className="font-bold text-white">Trendlar</h3><p className="mt-2 text-sm text-gray-300">{data.analysis.analysis.trendSummary || data.analysis.analysis.marketSummary}</p>{data.analysis.analysis.trendingTopics && <ul className="mt-2 list-disc pl-5 text-sm text-gray-300">{data.analysis.analysis.trendingTopics.map((t,i)=><li key={i}>{t}</li>)}</ul>}</div>}
     {data?.idea && <div className="rounded-lg border border-yellow-400/30 bg-yellow-400/5 p-4"><h3 className="font-bold text-yellow-200">G\u2018oya</h3><p className="mt-2 text-lg font-semibold text-white">{data.idea.title}</p><p className="mt-1 text-sm text-gray-300">{data.idea.summary}</p><button type="button" onClick={()=>void transfer()} disabled={busy} className="mt-4 rounded-lg bg-yellow-400 px-5 py-2 text-sm font-bold text-black">Studio\u2018ga o\u2018tkazish</button></div>}
   </section>;
