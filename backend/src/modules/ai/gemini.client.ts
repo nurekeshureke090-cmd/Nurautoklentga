@@ -97,7 +97,7 @@ async function requestyGenerate(
           'content-type': 'application/json',
           authorization: `Bearer ${apiKey}`,
         },
-        signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
+        signal: AbortSignal.timeout(options.timeoutMs ?? 30_000),
         body: JSON.stringify({
           model,
           messages: [
@@ -155,22 +155,32 @@ async function requestyGenerate(
       };
       
     } catch (err) {
-      if (isProviderTimeout(err)) throw new AIProviderTimeout();
-      
       lastError = err instanceof Error ? err.message : String(err);
       
-      // Oxirgi model bo'lsa, xatoni yuqoriga tashlash
-      if (i === modelsList.length - 1) {
-        if (lastError.includes("ulanib bo'lmadi") || lastError.includes('fetch failed')) {
-          throw new Error(
-            `Requesty.ai'ga ulanib bo'lmadi (${lastError}). Internet/firewall yoki FREE_AI_KEY ni tekshiring.`,
-          );
+      const isTimeout = isProviderTimeout(err) || 
+        lastError.includes('AbortError') || 
+        lastError.includes('TimeoutError') ||
+        lastError.includes('timed out') ||
+        lastError.includes('timeout');
+
+      // Timeout yoki boshqa xato - keyingi modelni sinab ko'ramiz
+      if (i < modelsList.length - 1) {
+        if (isTimeout) {
+          logger.warn(`Requesty model "${model}" timeout (${Math.round((options.timeoutMs ?? 120_000)/1000)}s) — keyingisi sinaladi`);
+        } else {
+          logger.warn(`Requesty model "${model}" xato berdi — keyingisi sinaladi`, { error: lastError });
         }
-        throw new Error(`Requesty.ai ishlamadi: ${lastError}`);
+        continue;
       }
       
-      // Keyingi modelni sinab ko'ramiz
-      logger.warn(`Requesty model "${model}" xato berdi — keyingisi sinaladi`, { error: lastError });
+      // Oxirgi model ham ishlamadi
+      if (isTimeout) {
+        throw new Error(`Barcha ${modelsList.length} ta model timeout berdi. Internet ulanishini yoki Requesty.ai holatini tekshiring.`);
+      }
+      if (lastError.includes("ulanib bo'lmadi") || lastError.includes('fetch failed')) {
+        throw new Error(`Requesty.ai'ga ulanib bo'lmadi (${lastError}). Internet/firewall yoki FREE_AI_KEY ni tekshiring.`);
+      }
+      throw new Error(`Requesty.ai ishlamadi: ${lastError}`);
     }
   }
 
