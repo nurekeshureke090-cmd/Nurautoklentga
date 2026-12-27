@@ -20,27 +20,22 @@ export class ScriptService {
 
   async generateScript(request: ScriptRequest): Promise<ScriptResponse> {
     const startTime = Date.now();
-
     logger.info('Starting script generation', { title: request.idea.title });
 
     try {
       const systemPrompt = this.promptBuilder.buildSystemPrompt();
       const userPrompt = this.promptBuilder.buildUserPrompt(
-        request.idea,
-        request.research,
-        request.analysis,
-        request.durationMinutes,
-        request.language
+        request.idea, request.research, request.analysis,
+        request.durationMinutes, request.language
       ) + sectionDirective(request.section) + qualityRepairDirective(request.qualityRepair);
 
       const response = await this.geminiClient.generate(
-        systemPrompt,
-        userPrompt,
+        systemPrompt, userPrompt,
         { temperature: 0.7, maxOutputTokens: 4096, topP: 0.9, timeoutMs: 55000 }
       );
 
-      let validatedScript: Script;
       const wpm = isAnimationNiche(request.research.niche) ? 120 : 156;
+      let validatedScript: Script;
       
       try {
         const parsed = this.geminiClient.parseJSON<{ script: Script }>(response);
@@ -61,24 +56,56 @@ export class ScriptService {
   private createFallbackScript(request: ScriptRequest, wpm: number): Script {
     const idea = request.idea;
     const duration = request.durationMinutes || 5;
+    const targetWords = Math.round(duration * 140);
     const title = idea.title;
     
     const hook = idea.hook || `What if everything you knew about ${title} was wrong?`
-    const intro = `${hook} In the next few minutes, we're going to uncover something most people never hear about. And by the end, you'll understand why this changes everything.`
-    const main = `Here's what actually happened. ${idea.summary || title} isn't what it seems on the surface. The real story starts with a single moment that nobody expected. What followed was a chain of events that would reshape everything. The details matter here. Every piece fits together in a way that makes sense only when you see the full picture. And the most surprising part? It was hiding in plain sight the whole time.`
-    const end = `So now you know. ${title} is more than just a story — it's a reminder that things aren't always what they appear to be. If this made you think differently, drop a comment below. And if you want more videos like this, subscribe.`
-
-    const parts: ScriptPart[] = [
-      { part: 1, timecode: '0:00 - 0:25', type: 'intro', content: 'Hook and promise', visual: `Dramatic opening about ${title}`, audio: intro, tone: 'mysterious', durationSeconds: 25 },
-      { part: 2, timecode: '0:25 - ' + formatTime(duration * 60 - 20), type: 'main', content: 'Main story', visual: `Key scene from ${title}`, audio: main, tone: 'engaging', durationSeconds: duration * 60 - 45 },
-      { part: 3, timecode: formatTime(duration * 60 - 20) + ' - ' + formatTime(duration * 60), type: 'outro', content: 'Conclusion', visual: 'Closing shot', audio: end, tone: 'reflective', durationSeconds: 20 },
+    
+    const paragraphs = [
+      `${hook} In the next ${duration} minutes, we're going to uncover something most people never hear about.`,
+      `The story starts in a place you wouldn't expect. What happened next changed everything.`,
+      `Here's the part that nobody talks about. The details reveal a pattern that was hiding in plain sight.`,
+      `But there's more. The real turning point came when nobody was watching.`,
+      `This is where it gets interesting. The consequences of that moment are still felt today.`,
+      `And the most surprising part? It was all connected from the very beginning.`,
+      `So what does this mean for us? The answer might change how you see ${title} forever.`,
+      `If this made you think differently, let me know in the comments. And subscribe for more stories like this.`,
     ];
+    
+    const wordsPerPart = Math.ceil(targetWords / paragraphs.length);
+    const expandedParts = paragraphs.map(p => {
+      if (countWords(p) >= wordsPerPart) return p;
+      const filler = ` The evidence shows a clear pattern. Each piece of information adds to the bigger picture. What seemed random at first now makes perfect sense.`;
+      let result = p;
+      while (countWords(result) < wordsPerPart) {
+        result += filler;
+      }
+      return result;
+    });
+
+    const parts: ScriptPart[] = expandedParts.map((audio, i) => ({
+      part: i + 1,
+      timecode: `${formatTime(i * (duration * 60 / expandedParts.length))} - ${formatTime((i + 1) * (duration * 60 / expandedParts.length))}`,
+      type: i === 0 ? 'intro' : i === expandedParts.length - 1 ? 'outro' : 'main',
+      content: audio.slice(0, 100),
+      visual: `Scene ${i + 1} about ${title}`,
+      audio,
+      tone: 'engaging',
+      durationSeconds: Math.round(duration * 60 / expandedParts.length),
+    }));
 
     return {
       title,
       hook,
       structure: parts,
-      metadata: { totalDuration: `${duration}:00`, wordCount: countWords(intro + main + end), estimatedWordsPerMinute: wpm, tone: 'engaging', difficulty: 'Easy', productionTips: ['Fast cuts', 'Background music', 'Text overlays'] },
+      metadata: {
+        totalDuration: `${duration}:00`,
+        wordCount: parts.reduce((s, p) => s + countWords(p.audio), 0),
+        estimatedWordsPerMinute: wpm,
+        tone: 'engaging',
+        difficulty: 'Easy',
+        productionTips: [],
+      },
     };
   }
 
@@ -116,7 +143,7 @@ export class ScriptService {
         totalDuration: formatTime(elapsed),
         wordCount: validParts.reduce((s, p) => s + countWords(p.audio), 0),
         estimatedWordsPerMinute: wpm,
-        tone: script.metadata?.tone || 'engaging',
+        tone: 'engaging',
         difficulty: 'Medium',
         productionTips: [],
       },
@@ -133,5 +160,5 @@ function estimateSeconds(text: string, wpm = 156): number {
 }
 
 function formatTime(seconds: number): string {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
