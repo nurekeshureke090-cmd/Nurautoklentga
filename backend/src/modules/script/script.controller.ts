@@ -20,10 +20,72 @@ const geminiClient = new GeminiClient({
 const scriptService = new ScriptService(geminiClient);
 const settingsService = new SettingsService();
 
+function finite(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+/** Saved studio work is often missing fields the schema requires. Fill them instead of rejecting the script. */
+function sanitizeScriptRequest(body: unknown): unknown {
+  const source = body && typeof body === 'object' ? body as Record<string, unknown> : {};
+  const research = source.research && typeof source.research === 'object' ? source.research as Record<string, unknown> : {};
+  const videos = (Array.isArray(research.videos) ? research.videos : []).slice(0, 280).map((item) => {
+    const video = item && typeof item === 'object' ? item as Record<string, unknown> : {};
+    return { ...video, title: String(video.title ?? '').slice(0, 1000), viewCount: finite(video.viewCount) };
+  }).filter((video) => video.title);
+  const competitors = (Array.isArray(research.competitors) ? research.competitors : []).slice(0, 100).map((item) => {
+    const row = item && typeof item === 'object' ? item as Record<string, unknown> : {};
+    return { ...row, channelName: String(row.channelName ?? 'channel').slice(0, 300), averageViews: finite(row.averageViews), uploadFrequency: String(row.uploadFrequency ?? 'unknown').slice(0, 200) };
+  });
+  const manual = videos.length === 0;
+  const idea = source.idea && typeof source.idea === 'object' ? source.idea as Record<string, unknown> : {};
+  const analysis = source.analysis && typeof source.analysis === 'object' && !Array.isArray(source.analysis) ? source.analysis : {};
+  const minutes = Number(source.durationMinutes);
+  const languages: Record<string, string> = { en: 'en', english: 'en', uz: 'uz', ru: 'ru', es: 'es' };
+  const language = languages[String(source.language ?? '').toLowerCase()];
+  const nextResearch: Record<string, unknown> = {
+    ...research,
+    niche: String(research.niche ?? 'history').slice(0, 300) || 'history',
+    language: String(research.language ?? 'en').slice(0, 40),
+    videoCount: manual ? 0 : (finite(research.videoCount) || videos.length),
+    averageViews: finite(research.averageViews),
+    videos,
+    competitors,
+  };
+  if (manual) nextResearch.manualTopic = true;
+  else delete nextResearch.manualTopic;
+  return {
+    ...source,
+    idea: { ...idea, title: String(idea.title ?? '').slice(0, 300) },
+    analysis,
+    research: nextResearch,
+    ...(Number.isFinite(minutes) ? { durationMinutes: Math.min(20, Math.max(1, minutes)) } : {}),
+    ...(language ? { language } : {}),
+  };
+}
+
+function parseScriptRequest(body: unknown) {
+  const first = ScriptRequestSchema.safeParse(body);
+  if (first.success) return first.data;
+  let cleaned = sanitizeScriptRequest(body);
+  let second = ScriptRequestSchema.safeParse(cleaned);
+  const blockedBySource = !second.success && second.error.issues.some((issue) => issue.path.includes('wikipedia') || issue.path.includes('wikinews'));
+  if (blockedBySource) {
+    const research = { ...(cleaned as { research: Record<string, unknown> }).research };
+    delete research.wikipedia;
+    delete research.wikinews;
+    cleaned = { ...(cleaned as Record<string, unknown>), research };
+    second = ScriptRequestSchema.safeParse(cleaned);
+  }
+  if (second.success) return second.data;
+  logger.warn('Script request rejected', { issues: second.error.issues.slice(0, 4).map((issue) => `${issue.path.join('.')}: ${issue.message}`) });
+  throw second.error;
+}
+
 export class ScriptController {
   prepareScript: RequestHandler = async (req, res): Promise<void> => {
     try {
-      const data = ScriptRequestSchema.parse(req.body);
+      const data = parseScriptRequest(req.body);
       const wpm = isAnimationNiche(data.research.niche) ? 120 : 156;
       const script = typeof req.body.narration === 'string'
         ? scriptService.prepareNarration(data.idea as unknown as ScriptRequest['idea'], req.body.narration, wpm)
@@ -49,7 +111,7 @@ export class ScriptController {
         return;
       }
 
-      const validatedData = ScriptRequestSchema.parse(req.body);
+      const validatedData = parseScriptRequest(req.body);
 
       if (!validatedData.idea) {
         res.status(400).json({

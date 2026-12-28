@@ -853,7 +853,7 @@ export const scriptApi = {
         await options?.onSection?.([...sections]);
       } catch (error) {
         const detail = error instanceof Error ? error.message : 'Xizmat javob bermadi.';
-        throw new Error(`${i + 1}/${plan.length}-qism tayyorlanmadi: ${detail} ${options?.onSection ? 'Oldingi saqlangan qismlar saqlanadi.' : 'Tayyorlangan qismlar bu rejimda saqlanmagan.'} Qayta urinishdan avval xizmat hisobi va xarajatini tekshiring.`);
+        throw new Error(`${i + 1}/${plan.length}-qism tayyorlanmadi: ${detail} ${options?.onSection ? 'Oldingi saqlangan qismlar saqlanadi.' : 'Tayyorlangan qismlar bu rejimda saqlanmagan.'}`);
       }
     }
     options?.onProgress?.(plan.length, plan.length);

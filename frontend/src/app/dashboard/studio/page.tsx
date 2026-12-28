@@ -326,7 +326,7 @@ export default function UnifiedStudioPage() {
         const { wikinews: priorNews, wikipedia: _priorWiki, ...researchWithoutSources } = current.research!;
         const sourceResearch = current.niche !== 'vault_verse' ? current.research! : sourceIdeaMatches && priorNews ? { ...researchWithoutSources, wikinews: priorNews } : researchWithoutSources;
         const baseResearch = material ? { ...sourceResearch, niche: '2D Animation', vaultDirection: { thesis: (current.vaultThesis ?? '').trim().slice(0,500), ...material } } : sourceResearch;
-        const scriptResearch = wikipedia ? { ...baseResearch, wikipedia } : baseResearch;
+        const scriptResearch = compactResearch(wikipedia ? { ...baseResearch, wikipedia } : baseResearch);
         const signature = JSON.stringify({ idea: current.idea, research: scriptResearch, analysis: current.analysis!.analysis, minutes: current.durationMinutes, language: current.voice.language });
         const draft = current.scriptDraft;
         if (draft && draft.signature !== signature) throw new Error('Sozlamalar o‘zgargan. Avvalgi qisman ssenariy saqlanadi; yangi sozlamalar uchun yangi ish yarating.');

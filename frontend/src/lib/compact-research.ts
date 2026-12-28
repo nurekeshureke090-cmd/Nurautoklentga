@@ -20,11 +20,12 @@ export function compactResearch(research: ResearchResult): ResearchResult {
     && research.sampling.channelCount >= 1 && research.sampling.channelCount <= 35
     ? research.sampling
     : undefined;
+  const manual = videos.length === 0;
   return {
-    niche: String(research.niche ?? '').slice(0, 200),
+    niche: String(research.niche ?? '').slice(0, 200) || 'history',
     source: research.source,
     language: String(research.language ?? 'en').slice(0, 40),
-    videoCount: Number(research.videoCount) || videos.length,
+    videoCount: manual ? 0 : (Number(research.videoCount) || videos.length),
     averageViews: Number(research.averageViews) || 0,
     averageLikes: Number(research.averageLikes) || 0,
     averageComments: Number(research.averageComments) || 0,
@@ -49,6 +50,10 @@ export function compactResearch(research: ResearchResult): ResearchResult {
     })),
     videos,
     generatedAt: research.generatedAt || new Date().toISOString(),
+    ...(manual ? { manualTopic: true as const } : {}),
+    ...(research.wikipedia ? { wikipedia: research.wikipedia } : {}),
+    ...(research.wikinews ? { wikinews: research.wikinews } : {}),
+    ...(research.vaultDirection ? { vaultDirection: research.vaultDirection } : {}),
     ...(sampling ? { sampling } : {}),
   } as ResearchResult;
 }
