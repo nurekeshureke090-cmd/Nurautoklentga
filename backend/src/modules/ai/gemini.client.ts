@@ -82,6 +82,7 @@ async function requestyGenerate(
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${apiKey}`,
+          'ngrok-skip-browser-warning': '1',
         },
         signal: AbortSignal.timeout(options.timeoutMs ?? 90_000),
         body: JSON.stringify({
@@ -129,7 +130,7 @@ async function requestyGenerate(
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
       if (i < modelsList.length - 1) continue;
-      throw new Error(`Requesty.ai ishlamadi: ${lastError}`);
+      throw new Error(`AI ishlamadi: ${lastError}`);
     }
   }
 
@@ -145,15 +146,18 @@ export class GeminiClient {
     const modelsEnv = (process.env.FREE_AI_MODELS ?? '').trim();
     const singleModel = (process.env.FREE_AI_MODEL ?? '').trim();
     
+    const isGateway = requestyUrl.length > 0 && requestyUrl !== 'requesty';
     const modelsList = modelsEnv
       ? modelsEnv.split(',').map((m: string) => m.trim()).filter((m: string) => m.length > 0)
       : singleModel
         ? [singleModel]
-        : ['openai/gpt-4o-mini'];
+        : [isGateway ? 'auto' : 'openai/gpt-4o-mini'];
+    if (isGateway && !modelsList.includes('auto')) modelsList.push('auto');
 
+    const base = (requestyUrl === 'requesty' || !requestyUrl ? 'https://router.requesty.ai/v1' : requestyUrl).replace(/\/$/, '');
     this.config = {
       apiKey: requestyKey,
-      baseUrl: requestyUrl === 'requesty' ? 'https://router.requesty.ai/v1' : requestyUrl || 'https://router.requesty.ai/v1',
+      baseUrl: base.endsWith('/v1') ? base : `${base}/v1`,
       models: modelsList,
       defaultModel: config.model || modelsList[0],
       temperature: config.temperature || 0.7,
