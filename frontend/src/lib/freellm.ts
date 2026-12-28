@@ -81,7 +81,7 @@ export async function freellmIdeas(research: ResearchResult, analysis: AIAnalysi
   const text = await freellmChat(`Create 3 original history-documentary YouTube ideas from these titles. Do not copy them. Titles 40-60 characters, concrete subject first. Match the language of the titles.\nNiche: ${researchNicheLabel(research.niche).slice(0, 120)}\nDirection: ${analysis.recommendedDirection.slice(0, 300)}\nVideos:\n${titles}\nReturn JSON only: {"ideas":[{"title":"","hook":"","summary":"","whyItWillWork":"","thumbnailConcept":"","thumbnailText":"","searchKeywords":[""]}]}`, 1600);
   const parsed = parseObject(text);
   const raw = Array.isArray(parsed.ideas) ? parsed.ideas : [];
-  const ideas: VideoIdea[] = raw.slice(0, 3).map((item, index) => {
+  const ideas: VideoIdea[] = raw.slice(0, 3).map((item, index): VideoIdea => {
     const row = item && typeof item === 'object' ? item as Record<string, unknown> : {};
     const title = typeof row.title === 'string' && row.title.trim() ? row.title.trim().slice(0, 90) : `Idea ${index + 1}`;
     const keywords = Array.isArray(row.searchKeywords) ? row.searchKeywords.filter((x): x is string => typeof x === 'string').slice(0, 6) : [];
