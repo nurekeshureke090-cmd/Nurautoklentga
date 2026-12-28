@@ -7,8 +7,8 @@ import { CompetitorIdeaInput, generateCompetitorIdea } from './competitor-idea.j
 import { GeminiClient, AIProviderTimeout } from '../ai/gemini.client.js';
 import { VideoIdeaSchema, type ResearchResult } from './video-ideas.types.js';
 import { logger } from '../../utils/logger.js';
-
 import { normalizeAnalysis } from '../ai/normalize-analysis.js';
+import { loadAudienceDirection } from '../youtube/channel-direction.service.js';
 
 const geminiClient = new GeminiClient({
   apiKey: process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || '',
@@ -105,10 +105,12 @@ export class VideoIdeaController {
         return;
       }
 
+      const userId = Number(user.id ?? user.userId);
+      const direction = Number.isInteger(userId) ? loadAudienceDirection(userId) : null;
       const result = await (selected ? new VideoIdeaService(clientForRequest(req, geminiClient)) : videoIdeaService).generateIdeas({
         research: validatedData.research as unknown as ResearchResult,
         analysis: normalizeAnalysis(validatedData.analysis),
-      });
+      }, direction?.tags ?? []);
 
       res.status(200).json({
         success: true,

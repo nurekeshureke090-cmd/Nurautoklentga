@@ -5,6 +5,7 @@
   type RequestHandler } from "express";
 import { YouTubeService } from "./youtube.service.js";
 import { hasTextAiKey } from '../ai/ai-keys.js';
+import { alignConnectedChannel } from "./channel-direction.service.js";
 import { YouTubeOAuth, frontendBase, youtubeRedirectUri } from "./youtube.oauth.js";
 import { ZodError } from "zod";
 import fs from "fs/promises";
@@ -148,6 +149,14 @@ export class YouTubeController {
         refresh_token: refreshToken,
         expires_in: tokens.expires_in,
       });
+      try {
+        await Promise.race([
+          alignConnectedChannel(userId),
+          new Promise((resolve) => setTimeout(resolve, 12000)),
+        ]);
+      } catch (error) {
+        logger.warn("Channel direction was not stored", { error: error instanceof Error ? error.message : "unknown" });
+      }
 
       logger.info(
         `YouTube connected successfully for user ${userId}: ${channelInfo.name}`,

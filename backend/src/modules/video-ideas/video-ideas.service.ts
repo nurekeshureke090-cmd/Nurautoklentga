@@ -10,16 +10,14 @@ export class VideoIdeaService {
     this.geminiClient = geminiClient;
   }
 
-  async generateIdeas(request: VideoIdeaRequest): Promise<VideoIdeaResponse> {
+  async generateIdeas(request: VideoIdeaRequest, audienceTags: string[] = []): Promise<VideoIdeaResponse> {
     const niche = nicheLabel(request.research.niche);
     logger.info('Starting video idea generation', { niche });
 
     try {
       const systemPrompt = 'Return only valid JSON. No markdown.';
-      const userPrompt = this.buildPrompt(request);
-
       const response = await this.geminiClient.generateJSON<{ ideas: VideoIdea[] }>(
-        systemPrompt, userPrompt,
+        systemPrompt, this.buildPrompt(request, audienceTags),
         { temperature: 0.7, maxOutputTokens: 600 }
       );
 
@@ -33,15 +31,17 @@ export class VideoIdeaService {
     return this.fallbackIdea(request);
   }
 
-  private buildPrompt(request: VideoIdeaRequest): string {
+  private buildPrompt(request: VideoIdeaRequest, audienceTags: string[] = []): string {
     const videos = request.research.videos.slice(0, 8).map(v => '- ' + v.title.slice(0, 60)).join('\n');
+    const direction = audienceTags.length ? 'Audience click-through direction, matched by tags topics and descriptions not titles: ' + audienceTags.slice(0, 8).join(', ') : '';
     return [
       'Niche: ' + nicheLabel(request.research.niche),
+      direction,
       'Videos:',
       videos,
-      'Return JSON with 1 idea:',
+      'Return JSON with 1 idea that follows the audience direction when it is present:',
       '{"ideas":[{"title":"","summary":"","hook":""}]}'
-    ].join('\n');
+    ].filter(Boolean).join('\n');
   }
 
   private fallbackIdea(request: VideoIdeaRequest): VideoIdeaResponse {

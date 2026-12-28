@@ -11,6 +11,7 @@ import { ScriptRequestSchema, WizardScriptSchema } from './script.types.js';
 import { generateWizardScript } from './wizard-script.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { logger } from '../../utils/logger.js';
+import { loadAudienceDirection } from '../youtube/channel-direction.service.js';
 
 const geminiClient = new GeminiClient({
   apiKey: process.env.GEMINI_API_KEY || process.env.GROQ_API_KEY || '',
@@ -112,6 +113,12 @@ export class ScriptController {
       }
 
       const validatedData = parseScriptRequest(req.body);
+      const userId = Number(user.id ?? user.userId);
+      const direction = Number.isInteger(userId) ? loadAudienceDirection(userId) : null;
+      if (direction?.tags?.length) {
+        const note = `Audience click-through direction: ${direction.tags.slice(0, 8).join(', ')}.`;
+        validatedData.analysis.recommendedDirection = [validatedData.analysis.recommendedDirection, note].filter(Boolean).join(' ');
+      }
 
       if (!validatedData.idea) {
         res.status(400).json({
