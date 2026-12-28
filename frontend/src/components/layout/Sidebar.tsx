@@ -34,6 +34,7 @@ import {
   PartyPopper,
   Gamepad2,
   Ghost,
+  Map,
 } from 'lucide-react';
 
 type CheckKey = 'youtube' | 'research' | 'analysis' | 'ideas' | 'script' | 'thumbnail' | 'voiceover' | 'image' | 'video' | 'upload';
@@ -106,6 +107,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
       title: t.montage,
       items: [
         { href: '/dashboard/montage', label: t.montage, icon: Clapperboard },
+        { href: '/dashboard/docu', label: 'Tarix montaj', icon: Map },
         { href: '/dashboard/video', label: 'Video generatsiya', icon: Film, checkKey: 'video' },
         { href: '/dashboard/upload', label: "YouTube'ga yuklash", icon: UploadCloud, checkKey: 'upload' },
       ],

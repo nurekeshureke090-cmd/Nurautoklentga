@@ -1,0 +1,299 @@
+import { useMemo } from "react";
+import { geoMercator, geoPath, type GeoPermissibleObjects } from "d3-geo";
+import { feature } from "topojson-client";
+import world from "world-atlas/countries-110m.json";
+import { BLOOD, OCHRE, OLIVE, PAPER, SEA, TERRA } from "@/lib/docu/palette";
+import type { MapPhase } from "@/lib/docu/beats";
+import type { MapTheme } from "@/lib/docu/films";
+
+const W = 960;
+const H = 540;
+
+type Country = { id: string; d: string; cx: number; cy: number };
+
+const EUROPE: GeoPermissibleObjects = {
+  type: "Feature",
+  properties: {},
+  geometry: {
+    type: "Polygon",
+    coordinates: [
+      [
+        [-11, 35],
+        [34, 35],
+        [34, 62],
+        [-11, 62],
+        [-11, 35],
+      ],
+    ],
+  },
+};
+
+function q(n: number) {
+  return Math.round(n * 10) / 10;
+}
+
+function quantizePath(d: string) {
+  return d.replace(/-?\d+\.?\d*(?:e[-+]?\d+)?/gi, (n) => String(q(Number(n))));
+}
+
+function buildBase() {
+  const fc = feature(
+    world as unknown as Parameters<typeof feature>[0],
+    world.objects.countries as unknown as Parameters<typeof feature>[1],
+  );
+  const projection = geoMercator().fitExtent(
+    [
+      [18, 16],
+      [W - 18, H - 22],
+    ],
+    EUROPE,
+  );
+  const path = geoPath(projection);
+  const features = "features" in fc ? fc.features : [];
+  const countries: Country[] = [];
+  for (const f of features) {
+    const raw = String((f as { id?: string | number }).id ?? "");
+    if (!raw) continue;
+    const id = raw.padStart(3, "0");
+    const d = path(f as GeoPermissibleObjects);
+    if (!d || !id) continue;
+    const [cx, cy] = path.centroid(f as GeoPermissibleObjects);
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) continue;
+    if (cx < -40 || cx > W + 40 || cy < -40 || cy > H + 40) continue;
+    countries.push({ id, d: quantizePath(d), cx: q(cx), cy: q(cy) });
+  }
+  const project = (lon: number, lat: number): [number, number] => {
+    const p = projection([lon, lat]) ?? [0, 0];
+    return [q(p[0]!), q(p[1]!)];
+  };
+  const line = (coords: [number, number][]) =>
+    coords.map((c, i) => `${i === 0 ? "M" : "L"}${project(c[0], c[1]).join(" ")}`).join(" ");
+  return { countries, project, line };
+}
+
+const GEO = buildBase();
+
+function tone(id: string, theme: MapTheme) {
+  if (theme.ochre.includes(id)) return { fill: OCHRE, delay: 0.05 };
+  if (theme.terra.includes(id)) return { fill: TERRA, delay: 0.28 };
+  if (theme.blood.includes(id)) return { fill: BLOOD, delay: 0.48 };
+  return { fill: OLIVE, delay: 0.62 };
+}
+
+function clamp01(n: number) {
+  return Math.max(0, Math.min(1, n));
+}
+
+function MiniFlag({ code }: { code: string }) {
+  if (code === "DE") {
+    return (
+      <g>
+        <rect width="18" height="4" fill="#141414" />
+        <rect y="4" width="18" height="4" fill={OCHRE} />
+        <rect y="8" width="18" height="4" fill={BLOOD} />
+      </g>
+    );
+  }
+  if (code === "FR") {
+    return (
+      <g>
+        <rect width="6" height="12" fill="#1e3a6e" />
+        <rect x="6" width="6" height="12" fill={PAPER} />
+        <rect x="12" width="6" height="12" fill="#8c2f2f" />
+      </g>
+    );
+  }
+  if (code === "UK") {
+    return (
+      <g>
+        <rect width="18" height="12" fill="#1c3f73" />
+        <rect x="7" width="4" height="12" fill={PAPER} />
+        <rect y="4" width="18" height="4" fill={PAPER} />
+        <rect x="8" width="2" height="12" fill="#8c2f2f" />
+        <rect y="5" width="18" height="2" fill="#8c2f2f" />
+      </g>
+    );
+  }
+  if (code === "AT") {
+    return (
+      <g>
+        <rect width="18" height="4" fill={BLOOD} />
+        <rect y="4" width="18" height="4" fill={PAPER} />
+        <rect y="8" width="18" height="4" fill={BLOOD} />
+      </g>
+    );
+  }
+  if (code === "VA") {
+    return (
+      <g>
+        <rect width="9" height="12" fill={OCHRE} />
+        <rect x="9" width="9" height="12" fill={PAPER} />
+      </g>
+    );
+  }
+  if (code === "BY") {
+    return (
+      <g>
+        <rect width="18" height="12" fill="#3a2758" />
+        <rect x="8" width="2" height="12" fill={OCHRE} />
+        <rect y="5" width="18" height="2" fill={OCHRE} />
+      </g>
+    );
+  }
+  if (code === "OT") {
+    return (
+      <g>
+        <rect width="18" height="12" fill={BLOOD} />
+        <circle cx="8" cy="6" r="3.2" fill={PAPER} />
+        <circle cx="9.2" cy="6" r="2.4" fill={BLOOD} />
+      </g>
+    );
+  }
+  return (
+    <g>
+      <rect width="18" height="4" fill={PAPER} />
+      <rect y="4" width="18" height="4" fill="#2a4f86" />
+      <rect y="8" width="18" height="4" fill={BLOOD} />
+    </g>
+  );
+}
+
+export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; theme: MapTheme }) {
+  const painted = phase !== "fill" || t > 0.92;
+  const scrollIn = phase === "scroll" ? clamp01(t * 1.4) : phase === "fill" || phase === "arrows" ? 0 : 1;
+  const arrows = phase === "arrows" || phase === "front" || phase === "pin" || phase === "losses" ? (phase === "arrows" ? t : 1) : 0;
+  const frontT = phase === "front" ? t : phase === "pin" || phase === "losses" ? 1 : 0;
+  const pinT = phase === "pin" || phase === "losses" ? (phase === "pin" ? t : 1) : 0;
+  const lossT = phase === "losses" ? t : 0;
+
+  const drawn = useMemo(() => {
+    const lineA = GEO.line(theme.lineA);
+    const lineB = GEO.line(theme.lineB);
+    const front = GEO.line(theme.front);
+    const pin = GEO.project(theme.pin[0], theme.pin[1]);
+    const markA = GEO.project(theme.markA[0], theme.markA[1]);
+    const markB = GEO.project(theme.markB[0], theme.markB[1]);
+    const labelA = GEO.project(theme.labelA[0], theme.labelA[1]);
+    const labelB = GEO.project(theme.labelB[0], theme.labelB[1]);
+    const soldiers = theme.front.map(([lon, lat]) => GEO.project(lon, lat));
+    const flags = theme.flags
+      .map((f) => {
+        const c = GEO.countries.find((x) => x.id === f.id.padStart(3, "0"));
+        return c ? { ...f, x: c.cx, y: c.cy } : null;
+      })
+      .filter((x): x is { id: string; code: string; x: number; y: number } => !!x);
+    return { lineA, lineB, front, pin, markA, markB, labelA, labelB, soldiers, flags };
+  }, [theme]);
+
+  const pinW = Math.max(108, theme.pinLabel.length * 7.2);
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full" role="img" aria-label={theme.treatyTitle}>
+      <rect width={W} height={H} fill={SEA} />
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 1.2 L 9 5 L 0 8.8 Z" fill={OCHRE} />
+        </marker>
+      </defs>
+      {GEO.countries.map((c) => {
+        const paint = tone(c.id, theme);
+        const reveal = painted ? 1 : clamp01((t - paint.delay) / 0.34);
+        return (
+          <path
+            key={c.id}
+            d={c.d}
+            fill={paint.fill}
+            fillOpacity={0.18 + reveal * 0.82}
+            stroke="#1a140f"
+            strokeWidth={0.6}
+          />
+        );
+      })}
+      {drawn.flags.map((f) => (
+        <g key={f.id} transform={`translate(${f.x - 9} ${f.y - 22})`} opacity={painted ? 0.95 : clamp01(t * 1.3)}>
+          <MiniFlag code={f.code} />
+        </g>
+      ))}
+      <path
+        d={drawn.lineA}
+        fill="none"
+        stroke={OCHRE}
+        strokeWidth={2.4}
+        markerEnd="url(#arrow)"
+        strokeDasharray="420"
+        strokeDashoffset={420 * (1 - arrows)}
+        opacity={arrows > 0 ? 1 : 0}
+      />
+      <path
+        d={drawn.lineB}
+        fill="none"
+        stroke={BLOOD}
+        strokeWidth={2.2}
+        markerEnd="url(#arrow)"
+        strokeDasharray="280"
+        strokeDashoffset={280 * (1 - arrows)}
+        opacity={arrows > 0 ? 1 : 0}
+      />
+      {arrows > 0.35 && (
+        <g fontFamily="Libre Baskerville, serif" fill={PAPER}>
+          <text x={drawn.labelA[0]} y={drawn.labelA[1]} fontSize="13">
+            {theme.lineALabel}
+          </text>
+          <text x={drawn.labelB[0]} y={drawn.labelB[1]} fontSize="13" fill="#e7c2b4">
+            {theme.lineBLabel}
+          </text>
+        </g>
+      )}
+      <path
+        d={drawn.front}
+        fill="none"
+        stroke={OCHRE}
+        strokeWidth={3}
+        strokeLinecap="round"
+        strokeDasharray="520"
+        strokeDashoffset={520 * (1 - frontT)}
+        opacity={frontT > 0 ? 0.95 : 0}
+      />
+      {frontT > 0.4 &&
+        drawn.soldiers.map((p, i) => (
+          <g key={i} transform={`translate(${p[0]} ${p[1]})`} opacity={frontT}>
+            <circle cy="-7" r="2.4" fill={PAPER} />
+            <path d="M-2.4 -4.5 h4.8 l1.2 8 h-7.2 z" fill={PAPER} />
+          </g>
+        ))}
+      <g transform={`translate(${drawn.pin[0]} ${drawn.pin[1]})`} opacity={pinT}>
+        <path d="M0 0 l-7 -16 a8 8 0 1 1 14 0 z" fill={BLOOD} />
+        <circle cy="-16" r="3" fill={PAPER} />
+        <g transform="translate(12 -28)" opacity={clamp01((pinT - 0.35) / 0.4)}>
+          <rect width={pinW} height="22" rx="2" fill={PAPER} />
+          <text x="8" y="15" fontFamily="Libre Baskerville, serif" fontSize="12" fill="#1a140f">
+            {theme.pinLabel}
+          </text>
+        </g>
+      </g>
+      <g opacity={scrollIn} transform={`translate(78 78) scale(${0.92 + scrollIn * 0.08})`}>
+        <rect width="280" height="92" rx="4" fill="#d7c4a2" stroke="#8a7048" />
+        <text x="18" y="28" fontFamily="Libre Baskerville, serif" fontSize="11" fill="#5c4630" letterSpacing="1.5">
+          {theme.treatyKicker}
+        </text>
+        <text x="18" y="54" fontFamily="Libre Baskerville, serif" fontSize="20" fill="#2a2118">
+          {theme.treatyTitle}
+        </text>
+        <text x="18" y="74" fontFamily="Libre Baskerville, serif" fontSize="12" fill="#5c4630">
+          {theme.treatyLine}
+        </text>
+      </g>
+      <g opacity={lossT} fontFamily="Libre Baskerville, serif" fill={PAPER}>
+        <text x={drawn.markA[0] - 10} y={drawn.markA[1] - 16} fontSize="15">
+          {theme.lossA}
+        </text>
+        <text x={drawn.markB[0] - 20} y={drawn.markB[1] + 28} fontSize="15">
+          {theme.lossB}
+        </text>
+      </g>
+      <text x="16" y={H - 12} fill="#9aa7b0" fontSize="10" fontFamily="Source Sans 3, sans-serif">
+        Natural Earth · world-atlas
+      </text>
+    </svg>
+  );
+}
