@@ -9,11 +9,10 @@ export const PLAN_KEY = 'nurauto_docu_plan';
 
 export type SlotRole = 'chapter' | 'map' | 'archive' | 'portrait' | 'polaroid' | 'card';
 
-const VISUAL_ROLES = ['archive', 'portrait', 'polaroid', 'map', 'card'] as const;
+const VISUAL_ROLES = ['archive', 'portrait', 'polaroid', 'archive', 'card'] as const;
 export type VisualRole = (typeof VISUAL_ROLES)[number];
 
 const ROLE_RE = /\[(archive|portrait|polaroid|map|card)\]/;
-const MAP_PHASES: MapPhase[] = ['fill', 'arrows', 'front', 'pin', 'scroll', 'losses'];
 
 export type DocuSlot = {
   id: string;
@@ -61,12 +60,12 @@ export function splitBeats(text: string, targetWords = 80): string[] {
 }
 
 function promptFor(role: VisualRole, title: string, beat: string): string {
-  const line = beat.slice(0, 180);
-  if (role === 'portrait') return `Full-body archival cutout of the main historical person in this moment, standing, plain dark background, no text, no watermark. Story: "${title}". Moment: ${line}`;
-  if (role === 'polaroid') return `Close archival photograph of the key person or object in this moment, full colour, no text, no watermark. Story: "${title}". Moment: ${line}`;
-  if (role === 'map') return `Muted historical map plate of the region in this moment, no labels, no watermark. A coded map will be drawn on top. Story: "${title}". Moment: ${line}`;
-  if (role === 'card') return `Archival photograph of the key object in this moment: a ship, document, weapon or building, 16:9, full colour, no text, no watermark. Story: "${title}". Moment: ${line}`;
-  return `Wide 16:9 archival photograph of the place or event in this moment, era-accurate, full colour, no text, no watermark. Story: "${title}". Moment: ${line}`;
+  const line = (beat.split(/[.!?]/)[0] ?? title).replace(/\s+/g, ' ').slice(0, 90);
+  const ban = 'Real colour photograph only. No map, no arrows, no diagram, no letters, no caption, no watermark.';
+  if (role === 'portrait') return `Full-body archival photograph of one historical person, standing, plain dark background. ${ban} Story: "${title}". Subject: ${line}`;
+  if (role === 'polaroid') return `Close archival photograph of one person or object, plain background. ${ban} Story: "${title}". Subject: ${line}`;
+  if (role === 'card') return `Archival photograph of one object: a ship, document, weapon or building, 16:9. ${ban} Story: "${title}". Subject: ${line}`;
+  return `Wide 16:9 archival photograph of a real place or event, era-accurate. ${ban} Story: "${title}". Subject: ${line}`;
 }
 
 export type HistoryFlowItem = { id: string; prompt: string; mode: 'image'; beatText: string };
@@ -105,7 +104,7 @@ export function historyTheme(title: string, date?: string): MapTheme {
     pinLabel: label.slice(0, 32),
     lossA: '',
     lossB: '',
-    treatyKicker: 'MAP',
+    treatyKicker: date ? 'ARCHIVE' : '',
     treatyTitle: title.slice(0, 32),
     treatyLine: label.slice(0, 42),
   };
@@ -130,8 +129,10 @@ export function applyCompetitorMontage<T extends MontageInput>(frames: T[], titl
   transition?: 'ink-flash';
   label?: string;
 }> {
-  const portraits = frames.filter((frame) => visualRole(frame.prompt) === 'portrait' && frame.src).slice(0, 5);
-  let mapIndex = 0;
+  const photos = frames.filter((frame) => visualRole(frame.prompt) !== 'map' && frame.src);
+  const taggedMap = frames.findIndex((frame) => visualRole(frame.prompt) === 'map');
+  const mapIndex = taggedMap >= 0 ? taggedMap : Math.min(1, Math.max(0, frames.length - 1));
+  let photoCursor = 0;
   let lastScene = Number.NaN;
   let chapter = 0;
   return frames.map((frame, index) => {
@@ -142,22 +143,25 @@ export function applyCompetitorMontage<T extends MontageInput>(frames: T[], titl
       lastScene = frame.sceneNum;
     }
     const date = beatLabel(frame.voiceText);
-    const portraitLayers = role === 'portrait' && portraits.length
-      ? portraits.map((shot, i) => ({ src: shot.src!, name: undefined, x: 4 + i * 18, width: 22, delaySec: i * 0.18 }))
+    const codedMap = index === mapIndex;
+    const photo = role === 'map' && !codedMap ? photos[photoCursor++ % Math.max(1, photos.length)] : undefined;
+    const portraitLayers = role === 'portrait' && frame.src && !codedMap
+      ? [{ src: frame.src, x: 18, width: 42, delaySec: 0 }]
       : undefined;
-    const phase = role === 'map' ? MAP_PHASES[mapIndex++ % MAP_PHASES.length] : undefined;
     return {
       ...frame,
+      ...(photo?.src ? { src: photo.src } : {}),
+      ...(codedMap ? { src: null } : {}),
       look: 'archival-film' as const,
       ...(date ? { label: date } : {}),
-      ...(startsChapter ? {
+      ...(startsChapter && !codedMap ? {
         chapterCard: { eyebrow: chapter === 1 ? 'A HISTORICAL DOCUMENTARY' : `CHAPTER ${String(chapter).padStart(2, '0')}`, title: chapter === 1 ? title : (frame.voiceText || title).slice(0, 72), ...(date ? { date } : {}) },
         transition: 'ink-flash' as const,
       } : {}),
-      ...(role === 'polaroid' && frame.src ? { polaroid: { caption: (date || title).slice(0, 42), side: (index % 2 === 0 ? 'left' : 'right') as 'left' | 'right' } } : {}),
+      ...(role === 'polaroid' && frame.src && !codedMap ? { polaroid: { caption: (date || title).slice(0, 42), side: (index % 2 === 0 ? 'left' : 'right') as 'left' | 'right' } } : {}),
       ...(portraitLayers ? { portraitLayers } : {}),
-      ...(role === 'card' && frame.src ? { card: { src: frame.src, side: (index % 2 === 0 ? 'right' : 'left') as 'left' | 'right', style: 'light' as const } } : {}),
-      ...(phase ? { historyMapPhase: phase, historyTheme: historyTheme(title, date) } : {}),
+      ...(role === 'card' && frame.src && !codedMap ? { card: { src: frame.src, side: (index % 2 === 0 ? 'right' : 'left') as 'left' | 'right', style: 'light' as const } } : {}),
+      ...(codedMap ? { historyMapPhase: 'fill' as const, historyTheme: historyTheme(title, date) } : {}),
     };
   });
 }

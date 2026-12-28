@@ -159,9 +159,10 @@ function MiniFlag({ code }: { code: string }) {
 }
 
 export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; theme: MapTheme }) {
-  const painted = phase !== "fill" || t > 0.92;
-  const scrollIn = phase === "scroll" ? clamp01(t * 1.4) : phase === "fill" || phase === "arrows" ? 0 : 1;
-  const arrows = phase === "arrows" || phase === "front" || phase === "pin" || phase === "losses" ? (phase === "arrows" ? t : 1) : 0;
+  const fillT = phase === "fill" ? t : 1;
+  const painted = fillT > 0.96;
+  const scrollIn = phase === "scroll" ? clamp01(t * 1.4) : 0;
+  const arrows = phase === "fill" ? clamp01((t - 0.42) / 0.5) : phase === "arrows" || phase === "front" || phase === "pin" || phase === "losses" ? (phase === "arrows" ? t : 1) : 0;
   const frontT = phase === "front" ? t : phase === "pin" || phase === "losses" ? 1 : 0;
   const pinT = phase === "pin" || phase === "losses" ? (phase === "pin" ? t : 1) : 0;
   const lossT = phase === "losses" ? t : 0;
@@ -197,7 +198,7 @@ export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; th
       </defs>
       {GEO.countries.map((c) => {
         const paint = tone(c.id, theme);
-        const reveal = painted ? 1 : clamp01((t - paint.delay) / 0.34);
+        const reveal = painted ? 1 : clamp01((fillT - paint.delay) / 0.2);
         return (
           <path
             key={c.id}
