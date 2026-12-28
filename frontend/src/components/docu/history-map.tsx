@@ -11,22 +11,14 @@ const H = 540;
 
 type Country = { id: string; d: string; cx: number; cy: number };
 
-const EUROPE: GeoPermissibleObjects = {
-  type: "Feature",
-  properties: {},
-  geometry: {
-    type: "Polygon",
-    coordinates: [
-      [
-        [-11, 35],
-        [34, 35],
-        [34, 62],
-        [-11, 62],
-        [-11, 35],
-      ],
-    ],
-  },
-};
+function region(box: [number, number, number, number]): GeoPermissibleObjects {
+  const [w, s, e, n] = box;
+  return {
+    type: "Feature",
+    properties: {},
+    geometry: { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] },
+  };
+}
 
 function q(n: number) {
   return Math.round(n * 10) / 10;
@@ -36,7 +28,7 @@ function quantizePath(d: string) {
   return d.replace(/-?\d+\.?\d*(?:e[-+]?\d+)?/gi, (n) => String(q(Number(n))));
 }
 
-function buildBase() {
+function buildBase(box: [number, number, number, number] = [-11, 35, 34, 62]) {
   const fc = feature(
     world as unknown as Parameters<typeof feature>[0],
     world.objects.countries as unknown as Parameters<typeof feature>[1],
@@ -46,7 +38,7 @@ function buildBase() {
       [18, 16],
       [W - 18, H - 22],
     ],
-    EUROPE,
+    region(box),
   );
   const path = geoPath(projection);
   const features = "features" in fc ? fc.features : [];
@@ -71,7 +63,16 @@ function buildBase() {
   return { countries, project, line };
 }
 
-const GEO = buildBase();
+const layouts = new Map<string, ReturnType<typeof buildBase>>();
+
+function geoFor(box: [number, number, number, number]) {
+  const key = box.join(",");
+  const hit = layouts.get(key);
+  if (hit) return hit;
+  const made = buildBase(box);
+  layouts.set(key, made);
+  return made;
+}
 
 function tone(id: string, theme: MapTheme) {
   if (theme.ochre.includes(id)) return { fill: OCHRE, delay: 0.05 };
@@ -164,26 +165,27 @@ export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; th
   const scrollIn = phase === "scroll" ? clamp01(t * 1.4) : 0;
   const arrows = phase === "fill" ? clamp01((t - 0.42) / 0.5) : phase === "arrows" || phase === "front" || phase === "pin" || phase === "losses" ? (phase === "arrows" ? t : 1) : 0;
   const frontT = phase === "front" ? t : phase === "pin" || phase === "losses" ? 1 : 0;
-  const pinT = phase === "pin" || phase === "losses" ? (phase === "pin" ? t : 1) : 0;
+  const pinT = phase === "pin" || phase === "losses" ? (phase === "pin" ? t : 1) : phase === "fill" ? clamp01((t - 0.55) / 0.3) : 0;
   const lossT = phase === "losses" ? t : 0;
 
   const drawn = useMemo(() => {
-    const lineA = GEO.line(theme.lineA);
-    const lineB = GEO.line(theme.lineB);
-    const front = GEO.line(theme.front);
-    const pin = GEO.project(theme.pin[0], theme.pin[1]);
-    const markA = GEO.project(theme.markA[0], theme.markA[1]);
-    const markB = GEO.project(theme.markB[0], theme.markB[1]);
-    const labelA = GEO.project(theme.labelA[0], theme.labelA[1]);
-    const labelB = GEO.project(theme.labelB[0], theme.labelB[1]);
-    const soldiers = theme.front.map(([lon, lat]) => GEO.project(lon, lat));
+    const geo = geoFor(theme.focus ?? [-11, 35, 34, 62]);
+    const lineA = geo.line(theme.lineA);
+    const lineB = geo.line(theme.lineB);
+    const front = geo.line(theme.front);
+    const pin = geo.project(theme.pin[0], theme.pin[1]);
+    const markA = geo.project(theme.markA[0], theme.markA[1]);
+    const markB = geo.project(theme.markB[0], theme.markB[1]);
+    const labelA = geo.project(theme.labelA[0], theme.labelA[1]);
+    const labelB = geo.project(theme.labelB[0], theme.labelB[1]);
+    const soldiers = theme.front.map(([lon, lat]) => geo.project(lon, lat));
     const flags = theme.flags
       .map((f) => {
-        const c = GEO.countries.find((x) => x.id === f.id.padStart(3, "0"));
+        const c = geo.countries.find((x) => x.id === f.id.padStart(3, "0"));
         return c ? { ...f, x: c.cx, y: c.cy } : null;
       })
       .filter((x): x is { id: string; code: string; x: number; y: number } => !!x);
-    return { lineA, lineB, front, pin, markA, markB, labelA, labelB, soldiers, flags };
+    return { countries: geo.countries, lineA, lineB, front, pin, markA, markB, labelA, labelB, soldiers, flags };
   }, [theme]);
 
   const pinW = Math.max(108, theme.pinLabel.length * 7.2);
@@ -196,7 +198,7 @@ export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; th
           <path d="M 0 1.2 L 9 5 L 0 8.8 Z" fill={OCHRE} />
         </marker>
       </defs>
-      {GEO.countries.map((c) => {
+      {drawn.countries.map((c) => {
         const paint = tone(c.id, theme);
         const reveal = painted ? 1 : clamp01((fillT - paint.delay) / 0.2);
         return (

@@ -21,6 +21,8 @@ export type MapTheme = {
   treatyKicker: string;
   treatyTitle: string;
   treatyLine: string;
+  /** West, south, east, north. Omitted maps stay on Europe. */
+  focus?: [number, number, number, number];
 };
 
 export type Film = {
