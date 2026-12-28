@@ -205,11 +205,8 @@ export function applyCompetitorMontage<T extends MontageInput>(frames: T[], titl
   const taggedMap = frames.findIndex((frame) => visualRole(frame.prompt) === 'map');
   const mapIndex = taggedMap >= 0 ? taggedMap : Math.min(1, Math.max(0, frames.length - 1));
   let photoCursor = 0;
-  let lastScene = Number.NaN;
   return frames.map((frame, index) => {
     const role = visualRole(frame.prompt);
-    const startsChapter = frame.sceneNum !== lastScene;
-    if (startsChapter) lastScene = frame.sceneNum;
     const date = beatLabel(frame.voiceText);
     const codedMap = index === mapIndex;
     const photo = role === 'map' && !codedMap ? photos[photoCursor++ % Math.max(1, photos.length)] : undefined;
@@ -222,11 +219,7 @@ export function applyCompetitorMontage<T extends MontageInput>(frames: T[], titl
       ...(codedMap ? { src: null } : {}),
       look: 'archival-film' as const,
       ...(date ? { label: date } : {}),
-      ...(startsChapter && !codedMap ? {
-        chapterCard: { eyebrow: date || title.slice(0, 28), title: (frame.voiceText || title).slice(0, 72), ...(date ? { date } : {}) },
-        transition: 'ink-flash' as const,
-      } : {}),
-      ...(role === 'polaroid' && frame.src && !codedMap ? { polaroid: { caption: (date || title).slice(0, 42), side: (index % 2 === 0 ? 'left' : 'right') as 'left' | 'right' } } : {}),
+      ...(role === 'polaroid' && frame.src && !codedMap ? { polaroid: { caption: date || '', side: (index % 2 === 0 ? 'left' : 'right') as 'left' | 'right' } } : {}),
       ...(portraitLayers ? { portraitLayers } : {}),
       ...(role === 'card' && frame.src && !codedMap ? { card: { src: frame.src, side: (index % 2 === 0 ? 'right' : 'left') as 'left' | 'right', style: 'light' as const } } : {}),
       ...(codedMap ? { historyMapPhase: 'fill' as const, historyTheme: theme } : {}),

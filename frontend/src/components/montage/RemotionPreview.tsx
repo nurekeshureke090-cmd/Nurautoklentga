@@ -328,7 +328,7 @@ function PolaroidOverlay({ src, spec }: { src: string; spec: DocumentaryPolaroid
   return (
     <div style={{ position: 'absolute', zIndex: 14, bottom: '12%', ...(left ? { left: '7%' } : { right: '7%' }), width: '27%', padding: '10px 10px 19px', background: '#eee9dd', boxShadow: '0 16px 45px rgba(0,0,0,0.58)', opacity: enter, transform: 'translateY(' + ((1 - enter) * 35) + 'px) rotate(' + rotation + 'deg) scale(' + (0.92 + enter * 0.08) + ')' }}>
       <Img src={src} style={{ width: '100%', aspectRatio: '4 / 3', display: 'block', objectFit: 'cover', filter: 'sepia(0.14) contrast(1.04)' }} />
-      <div style={{ paddingTop: 11, color: '#292722', fontFamily: 'Georgia, Times New Roman, serif', fontSize: 14, letterSpacing: 1.2, textAlign: 'center' }}>{spec.caption}</div>
+      {spec.caption ? <div style={{ paddingTop: 11, color: '#292722', fontFamily: 'Georgia, Times New Roman, serif', fontSize: 14, letterSpacing: 1.2, textAlign: 'center' }}>{spec.caption}</div> : null}
     </div>
   );
 }
