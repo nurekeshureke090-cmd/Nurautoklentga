@@ -30,6 +30,7 @@ import { buildSceneTimeline, measureAudioDuration, type SyncTimeline } from '@/l
 import { getUI } from '@/lib/i18n';
 import { applyFilmLook } from '@/lib/archival-film';
 import { applyHistoryDocumentaryPreset } from '@/lib/history-documentary';
+import { loadDocuPlan, type DocuPlan } from '@/lib/docu/plan';
 import { loadProjects, loadScenes, totalDuration, totalFrames, FRAME_SECONDS, buildFramePromptList, type Project, type Scene } from '@/lib/projects';
 import RemotionPreview, { type MontageFrameItem } from '@/components/montage/RemotionPreview';
 import { useMp4Export, saveBlobToFolder, formatBytes, formatEta } from '@/components/montage/useMp4Export';
@@ -62,6 +63,12 @@ export default function MontagePage() {
   const [built, setBuilt] = useState(false);
   const [filmLook, setFilmLook] = useState(false);
   const [historyDocumentary, setHistoryDocumentary] = useState(false);
+  const [docuPlan, setDocuPlan] = useState<DocuPlan | null>(null);
+  useEffect(() => {
+    const plan = loadDocuPlan();
+    setDocuPlan(plan);
+    if (plan) setHistoryDocumentary(true);
+  }, []);
   const [savingToFolder, setSavingToFolder] = useState(false);
   const mp4 = useMp4Export();
 
@@ -122,6 +129,34 @@ export default function MontagePage() {
 
   /** Preview uchun kadrlar (har 6s) */
   const montageFrames: MontageFrameItem[] = useMemo(() => {
+    if (docuPlan && docuPlan.images.length) {
+      let acc = 0;
+      let num = 1;
+      const placed = docuPlan.slots.filter((slot) => slot.sec > 0).map((slot) => {
+        const src = slot.imageIndex != null ? docuPlan.images[slot.imageIndex] ?? null : null;
+        const item: MontageFrameItem = {
+          num,
+          prompt: slot.prompt ?? slot.caption ?? slot.role,
+          voiceText: '',
+          src,
+          startSec: acc,
+          durationSec: slot.sec || 4,
+          sceneNum: num,
+          act: slot.sub || slot.role,
+          look: 'archival-film',
+          label: slot.date,
+          ...(slot.role === 'chapter' ? { chapterCard: { eyebrow: slot.sub || 'CHAPTER', title: slot.title || docuPlan.title } } : {}),
+          ...(slot.role === 'map' ? { mapOverlay: { title: docuPlan.title, routeLabel: slot.date || 'HISTORICAL MAP' } } : {}),
+          ...(slot.role === 'polaroid' && src ? { polaroid: { caption: slot.caption || docuPlan.title, side: 'left' as const } } : {}),
+          ...(slot.id === 'portrait-1' ? { portraitLayers: docuPlan.slots.filter((s) => s.role === 'portrait').map((s, i) => ({ src: docuPlan.images[s.imageIndex ?? -1] || '', name: `Figure ${i + 1}`, x: 12 + i * 16 })).filter((l) => l.src) } : {}),
+          transition: slot.role === 'chapter' ? 'ink-flash' : 'dissolve',
+        };
+        acc += item.durationSec;
+        num += 1;
+        return item;
+      });
+      return applyFilmLook<MontageFrameItem>(placed, 'archival-film');
+    }
     const items: MontageFrameItem[] = [];
     let acc = 0;
     let globalNum = 1;
@@ -149,7 +184,7 @@ export default function MontagePage() {
       ? applyHistoryDocumentaryPreset(synced, project?.title)
       : synced;
     return applyFilmLook<MontageFrameItem>(documentary, filmLook || historyDocumentary ? 'archival-film' : undefined);
-  }, [scenes, matchingFlowFrames, sync, filmLook, historyDocumentary, project?.title]);
+  }, [scenes, matchingFlowFrames, sync, filmLook, historyDocumentary, project?.title, docuPlan]);
 
   /** Subscribe eslatma vaqtlari — video o'rtasida ikki marta */
   const reminderTimes = useMemo(() => {
@@ -171,11 +206,11 @@ export default function MontagePage() {
 
   /** Haqiqiy MP4 — brauzerda Remotion web-renderer bilan kodlanadi */
   const buildVideo = useCallback(async () => {
-    if (scenes.length === 0 || montageFrames.length === 0) {
+    if (montageFrames.length === 0 || (scenes.length === 0 && !docuPlan)) {
       toast.error('Sahnalar yo\'q — avval sahna rejasini tuzing');
       return;
     }
-    if (!sync) {
+    if (!sync && !docuPlan) {
       toast.error(syncError || 'Ovoz va Flow rasmlarini shu sahna rejasiga ulang.');
       return;
     }

@@ -38,6 +38,9 @@ export type Film = {
   cardTitle: string;
   cardDate: string;
   portraits: string[];
+  polaroidSrc?: string;
+  archiveSrc?: string;
+  cardSrc?: string;
   theme: MapTheme;
 };
 

@@ -53,6 +53,8 @@ import { uz } from '@/lib/translations';
 import { buildFlowResults } from '@/lib/flow-media-results';
 import { scriptSignature } from '@/lib/synchronized-timeline';
 import ImageOrderReview from '@/components/dashboard/ImageOrderReview';
+import { researchNicheId } from '@/lib/research-niche';
+import { assignImages, buildDocuPlan, isHistoryNiche, planPrompts, saveDocuPlan } from '@/lib/docu/plan';
 
 const t = uz.image;
 const VIOLET = ACCENTS.violet;
@@ -354,36 +356,55 @@ export default function ImageStudioPage() {
         }));
       } else {
         const { research, analysis } = await ensureContext();
+        const niche = researchNicheId(research.niche);
 
-        toast.loading('Prompt rejasi olinmoqda...', { id: 'image-gen' });
-        const { prompts } = await imageApi.getPrompts(
-          script,
-          research,
-          analysis,
-          shotsPerPart > 0 ? shotsPerPart : undefined
-        );
+        if (isHistoryNiche(niche)) {
+          const plan = buildDocuPlan(script, niche);
+          saveDocuPlan(plan);
+          const prompts = planPrompts(plan);
+          items = prompts.map((prompt, idx) => ({
+            id: `docu-${idx + 1}`,
+            prompt,
+            mode: 'image' as const,
+          }));
+          finalMasterPrompt = assembleFlowMasterPrompt({
+            header: `History documentary montage for "${script.title}". Generate ONLY these images, one by one, in order. Each line says where it will be placed.`,
+            style: upgradeLegacyFlowStyle(templateStyle),
+            batchRule: templateBatchRule,
+            scenesText: prompts.join('\n\n'),
+          });
+          toast.success(`Tarix montaj: ${prompts.length} ta rasm, joyi oldindan belgilangan`, { id: 'image-gen' });
+        } else {
+          toast.loading('Prompt rejasi olinmoqda...', { id: 'image-gen' });
+          const { prompts } = await imageApi.getPrompts(
+            script,
+            research,
+            analysis,
+            shotsPerPart > 0 ? shotsPerPart : undefined
+          );
 
-        if (prompts.length === 0) {
-          throw new Error("Promptlar bo'sh — skriptni tekshiring");
+          if (prompts.length === 0) {
+            throw new Error("Promptlar bo'sh — skriptni tekshiring");
+          }
+
+          items = prompts.map((p, idx) => {
+            const num = String(idx + 1).padStart(2, '0');
+            const clean = cleanSceneDescription(p.prompt) || p.prompt;
+            return {
+              id: `${p.partNumber}-${p.shotIndex}`,
+              prompt: `#${num} ${clean}`,
+              mode: enableVeo && idx < VEO_LEAD_COUNT ? 'video' : 'image',
+              ...(p.beatText ? { beatText: p.beatText } : {}),
+            };
+          });
+
+          finalMasterPrompt = assembleFlowMasterPrompt({
+            header: templateHeader === DEFAULT_FLOW_HEADER ? flowHeaderForTitle(script.title, DEFAULT_FLOW_HEADER) : templateHeader,
+            style: upgradeLegacyFlowStyle(templateStyle),
+            batchRule: templateBatchRule,
+            scenesText: items.map((it) => it.prompt).join('\n\n'),
+          });
         }
-
-        items = prompts.map((p, idx) => {
-          const num = String(idx + 1).padStart(2, '0');
-          const clean = cleanSceneDescription(p.prompt) || p.prompt;
-          return {
-            id: `${p.partNumber}-${p.shotIndex}`,
-            prompt: `#${num} ${clean}`,
-            mode: enableVeo && idx < VEO_LEAD_COUNT ? 'video' : 'image',
-            ...(p.beatText ? { beatText: p.beatText } : {}),
-          };
-        });
-
-        finalMasterPrompt = assembleFlowMasterPrompt({
-          header: templateHeader === DEFAULT_FLOW_HEADER ? flowHeaderForTitle(script.title, DEFAULT_FLOW_HEADER) : templateHeader,
-          style: upgradeLegacyFlowStyle(templateStyle),
-          batchRule: templateBatchRule,
-          scenesText: items.map((it) => it.prompt).join('\n\n'),
-        });
       }
 
       // Flow results stay in this browser, bypassing Vercel request-size and
@@ -437,6 +458,14 @@ export default function ImageStudioPage() {
       }
 
       const completed = updateResults();
+      if (items.some((it) => it.id.startsWith('docu-'))) {
+        const urls = items.map((it) => received.get(it.id)?.dataUrl ?? '');
+        const saved = JSON.parse(sessionStorage.getItem('nurauto_docu_plan') || 'null');
+        if (saved) {
+          saved.images = urls.filter(Boolean);
+          sessionStorage.setItem('nurauto_docu_plan', JSON.stringify(saved));
+        }
+      }
       const imageParts = completed.images;
       const totalShots = completed.totalImages;
       if (totalShots === 0) {

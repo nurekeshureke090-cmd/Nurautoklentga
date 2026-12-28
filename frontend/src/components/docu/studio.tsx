@@ -55,12 +55,12 @@ function Polaroid({ film, t }: { film: Film; t: number }) {
   const blood = Math.max(0, (t - 0.55) / 0.45);
   return (
     <div className="absolute inset-0">
-      <img src="/docu/street.jpg" alt="" className="kenburns h-full w-full object-cover opacity-70" />
+      <img src={film.archiveSrc || "/docu/street.jpg"} alt="" className="kenburns h-full w-full object-cover opacity-70" />
       <div
         className="aberration absolute top-[12%] left-[18%] w-[34%] max-w-xs rotate-[-6deg] bg-paper p-2 pb-8 shadow-2xl"
         style={{ opacity: enter, transform: `translateY(${(1 - enter) * 24}px) rotate(-6deg)` }}
       >
-        <img src="/docu/p4.jpg" alt="Arxiv portret" className="aspect-[3/4] w-full object-cover" />
+        <img src={film.polaroidSrc || "/docu/p4.jpg"} alt="Arxiv portret" className="aspect-[3/4] w-full object-cover" />
         <p className="absolute right-3 bottom-2 left-3 text-center font-serif text-sm text-blood">{film.polaroid}</p>
         <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 140" style={{ opacity: blood }} aria-hidden>
           <path d="M62 18c6 8-2 14 4 22 8 4 14-6 16 2-6 10-20 6-22 16-2-8-12-6-10-16 6-4-2-12 12-24z" fill="#6b1d2a" />
@@ -121,12 +121,12 @@ function ShipCard({ film, t }: { film: Film; t: number }) {
   const enter = ease(Math.min(1, t * 1.8));
   return (
     <div className="absolute inset-0 bg-[#1c1915]">
-      <img src="/docu/street.jpg" alt="" className="h-full w-full object-cover opacity-25 blur-[1px]" />
+      <img src={film.archiveSrc || "/docu/street.jpg"} alt="" className="h-full w-full object-cover opacity-25 blur-[1px]" />
       <div
         className="absolute top-[16%] right-[14%] w-[42%] max-w-md rotate-[4deg] bg-paper p-2 pb-9 shadow-2xl"
         style={{ opacity: enter, transform: `rotate(4deg) translateY(${(1 - enter) * 20}px)` }}
       >
-        <img src="/docu/ship.jpg" alt="Arxiv kema" className="aspect-video w-full object-cover" />
+        <img src={film.cardSrc || "/docu/ship.jpg"} alt="Arxiv kema" className="aspect-video w-full object-cover" />
         <p className="absolute right-3 bottom-2 left-3 text-center font-serif text-sm text-ink">{film.cardTitle}</p>
       </div>
       <DateBadge text={film.cardDate} />
@@ -141,18 +141,18 @@ function Stage({ film, beat, t }: { film: Film; beat: Beat; t: number }) {
       {beat.kind === "chapter" && <Chapter beat={beat} t={t} />}
       {beat.kind === "polaroid" && <Polaroid film={film} t={t} />}
       {beat.kind === "cutouts" && <Cutouts film={film} t={t} />}
-      {beat.kind === "archive" && <Archive src="/docu/street.jpg" date={film.archiveDate} t={t} />}
+      {beat.kind === "archive" && <Archive src={film.archiveSrc || "/docu/street.jpg"} date={film.archiveDate} t={t} />}
       {beat.kind === "ship" && <ShipCard film={film} t={t} />}
       {beat.kind === "map" && beat.phase && <HistoryMap phase={beat.phase} t={t} theme={film.theme} />}
     </Frame>
   );
 }
 
-export function Studio() {
+export function Studio({ live }: { live?: Film | null }) {
   const [playing, setPlaying] = useState(true);
   const [clock, setClock] = useState(28);
-  const [filmId, setFilmId] = useState(FILMS[0]!.id);
-  const film = FILMS.find((f) => f.id === filmId) ?? FILMS[0]!;
+  const [filmId, setFilmId] = useState(live?.id ?? FILMS[0]!.id);
+  const film = live && filmId === "live" ? live : (FILMS.find((f) => f.id === filmId) ?? live ?? FILMS[0]!);
   const beats = useMemo(() => filmBeats(film), [film]);
   const total = beatTotal(beats);
 
@@ -188,7 +188,7 @@ export function Studio() {
             Har bir video shu 5 ta shablondan yig‘iladi. Matn va xarita videoga qarab almashadi.
           </p>
           <ul className="mt-4 space-y-2">
-            {FILMS.map((item) => {
+            {(live ? [live, ...FILMS] : FILMS).map((item) => {
               const on = item.id === film.id;
               return (
                 <li key={item.id}>
