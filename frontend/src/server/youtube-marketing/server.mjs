@@ -22,13 +22,12 @@ export const NICHES = Object.freeze({
   entire_history: {
     name: 'Full History Documentaries',
     language: 'en',
-    queries: ['the entire history in 20 minutes', 'history in 20 minutes explained', 'full history explained documentary'],
-    evergreenQueries: ['the entire history of', 'history in 20 minutes documentary'],
-    seedChannels: [
-      'UCxxxxxxxxxxxxxxxx', // Replace with different channel if needed
-    ],
-    requiredTerms: ['entire history','history of','history in','documentary','empire','war','ancient','civilization','dynasty','kingdom','revolution','medieval','century','battle','rome','roman','ww1','ww2','wwii'],
-    excludedTerms: ['travel','tour','village','map animation','countryball','gaming','gameplay','shorts','3d animation','moral story','kids story'],
+    queries: ['complete history full documentary', 'the entire history full documentary', 'world war complete history documentary', 'ancient civilization full documentary'],
+    videoDuration: 'long',
+    documentaryOnly: true,
+    seedChannels: ['UCkjZpN55Sy9Z25y_aNhjjFA'],
+    requiredTerms: ['documentary', 'complete history', 'full history', 'entire history', 'war', 'ancient', 'empire', 'civilization'],
+    excludedTerms: ['travel', 'tour', 'village', 'map animation', 'countryball', 'gaming', 'gameplay', 'shorts', 'animated', 'animation', 'cartoon', 'minecraft', 'podcast', 'portrayed by', 'in 20 minutes', 'explained'],
   },
   roblox: { name: 'Roblox Gaming', language: 'en', queries: ['roblox', 'roblox new game'], evergreenQueries: ['roblox but'], requiredTerms: ['roblox','obby','brainrot','bloxburg','brookhaven','blox fruits','adopt me','doors','bedwars'], excludedTerms: ['robux generator','free robux','hack','exploit'] },
   horror: { name: 'Horror Stories', language: 'en', queries: ['animated horror stories', '2d horror animation', 'scary stories animated'], animatedHorrorOnly: true, requiredInTitle: true, requiredTerms: ['horror','scary','creepy','haunted','ghost','paranormal','demon','cursed','nightmare','monster'], excludedTerms: ['village','diy','recipe','cooking'] },
@@ -41,7 +40,10 @@ async function researchNiche(auth, niche) {
   const config = NICHES[niche];
   if (!config) throw new Error('Invalid niche');
   const youtube = google.youtube({version: 'v3', auth});
-  const searches = await Promise.all(config.queries.map(q => youtube.search.list({part: ['snippet'], q, type: ['video'], maxResults: 50, order: 'relevance', safeSearch: 'strict', relevanceLanguage: config.language})));
+  const searches = await Promise.all(config.queries.map(q => youtube.search.list({part: ['snippet'], q, type: ['video'], maxResults: 25, order: 'relevance', safeSearch: 'strict', relevanceLanguage: config.language, ...(config.videoDuration ? { videoDuration: config.videoDuration } : {})})));
+  for (const channelId of (config.seedChannels ?? []).filter((id) => /^UC[\w-]{22}$/.test(id))) {
+    searches.push(await youtube.search.list({part: ['snippet'], channelId, type: ['video'], maxResults: 15, order: 'viewCount', ...(config.videoDuration ? { videoDuration: config.videoDuration } : {})}));
+  }
   const entries = new Map();
   for (const search of searches) for (const item of search.data.items || []) {
     const id = item.id?.videoId;

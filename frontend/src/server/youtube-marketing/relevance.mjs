@@ -47,6 +47,14 @@ export function latinShare(text) {
   return letters.filter(ch => /\p{Script=Latin}/u.test(ch)).length / letters.length;
 }
 
+/** Full documentaries, not "in 20 minutes" cartoons or podcasts. */
+export function isFullDocumentaryTitle(title) {
+  const t = String(title ?? '').toLocaleLowerCase();
+  if (/\bin \d+ minutes\b/.test(t) || /\bin under \d+/.test(t)) return false;
+  if (/\b(animated|animation|cartoon|minecraft|podcast|podcasts|explained|stickman|portrayed by|2d)\b/.test(t)) return false;
+  return /\b(documentary|complete history|full history|entire history)\b/.test(t);
+}
+
 function hasTerm(haystack, term) {
   const t = term.toLocaleLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(^|[^\\p{L}\\p{N}])${t}($|[^\\p{L}\\p{N}])`, 'u').test(haystack);
@@ -74,6 +82,7 @@ export function isRelevantVideo(video, config) {
   if (isLatinLang && (description.match(/\p{L}/gu) ?? []).length >= 25 && latinShare(description) < 0.7) return false;
   if (isMismatchedLanguage(video, config.language)) return false;
   if (isAiTutorialTitle(title)) return false;
+  if (config.documentaryOnly && !isFullDocumentaryTitle(title)) return false;
   for (const term of [...GLOBAL_EXCLUDED, ...(config.excludedTerms ?? [])]) {
     if (hasTerm(titleLower, term) || (channelLower && hasTerm(channelLower, term))) return false;
   }

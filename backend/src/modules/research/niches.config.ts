@@ -113,9 +113,9 @@ export const NICHE_CONFIGS: NicheConfigs = {
   },
   entire_history: {
     id: 'entire_history', name: 'Full History Documentaries', language: 'en',
-    searchKeywords: ['entire history of documentary', 'complete history of the empire documentary', 'history of world war documentary', 'ancient civilization history documentary'],
-    requiredTerms: ['history', 'historical', 'documentary', 'empire', 'war', 'ancient', 'civilization', 'dynasty', 'kingdom', 'revolution', 'medieval', 'century', 'battle', 'rome', 'roman', 'ww1', 'ww2', 'wwii'],
-    excludedTerms: ['travel', 'tour', 'car', 'cars', 'since 19', 'since 20', 'village', 'traditions', 'vlog', 'aliens', 'alien', 'ufo', 'ufos', 'paranormal', 'conspiracy'],
+    searchKeywords: ['complete history full documentary', 'the entire history full documentary', 'world war complete history documentary', 'ancient civilization full documentary'],
+    requiredTerms: ['documentary', 'complete history', 'full history', 'entire history', 'war', 'ancient', 'empire'],
+    excludedTerms: ['travel', 'tour', 'village', 'vlog', 'animated', 'animation', 'cartoon', 'minecraft', 'podcast', 'portrayed by', 'in 20 minutes', 'explained', 'aliens', 'alien', 'ufo', 'paranormal', 'conspiracy'],
     videoDuration: 'long',
     competitorChannels: [
       'UCkjZpN55Sy9Z25y_aNhjjFA', // The Entire History (namuna videodan)
