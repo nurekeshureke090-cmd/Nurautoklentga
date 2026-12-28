@@ -210,18 +210,21 @@ export function applyCompetitorMontage<T extends MontageInput>(frames: T[], titl
     const date = beatLabel(frame.voiceText);
     const codedMap = index === mapIndex;
     const photo = role === 'map' && !codedMap ? photos[photoCursor++ % Math.max(1, photos.length)] : undefined;
-    const portraitLayers = role === 'portrait' && frame.src && !codedMap
-      ? [{ src: frame.src, x: 18, width: 42, delaySec: 0 }]
-      : undefined;
+    const archive = codedMap ? undefined : (frame as { archive?: { src: string; name: string } }).archive;
+    const portraitLayers = archive
+      ? [{ src: archive.src, name: archive.name, x: 30, width: 40, delaySec: 0.3 }]
+      : role === 'portrait' && frame.src && !codedMap
+        ? [{ src: frame.src, x: 18, width: 42, delaySec: 0 }]
+        : undefined;
     return {
       ...frame,
       ...(photo?.src ? { src: photo.src } : {}),
       ...(codedMap ? { src: null } : {}),
       look: 'archival-film' as const,
       ...(date ? { label: date } : {}),
-      ...(role === 'polaroid' && frame.src && !codedMap ? { polaroid: { caption: date || '', side: (index % 2 === 0 ? 'left' : 'right') as 'left' | 'right' } } : {}),
+      ...(role === 'polaroid' && frame.src && !codedMap && !archive ? { polaroid: { caption: date || '', side: (index % 2 === 0 ? 'left' : 'right') as 'left' | 'right' } } : {}),
       ...(portraitLayers ? { portraitLayers } : {}),
-      ...(role === 'card' && frame.src && !codedMap ? { card: { src: frame.src, side: (index % 2 === 0 ? 'right' : 'left') as 'left' | 'right', style: 'light' as const } } : {}),
+      ...(role === 'card' && frame.src && !codedMap && !archive ? { card: { src: frame.src, side: (index % 2 === 0 ? 'right' : 'left') as 'left' | 'right', style: 'light' as const } } : {}),
       ...(codedMap ? { historyMapPhase: 'fill' as const, historyTheme: theme } : {}),
     };
   });

@@ -346,7 +346,7 @@ function PortraitStack({ layers }: { layers: DocumentaryPortraitLayer[] }) {
         return (
           <div key={layer.src + '-' + index} style={{ position: 'absolute', left: left + '%', bottom: 0, width: width + '%', height: '84%', opacity: enter, transform: 'translateY(' + ((1 - enter) * 52) + 'px) scale(' + (0.9 + enter * 0.1) + ')', transformOrigin: 'bottom center', filter: 'drop-shadow(0 8px 18px rgba(0,0,0,0.7))' }}>
             <Img src={layer.src} style={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'bottom center' }} />
-            {layer.name && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 8, margin: 'auto', width: 'fit-content', padding: '5px 9px', background: 'rgba(10,12,14,0.82)', color: '#f0dfb2', fontFamily: 'Georgia, serif', fontSize: 14 }}>{layer.name}</div>}
+            {layer.name && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 24, margin: 'auto', width: 'fit-content', padding: '6px 14px', background: 'rgba(0,0,0,0.72)', color: '#ffd83d', textShadow: '0 0 14px #ffb300', fontFamily: 'Georgia, serif', fontWeight: 700, fontSize: 38 }}>{layer.name}</div>}
           </div>
         );
       })}
