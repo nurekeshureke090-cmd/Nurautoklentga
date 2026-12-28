@@ -459,7 +459,11 @@ export default function ImageStudioPage() {
 
       const completed = updateResults();
       if (items.some((it) => it.id.startsWith('docu-'))) {
-        const urls = items.map((it) => received.get(it.id)?.dataUrl ?? '');
+        const urls = items.map((it) => {
+          const media = received.get(it.id);
+          if (!media?.base64) return '';
+          return media.base64.startsWith('data:') ? media.base64 : `data:${media.mimeType || 'image/png'};base64,${media.base64}`;
+        });
         const saved = JSON.parse(sessionStorage.getItem('nurauto_docu_plan') || 'null');
         if (saved) {
           saved.images = urls.filter(Boolean);

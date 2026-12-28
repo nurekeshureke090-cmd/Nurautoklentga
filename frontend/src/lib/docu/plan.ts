@@ -1,10 +1,19 @@
 import type { Script } from '@/types';
 import { researchNicheId } from '@/lib/research-niche';
-import { FILMS, type Film } from '@/lib/docu/films';
+import { narrationOf } from '@/lib/synchronized-timeline';
+import { beatLabel } from '@/lib/archival-film';
+import { FILMS, type Film, type MapTheme } from '@/lib/docu/films';
+import type { MapPhase } from '@/lib/docu/beats';
 
 export const PLAN_KEY = 'nurauto_docu_plan';
 
 export type SlotRole = 'chapter' | 'map' | 'archive' | 'portrait' | 'polaroid' | 'card';
+
+const VISUAL_ROLES = ['archive', 'portrait', 'polaroid', 'map', 'card'] as const;
+export type VisualRole = (typeof VISUAL_ROLES)[number];
+
+const ROLE_RE = /\[(archive|portrait|polaroid|map|card)\]/;
+const MAP_PHASES: MapPhase[] = ['fill', 'arrows', 'front', 'pin', 'scroll', 'losses'];
 
 export type DocuSlot = {
   id: string;
@@ -35,6 +44,124 @@ export function isHistoryNiche(niche: string | undefined | null): boolean {
   return HISTORY.has(researchNicheId(niche));
 }
 
+export function visualRole(prompt: string | undefined): VisualRole | null {
+  const match = ROLE_RE.exec(prompt ?? '');
+  return (match?.[1] as VisualRole | undefined) ?? null;
+}
+
+/** Narration slices whose cleaned join matches the original, so voice sync stays valid. */
+export function splitBeats(text: string, targetWords = 80): string[] {
+  const words = text.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean);
+  if (!words.length) return [];
+  const groups = Math.min(12, Math.max(1, Math.ceil(words.length / targetWords)));
+  const size = Math.ceil(words.length / groups);
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i += size) out.push(words.slice(i, i + size).join(' '));
+  return out;
+}
+
+function promptFor(role: VisualRole, title: string, beat: string): string {
+  const line = beat.slice(0, 180);
+  if (role === 'portrait') return `Full-body archival cutout of the main historical person in this moment, standing, plain dark background, no text, no watermark. Story: "${title}". Moment: ${line}`;
+  if (role === 'polaroid') return `Close archival photograph of the key person or object in this moment, full colour, no text, no watermark. Story: "${title}". Moment: ${line}`;
+  if (role === 'map') return `Muted historical map plate of the region in this moment, no labels, no watermark. A coded map will be drawn on top. Story: "${title}". Moment: ${line}`;
+  if (role === 'card') return `Archival photograph of the key object in this moment: a ship, document, weapon or building, 16:9, full colour, no text, no watermark. Story: "${title}". Moment: ${line}`;
+  return `Wide 16:9 archival photograph of the place or event in this moment, era-accurate, full colour, no text, no watermark. Story: "${title}". Moment: ${line}`;
+}
+
+export type HistoryFlowItem = { id: string; prompt: string; mode: 'image'; beatText: string };
+
+/**
+ * Shot plan for a history documentary. Each prompt names where the picture goes
+ * (archive, portrait, polaroid, map, card) and the narration beat it must match.
+ */
+export function historyFlowItems(script: Script): HistoryFlowItem[] {
+  const title = script.title.trim() || 'History documentary';
+  const items: HistoryFlowItem[] = [];
+  let roleIndex = 0;
+  for (const part of script.structure) {
+    const beats = splitBeats(narrationOf(part));
+    beats.forEach((beat, shot) => {
+      const role = VISUAL_ROLES[roleIndex % VISUAL_ROLES.length]!;
+      roleIndex += 1;
+      items.push({
+        id: `${part.part}-${shot}`,
+        prompt: `#${String(items.length + 1).padStart(2, '0')} [${role}] ${promptFor(role, title, beat)}`,
+        mode: 'image',
+        beatText: beat,
+      });
+    });
+  }
+  return items;
+}
+
+export function historyTheme(title: string, date?: string): MapTheme {
+  const base = FILMS[0]!.theme;
+  const label = date || title;
+  return {
+    ...base,
+    lineALabel: 'ADVANCE',
+    lineBLabel: 'FRONT',
+    pinLabel: label.slice(0, 32),
+    lossA: '',
+    lossB: '',
+    treatyKicker: 'MAP',
+    treatyTitle: title.slice(0, 32),
+    treatyLine: label.slice(0, 42),
+  };
+}
+
+type MontageInput = {
+  prompt: string;
+  src?: string | null;
+  voiceText?: string;
+  sceneNum: number;
+};
+
+/** Place each generated image into the competitor montage recipe named in its prompt. */
+export function applyCompetitorMontage<T extends MontageInput>(frames: T[], title: string): Array<T & {
+  look: 'archival-film';
+  chapterCard?: { eyebrow: string; title: string; date?: string };
+  polaroid?: { caption: string; side: 'left' | 'right' };
+  portraitLayers?: Array<{ src: string; name?: string; x?: number; width?: number; delaySec?: number }>;
+  card?: { src: string; side: 'left' | 'right'; style: 'light' };
+  historyMapPhase?: MapPhase;
+  historyTheme?: MapTheme;
+  transition?: 'ink-flash';
+  label?: string;
+}> {
+  const portraits = frames.filter((frame) => visualRole(frame.prompt) === 'portrait' && frame.src).slice(0, 5);
+  let mapIndex = 0;
+  let lastScene = Number.NaN;
+  let chapter = 0;
+  return frames.map((frame, index) => {
+    const role = visualRole(frame.prompt);
+    const startsChapter = frame.sceneNum !== lastScene;
+    if (startsChapter) {
+      chapter += 1;
+      lastScene = frame.sceneNum;
+    }
+    const date = beatLabel(frame.voiceText);
+    const portraitLayers = role === 'portrait' && portraits.length
+      ? portraits.map((shot, i) => ({ src: shot.src!, name: undefined, x: 4 + i * 18, width: 22, delaySec: i * 0.18 }))
+      : undefined;
+    const phase = role === 'map' ? MAP_PHASES[mapIndex++ % MAP_PHASES.length] : undefined;
+    return {
+      ...frame,
+      look: 'archival-film' as const,
+      ...(date ? { label: date } : {}),
+      ...(startsChapter ? {
+        chapterCard: { eyebrow: chapter === 1 ? 'A HISTORICAL DOCUMENTARY' : `CHAPTER ${String(chapter).padStart(2, '0')}`, title: chapter === 1 ? title : (frame.voiceText || title).slice(0, 72), ...(date ? { date } : {}) },
+        transition: 'ink-flash' as const,
+      } : {}),
+      ...(role === 'polaroid' && frame.src ? { polaroid: { caption: (date || title).slice(0, 42), side: (index % 2 === 0 ? 'left' : 'right') as 'left' | 'right' } } : {}),
+      ...(portraitLayers ? { portraitLayers } : {}),
+      ...(role === 'card' && frame.src ? { card: { src: frame.src, side: (index % 2 === 0 ? 'right' : 'left') as 'left' | 'right', style: 'light' as const } } : {}),
+      ...(phase ? { historyMapPhase: phase, historyTheme: historyTheme(title, date) } : {}),
+    };
+  });
+}
+
 function years(text: string): string[] {
   return [...text.matchAll(/\b(1[0-9]{3}|20[0-2][0-9])\b/g)].map((m) => m[0]!);
 }
@@ -58,54 +185,38 @@ export function buildDocuPlan(script: Script, niche: string): DocuPlan {
   const end = found[found.length - 1] ?? start;
   const durationSec = durationOf(script);
   const extra = durationSec > 8 * 60 ? 2 : durationSec > 4 * 60 ? 1 : 0;
-
-  const portrait = (n: number) =>
-    `Full-body archival cutout portrait of a real historical figure tied to "${title}", standing, plain dark background, no text, no watermark, photorealistic`;
-  const archive = (what: string) =>
-    `Wide 16:9 archival photograph of ${what} in "${title}", era-accurate, full colour, no text, no watermark`;
-
+  const portrait = () => promptFor('portrait', title, title);
+  const archive = (what: string) => promptFor('archive', title, what);
   const slots: DocuSlot[] = [
-    { id: 'flash', role: 'chapter', sec: 0.9, caption: 'Ink flash', title: title, sub: start || 'A historical documentary' },
-    { id: 'polaroid', role: 'polaroid', sec: 7.2, caption: 'Arxiv karta', date: start, prompt: archive('the decisive person or object, framed like an old photograph') },
+    { id: 'flash', role: 'chapter', sec: 0.9, caption: 'Ink flash', title, sub: start || 'A historical documentary' },
+    { id: 'polaroid', role: 'polaroid', sec: 7.2, caption: 'Arxiv karta', date: start, prompt: promptFor('polaroid', title, 'the decisive person or object') },
     ...Array.from({ length: 5 }, (_, i) => ({
       id: `portrait-${i + 1}`,
       role: 'portrait' as const,
       sec: i === 0 ? 8 : 0,
       caption: '2.5D kesim',
-      prompt: portrait(i + 1),
+      prompt: portrait(),
     })),
     { id: 'chapter', role: 'chapter', sec: 4.4, title: 'Chapter 1', sub: title, caption: 'Bob sarlavhasi' },
-    { id: 'map', role: 'map', sec: 22, caption: 'Xarita', title: title, date: start },
+    { id: 'map', role: 'map', sec: 22, caption: 'Xarita', title, date: start },
     { id: 'archive', role: 'archive', sec: 6.6, caption: 'Ken Burns', date: start, prompt: archive('the place where the story begins') },
-    { id: 'card', role: 'card', sec: 5.6, caption: 'Polaroid kema', title: title, date: end || start, prompt: archive('the key object: a ship, document, weapon or building') },
+    { id: 'card', role: 'card', sec: 5.6, caption: 'Polaroid kema', title, date: end || start, prompt: promptFor('card', title, 'the key object') },
   ];
   for (let i = 0; i < extra; i++) {
-    slots.push({
-      id: `archive-${i + 2}`,
-      role: 'archive',
-      sec: 6,
-      caption: 'Ken Burns',
-      date: end,
-      prompt: archive(`a later turning point, beat ${i + 2}`),
-    });
+    slots.push({ id: `archive-${i + 2}`, role: 'archive', sec: 6, caption: 'Ken Burns', date: end, prompt: archive(`a later turning point ${i + 2}`) });
   }
   slots.push({ id: 'end', role: 'chapter', sec: 4.6, title: end || title, sub: 'The ending', caption: 'Yakun' });
-
   let imageIndex = 0;
-  for (const slot of slots) {
-    if (slot.prompt) slot.imageIndex = imageIndex++;
-  }
+  for (const slot of slots) if (slot.prompt) slot.imageIndex = imageIndex++;
   return { title, niche, durationSec, slots, images: [] };
 }
 
 export function planPrompts(plan: DocuPlan): string[] {
-  return plan.slots
-    .filter((s) => s.prompt)
-    .map((s, i) => `#${String(i + 1).padStart(2, '0')} [${s.role}] ${s.prompt}`);
+  return plan.slots.filter((s) => s.prompt).map((s, i) => `#${String(i + 1).padStart(2, '0')} [${s.role === 'portrait' ? 'portrait' : s.role}] ${s.prompt}`);
 }
 
 export function saveDocuPlan(plan: DocuPlan) {
-  try { sessionStorage.setItem(PLAN_KEY, JSON.stringify(plan)); } catch {}
+  try { sessionStorage.setItem(PLAN_KEY, JSON.stringify(plan)); } catch { /* browser only */ }
 }
 
 export function loadDocuPlan(): DocuPlan | null {
@@ -117,7 +228,6 @@ export function loadDocuPlan(): DocuPlan | null {
   }
 }
 
-/** Place Flow images onto the slots they were asked for. Order is the plan order. */
 export function assignImages(plan: DocuPlan, urls: string[]): DocuPlan {
   return { ...plan, images: urls.filter(Boolean) };
 }
@@ -125,14 +235,7 @@ export function assignImages(plan: DocuPlan, urls: string[]): DocuPlan {
 export function filmFromPlan(plan: DocuPlan): Film {
   const base = FILMS[0]!;
   const byRole = (role: SlotRole) =>
-    plan.slots
-      .filter((s) => s.role === role && s.imageIndex != null)
-      .map((s) => plan.images[s.imageIndex!] ?? '')
-      .filter(Boolean);
-  const portraits = byRole('portrait');
-  const polaroid = byRole('polaroid')[0];
-  const archive = byRole('archive')[0];
-  const card = byRole('card')[0];
+    plan.slots.filter((s) => s.role === role && s.imageIndex != null).map((s) => plan.images[s.imageIndex!] ?? '').filter(Boolean);
   const date = plan.slots.find((s) => s.date)?.date ?? '';
   return {
     ...base,
@@ -149,9 +252,11 @@ export function filmFromPlan(plan: DocuPlan): Film {
     archiveDate: date,
     cardTitle: plan.title,
     cardDate: date,
-    portraits: portraits.length ? portraits : base.portraits,
-    polaroidSrc: polaroid,
-    archiveSrc: archive,
-    cardSrc: card,
+    portraits: byRole('portrait').length ? byRole('portrait') : base.portraits,
+    polaroidSrc: byRole('polaroid')[0],
+    archiveSrc: byRole('archive')[0],
+    cardSrc: byRole('card')[0],
+    theme: historyTheme(plan.title, date),
   };
 }
+

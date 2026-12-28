@@ -19,6 +19,7 @@ import { cinematicCardMotion, type CinematicCard } from '@/lib/cinematic-card';
 import { perspectiveBackground, perspectiveSweep, type DocumentaryMotion } from '@/lib/documentary-motion';
 import type { DocumentaryChapterCard, DocumentaryMapOverlay, DocumentaryPolaroid, DocumentaryPortraitLayer } from '@/lib/history-documentary';
 import MapMotionOverlay from './MapMotionOverlay';
+import { HistoryMap } from '@/components/docu/history-map';
 import { EMBER_GLOW, FILM_DISSOLVE_FRAMES, GRAIN_OPACITY, GRAIN_SVG, VIGNETTE, beatFlash, cameraBeatMove, cutFlash, dissolveOpacity, dust, embers, filmGrade, gateWeave, grainOffset, scratches, type FilmLook } from '@/lib/archival-film';
 
 export interface MontageFrameItem {
@@ -54,6 +55,8 @@ export interface MontageFrameItem {
   polaroid?: DocumentaryPolaroid;
   portraitLayers?: DocumentaryPortraitLayer[];
   transition?: 'ink-flash' | 'cut' | 'dissolve';
+  historyMapPhase?: 'fill' | 'scroll' | 'arrows' | 'front' | 'pin' | 'losses';
+  historyTheme?: import('@/lib/docu/films').MapTheme;
 }
 
 export interface MontageCompositionProps {
@@ -115,7 +118,9 @@ function FrameShot({
 
   const zoom = interpolate(frame, [0, durationInFrames], [1.04, 1.1], { extrapolateRight: 'clamp' });
   const videoSource = item.src?.startsWith('data:video/') || item.src?.includes('/storage/videos/');
-  const sweep = item.motion === 'perspective-sweep' && item.src && !videoSource;
+  const codedMap = !!item.historyMapPhase && !!item.historyTheme;
+  const cutouts = !!item.portraitLayers?.length;
+  const sweep = item.motion === 'perspective-sweep' && item.src && !videoSource && !codedMap && !cutouts;
   const film = !!item.look;
   // Old-film texture (grain, scratches, gate weave, embers) only for archival-film;
   // the cartoon explainer look stays clean and bright.
@@ -149,7 +154,7 @@ function FrameShot({
       <AbsoluteFill style={archival ? { transform: gateWeave(frame) } : undefined}>
       {videoSource && item.src ? (
         <Video src={item.src} muted playbackRate={item.playbackRate ?? 1} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade }} />
-      ) : item.src ? (
+      ) : item.src && !codedMap && !cutouts ? (
         sweep ? <>
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', filter: grade ? `blur(3px) ${grade}` : 'blur(3px)', transform: perspectiveBackground(frame, shotFrames) }} />
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', transform: perspectiveSweep(frame, shotFrames), transformOrigin: 'center center', filter: grade, maskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)', WebkitMaskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)' }} />
@@ -157,12 +162,12 @@ function FrameShot({
       ) : (
         <AbsoluteFill
           style={{
-            background: `linear-gradient(${120 + ((index * 37) % 180)}deg, #1a1603 0%, #0c0c11 70%)`,
+            background: codedMap || cutouts ? '#101418' : `linear-gradient(${120 + ((index * 37) % 180)}deg, #1a1603 0%, #0c0c11 70%)`,
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <div
+          {!codedMap && !cutouts && <div
             style={{
               fontFamily: 'ui-monospace, monospace',
               fontSize: 42,
@@ -172,7 +177,7 @@ function FrameShot({
             }}
           >
             #{String(item.num).padStart(2, '0')}
-          </div>
+          </div>}
         </AbsoluteFill>
       )}
       </AbsoluteFill>
@@ -190,6 +195,11 @@ function FrameShot({
       {item.label && <DateLabel label={item.label} />}
       {item.chapterCard && <ChapterCardOverlay card={item.chapterCard} />}
       {item.mapOverlay && <MapMotionOverlay spec={item.mapOverlay} />}
+      {codedMap && item.historyMapPhase && item.historyTheme && (
+        <AbsoluteFill style={{ zIndex: 11 }}>
+          <HistoryMap phase={item.historyMapPhase} t={durationInFrames <= 1 ? 1 : frame / (durationInFrames - 1)} theme={item.historyTheme} />
+        </AbsoluteFill>
+      )}
       {item.polaroid && item.src && <PolaroidOverlay src={item.src} spec={item.polaroid} />}
       {item.portraitLayers?.length ? <PortraitStack layers={item.portraitLayers} /> : null}
       {item.transition === 'ink-flash' && <InkFlashOverlay />}

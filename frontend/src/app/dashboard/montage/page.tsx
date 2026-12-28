@@ -217,7 +217,7 @@ export default function MontagePage() {
     setBuilding(true);
     const result = await mp4.start({
       frames: montageFrames,
-      audioTracks: sync.audio,
+      audioTracks: sync?.audio ?? [],
       aspectRatio,
       subscribeReminder,
       subtitles: false,

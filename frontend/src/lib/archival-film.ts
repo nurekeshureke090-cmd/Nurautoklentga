@@ -198,7 +198,7 @@ export function applyFilmLook<T extends object>(frames: T[], look: FilmLook | un
 export function filmLookForNiche(niche: string | undefined, enabled?: boolean): FilmLook | undefined {
   const on = enabled ?? niche !== 'vault_verse';
   if (!on) return undefined;
-  return niche === 'entire_history' ? 'explainer' : 'archival-film';
+  return 'archival-film';
 }
 
 /**

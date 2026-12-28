@@ -188,7 +188,7 @@ export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; th
   const pinW = Math.max(108, theme.pinLabel.length * 7.2);
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-full w-full" role="img" aria-label={theme.treatyTitle}>
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: '100%', display: 'block' }} role="img" aria-label={theme.treatyTitle}>
       <rect width={W} height={H} fill={SEA} />
       <defs>
         <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">

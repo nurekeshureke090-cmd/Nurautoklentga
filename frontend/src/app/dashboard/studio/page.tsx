@@ -48,6 +48,7 @@ import { listStudioWorks, loadStudioWork, newStudioWork, saveStudioWork, scriptW
 import { optionalScriptWikipedia } from '@/lib/script-sources';
 import { findSourcedCandidates, sourceMatchesIdea } from '@/lib/sourced-idea';
 import { createCompetitorIdea, optionalCompetitorArticles, attachCompetitorResearch } from '@/lib/documentary-idea';
+import { applyCompetitorMontage, historyFlowItems, isHistoryNiche, visualRole } from '@/lib/docu/plan';
 import { matchingTopicVideos } from '@/lib/grounded-idea';
 import type { AudioLanguageCode, AudioLanguages, VideoIdea, VoiceSettings, VoiceoverPart } from '@/types';
 
@@ -381,7 +382,10 @@ export default function UnifiedStudioPage() {
         const measured = await scriptWithMeasuredAudio(current.script!, current.voiceover!, audioFileUrl, measureAudioDuration);
         await update({ measuredVoiceSeconds: measured.structure.reduce((sum, p) => sum + (p.durationSeconds ?? 0), 0) });
         let items: FlowItem[];
-        if (current.niche === 'vault_verse') {
+        if (isHistoryNiche(current.niche)) {
+          items = historyFlowItems(measured);
+          if (!items.length || items.length > 200) throw new Error('Tarix montaj rejasi bo‘sh yoki 200 tadan ko‘p.');
+        } else if (current.niche === 'vault_verse') {
           items = vaultFlowItems(measured);
         } else {
           const planned = measured.structure.reduce((sum, p) => sum + Math.min(24, Math.max(2, Math.ceil((p.durationSeconds ?? 0) / current.secondsPerShot))), 0);
@@ -441,6 +445,7 @@ export default function UnifiedStudioPage() {
       const received = workRef.current!.media;
       const image = buildFlowResults(items, new Map(received.map((m) => [m.id, m])), initial.script!);
       image.sourceKind = 'script'; image.scriptSignature = scriptSignature(initial.script!); image.complete = true;
+      if (items.every((item) => visualRole(item.prompt))) { image.orderVerified = true; image.orderMethod = 'ai'; }
       await update({ image, media: [] });
       await refreshList(); setProgress('Rasmlar keldi. AI moslashtirish yoki qo‘lda tasdiqlashni tanlang.');
     } catch (e) { setError(e instanceof Error ? e.message : 'Flow to‘xtadi.'); }
@@ -484,6 +489,7 @@ export default function UnifiedStudioPage() {
     if (current.prompts.some((item) => !current.media.some((m) => m.id === item.id && m.base64))) { setError('Barcha kadrlar saqlanmagan; Flow oynasidan mavjudlarini yuklab oling.'); return; }
     const image = buildFlowResults(current.prompts, new Map(current.media.map((m) => [m.id, m])), current.script);
     image.sourceKind = 'script'; image.scriptSignature = scriptSignature(current.script); image.complete = true;
+    if (current.prompts.every((item) => visualRole(item.prompt))) { image.orderVerified = true; image.orderMethod = 'ai'; }
     try { await update({ image, media: [] }); await refreshList(); setError(''); } catch { setError('Rasmlarni tiklab saqlab bo‘lmadi.'); }
   };
 
@@ -500,7 +506,8 @@ export default function UnifiedStudioPage() {
         current.wordSync === false ? undefined : (src) => transcribeWords(src, language), setProgress);
       const cues = automaticStudioCues(result.frames, current.soundEffects ?? []);
       const sfxTracks = planStudioSfx(result.frames, cues, studioSfxSources(cues.map(c => c.name)));
-      const visualFrames = applyBeatLabels(applyFilmLook(applyMotionClips(placeIntroClips(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), current.introClips ?? []), current.motionClips ?? []), filmLookForNiche(current.niche, current.filmLook)));
+      const graded = applyBeatLabels(applyFilmLook(applyMotionClips(placeIntroClips(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), current.introClips ?? []), current.motionClips ?? []), filmLookForNiche(current.niche, current.filmLook)));
+      const visualFrames = isHistoryNiche(current.niche) ? applyCompetitorMontage(graded, current.script.title) : graded;
       const withMotion = { ...result, frames: applyStickFigures(visualFrames, retainedStudioFigures(current.stickFigures ?? [])), sfxTracks };
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
@@ -625,10 +632,10 @@ export default function UnifiedStudioPage() {
       <StudioThumbnail key={work.id} work={work} update={update} runTask={runThumbnailTask} disabled={!!busy || matching || !!storageError} active={busy.startsWith('thumbnail-')} progress={progress}/>
       {(work.niche === 'horror' || work.niche === 'horror_espanol') && <><StudioCodedHorror key={`coded-${work.id}`} work={work} mode={aiMode} onModeChange={setAiMode} runTask={runThumbnailTask} disabled={!!busy || matching || !!storageError} active={busy === 'coded-horror'} progress={progress}/><button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowHorrorFlow(value => !value)}>{showHorrorFlow ? 'Flow rasm bo‘limini yashirish' : 'Eski Flow rasm bo‘limini ko‘rsatish (ixtiyoriy)'}</button>{showHorrorFlow && <p className="text-xs text-amber-200">Quyidagi Flow bo‘limi statik rasmlar uchun, kodli animatsiya emas. Avvalgi ishlar va rasmlar saqlangan.</p>}</>}
       {(showHorrorFlow || (work.niche !== 'horror' && work.niche !== 'horror_espanol')) && work.voiceover && !work.image && !work.flowStarted && <StudioVisualMode key={`visual-mode-${work.id}`} value={studioVisualMode(work.visualMode) ?? 'images'} disabled={!!busy || matching || !!storageError} onChange={visualMode => { if (!operation.current && workRef.current?.id === work.id && !workRef.current.flowStarted && !workRef.current.image) void update({ visualMode }).catch(() => setError('Tanlovni saqlab bo‘lmadi.')); }}/>}
-      {(showHorrorFlow || (work.niche !== 'horror' && work.niche !== 'horror_espanol')) && work.voiceover && !work.prompts && !work.image && <section className={`${section} space-y-3`}><p className="text-xs font-bold text-yellow-400">04 · KADR REJASI</p>{work.niche !== 'vault_verse' && <label className="block text-sm text-gray-300">Bir kadr uchun maqsadli soniya<input className={`${field} max-w-40`} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label>}<p className="text-xs text-gray-400">Haqiqiy ovoz uzunligidan hisoblanadi; qismlar chegarasi va 200 rasm limiti sabab vaqt taxminiy.</p><button className="btn btn-primary" disabled={!!busy || !!storageError || imported} onClick={() => void prepare()}>Kadr rejasini tayyorlash</button></section>}
+      {(showHorrorFlow || (work.niche !== 'horror' && work.niche !== 'horror_espanol')) && work.voiceover && !work.prompts && !work.image && <section className={`${section} space-y-3`}><p className="text-xs font-bold text-yellow-400">04 · KADR REJASI</p>{isHistoryNiche(work.niche) && <p className="text-sm text-gray-300">Tarix hujjatli film: har bir rasmga joyi yoziladi — arxiv, portret, polaroid, xarita, karta. Flow shu rasmlarni yaratadi, video esa shu 5 usulda yig‘iladi.</p>}{work.niche !== 'vault_verse' && !isHistoryNiche(work.niche) && <label className="block text-sm text-gray-300">Bir kadr uchun maqsadli soniya<input className={`${field} max-w-40`} type="number" min="2" max="15" step="0.5" value={work.secondsPerShot} disabled={!!busy} onChange={e => { const n = Number(e.target.value); if (n >= 2 && n <= 15) void update({ secondsPerShot: n }); }}/></label>}<p className="text-xs text-gray-400">{isHistoryNiche(work.niche) ? 'Rasm soni ovoz matnidan chiqadi. Xarita kod bilan chiziladi.' : 'Haqiqiy ovoz uzunligidan hisoblanadi; qismlar chegarasi va 200 rasm limiti sabab vaqt taxminiy.'}</p><button className="btn btn-primary" disabled={!!busy || !!storageError || imported} onClick={() => void prepare()}>Kadr rejasini tayyorlash</button></section>}
       {work.niche === 'vault_verse' && work.prompts && <p className="text-xs text-amber-200">Har bir prompt ssenariy bo‘lagiga bog‘langan. Kadr vaqti ovoz bo‘limi uzunligi va so‘zlar sonidan taxmin qilinadi; so‘zma-so‘z aniq sinxronlash va karaoke subtitrlar hali mavjud emas.</p>}
       {(showHorrorFlow || (work.niche !== 'horror' && work.niche !== 'horror_espanol')) && work.prompts && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">04 · GOOGLE FLOW</p><h2 className="text-lg font-bold text-white">{work.prompts.length} ta rasm rejada</h2><label className="block text-xs text-gray-300">Rasm uslubi<textarea className={`${field} min-h-24`} value={work.style} disabled={!!busy || work.flowStarted} onChange={e => void update({ style: e.target.value })}/></label><details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Kadr promptlarini ko‘rish</summary><div className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap text-xs">{work.prompts.map(p => p.beatText ? `${p.prompt}\n   🎙 ${p.beatText}` : p.prompt).join('\n\n')}</div></details>
-        {work.prompts.some(p => !p.beatText) && work.niche !== 'vault_verse' && <p className="text-xs text-amber-200">Bu kadr rejasi ovoz matniga bog‘lanmagan (eski usul) — rasmlar ovozga mos kelmasligi mumkin. Qayta tuzing.</p>}
+        {isHistoryNiche(work.niche) && work.prompts.some((p) => !visualRole(p.prompt)) && <p className="text-xs text-amber-200">Bu eski oddiy kadr rejasi. Tarix montaji uchun “Kadr rejasini ovozga moslab qayta tuzish” ni bosing, keyin Flow rasmlarni yangidan yaratadi.</p>}
         <button className="btn btn-secondary" disabled={!!busy || matching || !!storageError} onClick={() => void replanShots()}>Kadr rejasini ovozga moslab qayta tuzish</button>
         {!work.flowStarted ? <button className="btn btn-primary" disabled={!!busy || !!storageError || work.media.length > 0 || !canStartImageFlow(work.visualMode, work.prompts)} onClick={() => void startFlow()}>Flow’da rasmlarni yaratish</button> : <p className="text-sm text-amber-200">Flow ishga tushirilgan: {work.image?.totalImages ?? work.media.length}/{work.prompts.length} rasm olindi. Takroriy yuborish avtomatik qilinmaydi; to‘xtab qolsa Flow oynasidagi rasmlarni saqlang.</p>}
         <StudioFlowResume key={work.id} work={work} disabled={!!busy || matching || !!storageError} onMedia={async (items) => {
