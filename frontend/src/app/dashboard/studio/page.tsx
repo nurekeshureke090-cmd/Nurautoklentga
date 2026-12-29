@@ -1,6 +1,7 @@
 'use client';
 
 import { listCloudStudioWorks, loadCloudStudioWork, saveCloudStudioWork, saveCloudStudioVideo, loadCloudStudioVideo } from '@/lib/studio-media-cloud';
+import { HISTORY_LONG_TITLE, historyLongScript, historyLongImages, longChapterName } from '@/lib/history-long-film';
 import { HISTORY_SAMPLE_TITLE, historySampleScript, historySampleImages } from '@/lib/history-export-sample';
 import { addArchivePortraits } from '@/lib/archive-photos';
 import { prepareHistoryPortraits } from '@/lib/docu/portrait-cutouts';
@@ -239,6 +240,40 @@ export default function UnifiedStudioPage() {
       await update({voiceover,audioParts:voiceover.parts,prompts,image,measuredVoiceSeconds:measured.structure.reduce((sum,p)=>sum+(p.durationSeconds??0),0)});
       await refreshList();setProgress('Namuna tayyor. «Videoni yig‘ish» tugmasini bosing.');
     } catch(e) {setError(e instanceof Error?e.message:'Namuna yaratilmagan.');}
+    finally{operation.current=false;setBusy('');}
+  };
+
+  const createLongHistoryFilm = async () => {
+    if(busy||matching||operation.current)return;
+    if(!window.confirm('Yangi uzun Ipak yo‘li hujjatli filmi avtomatik: tayyor asl illustratsiyalar, yangi Piper ovozi, jonli xarita, kesilgan personajlar, MP4 va shaxsiy bulut nusxasi. Pullik Flow ishlatilmaydi. Davom etilsinmi?'))return;
+    operation.current=true;setBusy('history-long');setError('');setStorageError('');
+    try{
+      await writes.current.catch(()=>{});
+      const current=workRef.current;
+      const resuming=current?.script?.title===HISTORY_LONG_TITLE&&cloudWorks.current.has(current.id);
+      const script=resuming?current!.script!:historyLongScript();
+      const next:StudioWork=resuming?current!:{...newStudioWork(crypto.randomUUID(),{...defaultVoice,language:'en',voice:PIPER_VOICE},defaultFlowStyleForNiche('entire_history')),script,durationMinutes:5,wordSync:false};
+      if(!resuming){
+        const {prompts,image}=await historyLongImages(script);
+        const full={...next,prompts,image};
+        setProgress('Film ssenariysi va 40 kadr bulutga saqlanmoqda…');await saveCloudStudioWork(full,setProgress);
+        cloudWorks.current.add(full.id);setCloudId(full.id);workRef.current=full;setWork(full);setTimeline(null);setPreviewPosition(null);setVideoOutdated(false);mp4.reset();writes.current=Promise.resolve();
+        window.history.replaceState(null,'',window.location.pathname+'?work='+encodeURIComponent(full.id));
+      }
+      let voiceover=workRef.current?.voiceover;
+      if(!voiceover){
+        voiceover=await generatePiperVoiceover(script,next.voice,{
+          resumeParts:workRef.current?.audioParts,
+          onPart:part=>update({audioParts:[...(workRef.current?.audioParts??[]).filter(p=>p.part!==part.part),part]}),
+          onProgress:(done,total)=>setProgress('Film Piper ovozi: '+done+'/'+total),onStatus:setProgress
+        });
+        const measured=await scriptWithMeasuredAudio(script,voiceover,audioFileUrl,measureAudioDuration);
+        await update({voiceover,audioParts:voiceover.parts,measuredVoiceSeconds:measured.structure.reduce((sum,p)=>sum+(p.durationSeconds??0),0)});
+      }
+      await refreshList();
+      setBusy('export'); if(!workRef.current)throw new Error('Film topilmadi.');
+      await renderTimeline(workRef.current,'export');
+    }catch(e){setError(e instanceof Error?e.message:'Uzun film yaratilmagan.');}
     finally{operation.current=false;setBusy('');}
   };
 
@@ -619,11 +654,8 @@ export default function UnifiedStudioPage() {
     try { await update({ image, media: [] }); await refreshList(); setError(''); } catch { setError('Rasmlarni tiklab saqlab bo‘lmadi.'); }
   };
 
-  const prepareTimeline = async (mode: 'preview' | 'export') => {
-    const current = workRef.current;
-    if (!current?.script || !current.voiceover || !current.image?.orderVerified || busy || matching || operation.current || storageError) return;
-    operation.current = true;
-    setBusy(mode); setError('');
+  const renderTimeline = async (current:StudioWork,mode:'preview'|'export')=>{
+    if(!current.script || !current.voiceover || !current.image?.orderVerified)throw new Error('Ssenariy, ovoz yoki kadrlar tayyor emas.');
     try {
       setProgress('Ovoz va rasmlar vaqti tekshirilmoqda…');
       await writes.current;
@@ -635,7 +667,8 @@ export default function UnifiedStudioPage() {
       const graded = applyBeatLabels(applyFilmLook(applyMotionClips(placeIntroClips(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), current.introClips ?? []), current.motionClips ?? []), filmLookForNiche(current.niche, current.filmLook)));
       if (isHistoryNiche(current.niche)) setProgress('Arxiv portretlari qidirilmoqda…');
       const visualFrames = isHistoryNiche(current.niche) ? await prepareHistoricalMaps(applyCompetitorMontage(await prepareHistoryPortraits(await addArchivePortraits(graded), setProgress), current.script.title), setProgress) : graded;
-      const withMotion = { ...result, frames: applyStickFigures(visualFrames, retainedStudioFigures(current.stickFigures ?? [])), sfxTracks };
+      const filmFrames=current.script.title===HISTORY_LONG_TITLE?visualFrames.map((f,i)=>i===0||visualFrames[i-1]?.sceneNum!==f.sceneNum?{...f,chapterCard:{eyebrow:'THE SILK ROADS  •  '+String(f.sceneNum).padStart(2,'0'),title:longChapterName(f.sceneNum)??current.script!.title}}:f):visualFrames;
+      const withMotion = { ...result, frames: applyStickFigures(filmFrames, retainedStudioFigures(current.stickFigures ?? [])), sfxTracks };
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
       const video = await mp4.start({ frames: withMotion.frames, audioTracks: withMotion.audio, sfxTracks: withMotion.sfxTracks, fps: current.niche === 'vault_verse' ? 25 : 24, width: current.niche === 'vault_verse' ? 1920 : 1280, height: current.niche === 'vault_verse' ? 1080 : 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
@@ -647,8 +680,15 @@ export default function UnifiedStudioPage() {
           catch(e){setProgress('MP4 tayyor. Bulutga saqlash muvaffaqiyatsiz; hozir yuklab oling.');setError(e instanceof Error?e.message:'Bulutga MP4 saqlanmadi.');}
         }else setProgress('Video tayyor. MP4 faylni yuklab oling.');
       } else setProgress('');
-    } catch (e) { setError(e instanceof Error ? e.message : 'Video yig‘ilmadi.'); }
-    finally { operation.current = false; setBusy(''); }
+    } catch (e) { throw e; }
+  };
+  const prepareTimeline = async (mode: 'preview' | 'export') => {
+    const current=workRef.current;
+    if(!current?.script||!current.voiceover||!current.image?.orderVerified||busy||matching||operation.current||storageError)return;
+    operation.current=true;setBusy(mode);setError('');
+    try{await renderTimeline(current,mode);}
+    catch(e){setError(e instanceof Error?e.message:'Video yig‘ilmadi.');}
+    finally{operation.current=false;setBusy('');}
   };
 
   const changeMotion = (num: number, enabled: boolean) => {
@@ -721,6 +761,7 @@ export default function UnifiedStudioPage() {
       <h2 className="text-base font-semibold text-white">Media va MP4 saqlash</h2>
       <p className="text-xs text-gray-300">Bulut rejimida rasm, ovoz va yakuniy MP4 shaxsiy hisobga bog‘lab shifrlanadi. Sahifani qayta ochganda tiklash mumkin. Brauzer eksporti baribir WebCodecs imkoniyatiga bog‘liq.</p>
       <div className="flex flex-wrap gap-2">
+        <button className="btn btn-primary" disabled={!!busy||matching} onClick={()=>void createLongHistoryFilm()}>Ipak yo‘li — uzun filmni avtomatik yaratish va MP4</button>
         <button className="btn btn-secondary" disabled={!!busy||matching} onClick={()=>void createHistoryExportSample()}>Ipak yo‘li — eksport sinovi</button>
         {work && cloudId!==work.id && <button className="btn btn-secondary" disabled={!!busy||matching} onClick={()=>void enableCloud()}>Loyiha va mediani bulutga saqlash</button>}
         {work && cloudId===work.id && <button className="btn btn-secondary" disabled={!!busy||matching} onClick={()=>void restoreCloudVideo()}>Bulutdagi MP4 ni qayta ochish</button>}

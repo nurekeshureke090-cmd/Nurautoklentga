@@ -33,7 +33,8 @@ async function seek(v:HTMLVideoElement,time:number){
  * maps and transparent portrait assets, not a pre-rendered or silent substitute. */
 export async function renderCanvasMp4(input:ExportInput,width:number,height:number,fps:number,totalFrames:number,signal:AbortSignal,progress:(n:number,msg:string)=>void):Promise<Blob>{
   const format=new Mp4OutputFormat();
-  const videoCodec=await getFirstEncodableVideoCodec(['avc','vp9','av1'],{width,height,bitrate:3_000_000});
+  const bitrate=totalFrames/fps>180?2_400_000:3_000_000;
+  const videoCodec=await getFirstEncodableVideoCodec(['avc','vp9','av1'],{width,height,bitrate});
   if(!videoCodec)throw new Error('WebGLsiz rejimda ham MP4 video kodeki mavjud emas.');
   const tracks=[...(input.audioTracks??[]).map(t=>({...t,volume:1})),...(input.sfxTracks??[])];
   const audioCodec=tracks.length?await getFirstEncodableAudioCodec(['aac','opus'],{numberOfChannels:2,sampleRate:48000,bitrate:128000}):null;
@@ -43,7 +44,7 @@ export async function renderCanvasMp4(input:ExportInput,width:number,height:numb
   const context=canvas.getContext('2d',{alpha:false});if(!context)throw new Error('Canvas 2D mavjud emas.');
   const ctx:CanvasRenderingContext2D=context;
   const target=new BufferTarget(),output=new Output({format,target});
-  const video=new CanvasSource(canvas,{codec:videoCodec,bitrate:3_000_000});output.addVideoTrack(video,{frameRate:fps});
+  const video=new CanvasSource(canvas,{codec:videoCodec,bitrate});output.addVideoTrack(video,{frameRate:fps});
   const audio=audioCodec?new AudioBufferSource({codec:audioCodec,bitrate:128000}):null;if(audio)output.addAudioTrack(audio);
   const mapHost=document.createElement('div'),mapRoot=createRoot(mapHost);
   let mapImg:HTMLImageElement|null=null,mapKey='';
@@ -65,10 +66,12 @@ export async function renderCanvasMp4(input:ExportInput,width:number,height:numb
         try{mapImg=await image(url);mapKey=key;}finally{URL.revokeObjectURL(url);}
       }
       ctx.drawImage(mapImg,0,0,w,h);
+    }else if(f.portraitBackground&&f.portraitLayers?.length){
+      ctx.filter='brightness(.48) saturate(.85)';cover(ctx,await getImage(f.portraitBackground),0,0,w,h,1.07+.06*p,Math.sin(t*.32)*w*.014);ctx.filter='none';
     }else if(f.src&&!f.historyPortraitBackdrop){
       const isVideo=f.src.startsWith('data:video/')||f.src.includes('/storage/videos/');
       if(isVideo){let v=videos.get(f.src);if(!v){v=await loadVideo(f.src);videos.set(f.src,v);}await seek(v,t*(f.playbackRate??1));cover(ctx,v,0,0,w,h);}
-      else{ctx.filter=f.look==='archival-film'?'saturate(.92) contrast(1.08)':'none';cover(ctx,await getImage(f.src),0,0,w,h,1.025+.095*p,Math.sin(p*Math.PI)*w*.018);ctx.filter='none';}
+      else{ctx.filter=f.look==='archival-film'?'saturate(.92) contrast(1.08)':'none';cover(ctx,await getImage(f.src),0,0,w,h,1.04+.13*(p*p*(3-2*p)),(f.num%2?1:-1)*Math.sin(p*Math.PI)*w*.025);ctx.filter='none';}
     }else{const bg=ctx.createRadialGradient(w/2,h*.35,0,w/2,h*.4,w*.65);bg.addColorStop(0,'#77766a');bg.addColorStop(1,'#151b20');ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);}
     if(f.look){const grad=ctx.createRadialGradient(w/2,h/2,h*.24,w/2,h/2,w*.62);grad.addColorStop(0,'transparent');grad.addColorStop(1,'rgba(0,0,0,.59)');ctx.fillStyle=grad;ctx.fillRect(0,0,w,h);
       if(f.look==='archival-film'){ctx.fillStyle='rgba(244,230,192,.12)';for(let i=0;i<22;i++){const n=Math.floor(t*fps)*31+i*271;ctx.fillRect((n*71)%w,(n*193)%h,1.3*scale,1.3*scale);}}}
@@ -76,7 +79,8 @@ export async function renderCanvasMp4(input:ExportInput,width:number,height:numb
       const pts=coords&&coords.length>=2?coords:[[(m.from?.x??22)*w/100,(m.from?.y??70)*h/100],[(m.to?.x??77)*w/100,(m.to?.y??37)*h/100]];
       const lengths=pts.slice(1).map((a,i)=>Math.hypot(a[0]!-pts[i]![0]!,a[1]!-pts[i]![1]!));let remain=lengths.reduce((a,b)=>a+b,0)*clamp(t/2.4),tip=pts[0]!,angle=0;ctx.strokeStyle='#e5bd57';ctx.lineWidth=4*scale;ctx.beginPath();ctx.moveTo(tip[0]!,tip[1]!);
       for(let i=0;i<lengths.length;i++){const a=pts[i]!,b=pts[i+1]!,r=clamp(remain/Math.max(lengths[i]!,.01));tip=[a[0]!+(b[0]!-a[0]!)*r,a[1]!+(b[1]!-a[1]!)*r];ctx.lineTo(tip[0]!,tip[1]!);angle=Math.atan2(b[1]!-a[1]!,b[0]!-a[0]!);remain-=lengths[i]!;if(remain<=0)break;}ctx.stroke();ctx.save();ctx.translate(tip[0]!,tip[1]!);ctx.rotate(angle);ctx.fillStyle='#e5bd57';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-20*scale,-8*scale);ctx.lineTo(-20*scale,8*scale);ctx.fill();ctx.restore();plate(ctx,m.title,w*.06,h*.09,19*scale);plate(ctx,coords?m.routeLabel:'SCHEMATIC — NOT TO SCALE',w*.5,h*.92,15*scale,true);}
-    if(f.portraitLayers?.length)for(const [i,l] of f.portraitLayers.entries()){const im=await getImage(l.src);const enter=clamp((t-(l.delaySec??i*.2))/.5);const boxW=(l.width??32)/100*w,ph=Math.min(h*.84,boxW*im.naturalHeight/im.naturalWidth),pw=ph*im.naturalWidth/im.naturalHeight;const x=(l.x??(5+i*18))/100*w+boxW/2;ctx.save();ctx.globalAlpha=enter;ctx.shadowColor='#0009';ctx.shadowBlur=18*scale;ctx.drawImage(im,x-pw/2,h-ph+(1-enter)*30*scale,pw,ph);ctx.restore();if(l.name&&enter>.75)plate(ctx,l.name,x,h*.89,21*scale,true);}
+    if(f.portraitLayers?.length)for(const [i,l] of f.portraitLayers.entries()){const im=await getImage(l.src);const enter=clamp((t-(l.delaySec??i*.2))/.5);const boxW=(l.width??32)/100*w,ph=Math.min(h*.84,boxW*im.naturalHeight/im.naturalWidth),pw=ph*im.naturalWidth/im.naturalHeight;const x=(l.x??(5+i*18))/100*w+boxW/2;ctx.save();ctx.globalAlpha=enter;ctx.shadowColor='#0009';ctx.shadowBlur=18*scale;const grow=1+.045*p,drift=Math.sin(t*.72+i)*8*scale,bob=Math.sin(t*1.35+i)*2.5*scale;
+      ctx.translate(x+drift,h+(1-enter)*38*scale+bob);ctx.rotate(Math.sin(t*.6+i)*.009);ctx.scale(grow,grow);ctx.drawImage(im,-pw/2,-ph,pw,ph);ctx.restore();if(l.name&&enter>.75)plate(ctx,l.name,x,h*.89,21*scale,true);}
     if(f.card){const cw=w*.42,ch=cw*9/16,x=f.card.side==='right'?w*.52:w*.06,y=h*.23;ctx.fillStyle='#f2eadb';ctx.fillRect(x-5,y-5,cw+10,ch+10);cover(ctx,await getImage(f.card.src),x,y,cw,ch,1+.03*p);}
     if(f.polaroid&&f.src&&!f.src.startsWith('data:video/')){const pw=w*.36,ph=h*.56,x=f.polaroid.side==='left'?w*.08:w*.56,y=h*.21;ctx.fillStyle='#e9e0c9';ctx.fillRect(x-8,y-8,pw+16,ph+38*scale);cover(ctx,await getImage(f.src),x,y,pw,ph);ctx.fillStyle='#272620';ctx.font=14*scale+'px Georgia';ctx.textAlign='left';ctx.fillText(f.polaroid.caption,x,y+ph+23*scale,pw);}
     if(f.label&&!f.historyTheme?.historicalLayers?.length)plate(ctx,f.label,w/2,h*.91,30*scale,true);
@@ -89,8 +93,14 @@ export async function renderCanvasMp4(input:ExportInput,width:number,height:numb
     if(frames.some(f=>f.stick))throw new Error('2D zaxira rejimi qo‘g‘irchoq animatsiyasini qo‘llamaydi. WebGL bilan eksport qiling.');
     await output.start();
     progress(0,'WebGLsiz 2D MP4: '+videoCodec+(audioCodec?' / '+audioCodec:''));
-    let index=0;
-    for(let n=0;n<totalFrames;n++){abort(signal);const t=n/fps;while(index+1<frames.length&&frames[index+1]!.startSec<=t+.5/fps)index++;const f=frames[index]!;await draw(f,Math.max(0,t-f.startSec));await video.add(n/fps,1/fps);if(n%12===0)progress(n/totalFrames*.85,'WebGLsiz 2D MP4: kadrlar kodlanmoqda…');}
+    let index=0, previous=-1, startTransition=-100;
+    const tail=document.createElement('canvas');tail.width=width;tail.height=height;const tailCtx=tail.getContext('2d');
+    for(let n=0;n<totalFrames;n++){abort(signal);const t=n/fps;while(index+1<frames.length&&frames[index+1]!.startSec<=t+.5/fps)index++;const f=frames[index]!;
+      if(index!==previous){if(previous>=0&&tailCtx){tailCtx.drawImage(canvas,0,0);startTransition=n;} previous=index;}
+      await draw(f,Math.max(0,t-f.startSec));
+      const blend=clamp(1-(n-startTransition)/(fps*.28));
+      if(blend>0&&tailCtx&&f.transition!=='cut'){ctx.save();ctx.globalAlpha=blend;ctx.drawImage(tail,0,0);ctx.restore();}
+      await video.add(n/fps,1/fps);if(n%12===0)progress(n/totalFrames*.85,'WebGLsiz 2D MP4: kadrlar kodlanmoqda…');}
     video.close();
     if(audio){
       const rate=48000, chunk=24;

@@ -81,15 +81,18 @@ export async function prepareHistoryPortraits<T extends PortraitInput>(frames: T
 }>> {
   const out: Array<T & { portraitCutout?: { src: string; name?: string; generated: boolean } }> = [];
   const masker = createHistoryMasker(onStatus);
+  const cache=new Map<string,Promise<string|null>>();
+  const cut=(src:string,chroma:boolean)=>{const key=String(chroma)+src;let pending=cache.get(key);if(!pending){pending=pngCutout(src,chroma,masker.predict);cache.set(key,pending);}return pending;};
   try { for (const frame of frames) {
     const archive = frame.archive;
-    const archived = archive ? await pngCutout(archive.src, false, masker.predict) : null;
+    const archived = archive ? await cut(archive.src, false) : null;
     if (archived) {
       out.push({ ...frame, portraitCutout: { src: archived, name: archive?.name, generated: false } });
       continue;
     }
-    const generated = /\[portrait\]/.test(frame.prompt) && frame.src ? await pngCutout(frame.src, true, masker.predict) : null;
+    const generated = /\[portrait\]/.test(frame.prompt) && frame.src ? await cut(frame.src, true) : null;
     out.push(generated ? { ...frame, portraitCutout: { src: generated, generated: true } } : frame);
   } } finally { masker.close(); }
   return out;
 }
+

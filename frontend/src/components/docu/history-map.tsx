@@ -190,7 +190,7 @@ export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; th
     return { locations, countries: geo.countries, lineA, lineB, front, pin, markA, markB, labelA, labelB, soldiers, flags };
   }, [theme]);
 
-  if (theme.historicalLayers?.length) {
+  if (theme.historicalLayers?.length && !theme.route) {
     const layers = theme.historicalLayers;
     const progress = clamp01(t);
     const mix = layers.length > 1 ? clamp01((progress - 0.44) / 0.18) : 0;
@@ -221,20 +221,34 @@ export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; th
   // A separate neutral locator treatment for automatic narration-driven maps.
   if (theme.locatorOnly) {
     const progress = clamp01(t);
-    const zoom = 1.02 + progress * 0.10;
+    const zoom = 1.01 + progress * 0.08;
+    const routePoints=drawn.locations.map(p=>p.point);
+    const routePath=routePoints.map((point,i)=>(i?"L":"M")+point.join(" ")).join(" ");
+    const routeT=clamp01((progress-.08)/.82);
     return (
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: '100%', display: 'block', overflow: 'hidden' }} role="img" aria-label="Modern geographic locator">
         <defs><radialGradient id="locator-vignette"><stop offset="60%" stopColor="#000" stopOpacity="0" /><stop offset="100%" stopColor="#0a1117" stopOpacity="0.32" /></radialGradient></defs>
-        <rect width={W} height={H} fill="#536b79" />
+        <rect width={W} height={H} fill="#385461" />
         <g transform={`translate(${W / 2} ${H / 2}) scale(${zoom}) translate(${-W / 2} ${-H / 2})`}>
           {drawn.countries.map(c => <path key={c.id} d={c.d} fill={theme.ochre.includes(c.id) ? '#c7ad70' : '#777b63'} fillOpacity={theme.ochre.includes(c.id) ? 0.35 + 0.65 * clamp01(progress * 3) : 0.85} stroke="#343a35" strokeWidth="0.8" />)}
-          {drawn.locations.map((place, i) => <g key={place.id} opacity={clamp01((progress - Math.min(i * 0.06, 0.35)) * 5)}>
-            <text x={Math.max(65, Math.min(W - 65, place.point[0]))} y={Math.max(30, Math.min(H - 65, place.point[1]))} textAnchor="middle" fontFamily="Georgia, serif" fontSize="18" fill="#fcf4dd" stroke="#293338" strokeWidth="3" paintOrder="stroke">{place.label}</text>
-          </g>)}
+          {theme.route&&routePoints.length>1&&<g fill="none" strokeLinecap="round" strokeLinejoin="round">
+             <path d={routePath} stroke="#253139" strokeWidth="7" opacity=".65"/>
+             <path d={routePath} stroke="#e9c463" strokeWidth="3.8" pathLength="1" strokeDasharray="1" strokeDashoffset={1-routeT}/>
+          </g>}
+          {drawn.locations.map((place, i) => {
+            const reveal=clamp01((progress-Math.min(i*.10,.62))*7),x=place.point[0],y=place.point[1];
+            return <g key={place.label+'-'+i} opacity={reveal}>
+              <circle cx={x} cy={y} r={8+Math.sin(progress*18+i)*2} fill="none" stroke="#e7bd65" strokeWidth="1.2" opacity=".55"/>
+              <circle cx={x} cy={y} r="4.2" fill="#a33e35" stroke="#f5d78d" strokeWidth="1.5"/>
+              <text x={Math.max(65,Math.min(W-65,x))} y={Math.max(30,Math.min(H-65,y+(i%2?24:-13)))} textAnchor="middle" fontFamily="Georgia, serif" fontWeight="bold" fontSize="17" fill="#fff4d6" stroke="#22343c" strokeWidth="3" paintOrder="stroke">{place.label}</text>
+            </g>
+          })}
         </g>
         <rect width={W} height={H} fill="url(#locator-vignette)" pointerEvents="none" />
+        <rect x="20" y="18" width="230" height="30" rx="2" fill="#1f3038" opacity=".9"/>
+        <text x="32" y="38" fill="#f9e0a1" fontSize="15" fontFamily="Georgia, serif" letterSpacing="1.2">{theme.route?'TRADE NETWORK':'GEOGRAPHIC CONTEXT'}</text>
         <rect x="0" y={H - 24} width={W} height="24" fill="#25323c" fillOpacity="0.94" />
-        <text x="14" y={H - 8} fill="#f4eee3" fontSize="12" fontFamily="sans-serif">Natural Earth · modern locator, not historical borders</text>
+        <text x="14" y={H - 8} fill="#f4eee3" fontSize="12" fontFamily="sans-serif">{theme.route?"Illustrative trade connections · Natural Earth modern reference geography":"Natural Earth · modern locator, not historical borders"}</text>
       </svg>
     );
   }
@@ -351,3 +365,4 @@ export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; th
     </svg>
   );
 }
+

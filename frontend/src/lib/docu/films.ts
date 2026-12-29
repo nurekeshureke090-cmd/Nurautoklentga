@@ -5,6 +5,8 @@ export type MapTheme = {
   locatorOnly?: boolean;
   historicalLayers?: import('./historical-maps').HistoricalLayer[];
   locations?: { id: string; label: string; lon: number; lat: number }[];
+  /** Ordered geographic locations for illustrative trade/travel routes only. */
+  route?: boolean;
   ochre: string[];
   terra: string[];
   blood: string[];
@@ -335,3 +337,4 @@ export function filmBeats(film: Film): Beat[] {
 export function beatTotal(beats: Beat[]) {
   return beats.reduce((n, b) => n + b.sec, 0);
 }
+

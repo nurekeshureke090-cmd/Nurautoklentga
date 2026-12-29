@@ -56,6 +56,8 @@ export interface MontageFrameItem {
   portraitLayers?: DocumentaryPortraitLayer[];
   transition?: 'ink-flash' | 'cut' | 'dissolve';
   historyPortraitBackdrop?: boolean;
+  /** Same narration segment archival plate, independently animated beneath the cutout. */
+  portraitBackground?: string;
   historyReconstruction?: boolean;
   historyMapPhase?: 'fill' | 'scroll' | 'arrows' | 'front' | 'pin' | 'losses';
   historyTheme?: import('@/lib/docu/films').MapTheme;
@@ -156,6 +158,8 @@ function FrameShot({
       <AbsoluteFill style={archival ? { transform: gateWeave(frame) } : undefined}>
       {videoSource && item.src ? (
         <Video src={item.src} muted playbackRate={item.playbackRate ?? 1} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade }} />
+      ) : item.portraitBackground && !codedMap && cutouts ? (
+        <Img src={item.portraitBackground} style={{width:'100%',height:'100%',objectFit:'cover',filter:'brightness(.48) saturate(.89)',transform:`scale(${1.07 + 0.06 * frame / Math.max(1,shotFrames)}) translateX(${Math.sin(frame / fps * .32) * 1.4}%)`}}/>
       ) : item.src && !codedMap && !item.historyPortraitBackdrop && (!cutouts || item.historyPortraitBackdrop === false) ? (
         sweep ? <>
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', filter: grade ? `blur(3px) ${grade}` : 'blur(3px)', transform: perspectiveBackground(frame, shotFrames) }} />
@@ -347,7 +351,7 @@ function PortraitStack({ layers }: { layers: DocumentaryPortraitLayer[] }) {
         const left = layer.x ?? (5 + index * 18);
         const width = layer.width ?? 32;
         return (
-          <div key={layer.src + '-' + index} style={{ position: 'absolute', left: left + '%', bottom: 0, width: width + '%', height: '84%', opacity: enter, transform: 'translateY(' + ((1 - enter) * 52) + 'px) scale(' + (0.9 + enter * 0.1) + ')', transformOrigin: 'bottom center', filter: 'drop-shadow(0 8px 18px rgba(0,0,0,0.7))' }}>
+          <div key={layer.src + '-' + index} style={{ position: 'absolute', left: left + '%', bottom: 0, width: width + '%', height: '84%', opacity: enter, transform: 'translate(' + Math.sin(frame / fps * .7 + index) * 9 + 'px,' + ((1 - enter) * 52 + Math.sin(frame / fps * 1.4 + index) * 3) + 'px) scale(' + (0.9 + enter * 0.1 + 0.035 * Math.min(1,frame/(fps*7))) + ')' + ' rotate(' + (Math.sin(frame/fps*.6+index)*.6) + 'deg)', transformOrigin: 'bottom center', filter: 'drop-shadow(0 8px 18px rgba(0,0,0,0.7))' }}>
             <Img src={layer.src} style={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'bottom center' }} />
             {layer.name && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 24, margin: 'auto', width: 'fit-content', padding: '6px 14px', background: 'rgba(0,0,0,0.72)', color: '#ffd83d', textShadow: '0 0 14px #ffb300', fontFamily: 'Georgia, serif', fontWeight: 700, fontSize: 38 }}>{layer.name}</div>}
           </div>
@@ -536,3 +540,4 @@ export default function RemotionPreview({
     </div>
   );
 }
+

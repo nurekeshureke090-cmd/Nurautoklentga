@@ -4,6 +4,19 @@ import { historicalMapIntent } from './historical-years';
 export type SceneRole = 'archive' | 'portrait' | 'polaroid' | 'map' | 'card';
 
 const PLACES: { names: string[]; id: string; lon: number; lat: number; code?: string; label: string }[] = [
+  { names: ['chang’an', "chang'an", 'changan', 'xian', 'xi’an'], id:'156', lon:108.94,lat:34.34,label:'Chang’an' },
+  { names: ['dunhuang'], id:'156',lon:94.66,lat:40.14,label:'Dunhuang' },
+  { names: ['kashgar'], id:'156',lon:75.99,lat:39.47,label:'Kashgar' },
+  { names: ['samarkand','samarqand'], id:'860',lon:66.96,lat:39.65,label:'Samarkand' },
+  { names: ['bukhara','buxoro'], id:'860',lon:64.42,lat:39.77,label:'Bukhara' },
+  { names: ['merv'], id:'795',lon:62.19,lat:37.66,label:'Merv' },
+  { names: ['baghdad'], id:'368',lon:44.37,lat:33.31,label:'Baghdad' },
+  { names: ['constantinople','istanbul'], id:'792',lon:28.98,lat:41.01,label:'Constantinople' },
+  { names: ['persia'], id:'364',lon:52.5,lat:32.4,label:'Persia' },
+  { names: ['quanzhou'], id:'156',lon:118.68,lat:24.87,label:'Quanzhou' },
+  { names: ['hormuz'], id:'364',lon:56.48,lat:27.06,label:'Hormuz' },
+  { names: ['malacca'], id:'458',lon:102.25,lat:2.19,label:'Malacca' },
+  { names: ['venice'], id:'380',lon:12.33,lat:45.44,label:'Venice' },
   { names: ["germany"], id: '276', lon: 13.4, lat: 52.5, code: 'DE', label: 'Germany' },
   { names: ["france"], id: '250', lon: 2.3, lat: 46.6, code: 'FR', label: 'France' },
   { names: ["united kingdom","britain"], id: '826', lon: -1.5, lat: 52.5, code: 'UK', label: 'Britain' },
@@ -41,6 +54,7 @@ export function placesIn(text: string) {
 
 export function sceneRole(text: string): SceneRole {
   if (historicalMapIntent(text)) return 'map';
+  if(placesIn(text).length>=2 && /\b(route|roads|caravan|journey|travel|sailing)\b/i.test(text)) return 'map';
   if (placesIn(text).length && /\b(border|borders|region|regions|territory|territories|geography|map|province|provinces|continent|continents|located|location|coast|coastline|neighboring|neighbouring)\b|chegara|hudud|xarita|mintaqa|границ|территор|географ|карт[аеуы]/iu.test(text)) return 'map';
   if (/\b(king|queen|emperor|empress|president|prime minister|ruler|monarch|leader|historian|portrait|general)\b|hukmdor|qirol|sulton|prezident|imperator|король|император|президент/iu.test(text)) return 'portrait';
   if (/\b(letter|document|manuscript|newspaper|photograph|portrait|diary|treaty)\b|hujjat|maktub|gazeta|документ|письмо/iu.test(text)) return 'polaroid';
@@ -64,7 +78,9 @@ function focusFor(points: { lon: number; lat: number }[]): [number, number, numb
 
 
 export function themeFromScript(text: string, title: string): MapTheme {
-  const found = placesIn(text);
+  const lower=text.toLocaleLowerCase('en');
+  const found = placesIn(text).sort((a,b)=>Math.min(...a.names.filter(n=>lower.includes(n)).map(n=>lower.indexOf(n)))-Math.min(...b.names.filter(n=>lower.includes(n)).map(n=>lower.indexOf(n))));
+  const route = found.length>=2 && /\b(trade routes?|caravans?|journeys?|travel|merchants|silk roads?|sailing|sea routes?|overland)\b/i.test(text) && !/\b(battle|attack|army|invasion|frontline)\b/i.test(text);
   const year = text.match(/\b(1[0-9]{3}|20[0-2][0-9])\b/)?.[0] ?? '';
   const blank: MapTheme = {
     ochre: [], terra: [], blood: [], flags: [],
@@ -77,8 +93,10 @@ export function themeFromScript(text: string, title: string): MapTheme {
   return {
     ...blank,
     locatorOnly: true,
+    route,
     locations: found.map(({ id, label, lon, lat }) => ({ id, label, lon, lat })),
     ochre: found.map(({ id }) => id),
     focus: focusFor(found),
   };
 }
+

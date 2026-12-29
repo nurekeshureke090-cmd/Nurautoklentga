@@ -52,7 +52,7 @@ export function visualRole(prompt: string | undefined): VisualRole | null {
 }
 
 /** Narration slices whose cleaned join matches the original, so voice sync stays valid. */
-export function splitBeats(text: string, targetWords = 80): string[] {
+export function splitBeats(text: string, targetWords = 20): string[] {
   const words = text.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean);
   if (!words.length) return [];
   const groups = Math.min(12, Math.max(1, Math.ceil(words.length / targetWords)));
@@ -83,7 +83,7 @@ export function historyFlowItems(script: Script): HistoryFlowItem[] {
   const items: HistoryFlowItem[] = [];
   // Aim for faster archival cuts, with a conservative budget for the 200-image Flow limit.
   const totalWords = script.structure.reduce((sum, part) => sum + narrationOf(part).trim().split(/\s+/).filter(Boolean).length, 0);
-  const targetWords = Math.max(32, Math.ceil(totalWords / Math.max(1, 200 - script.structure.length)));
+  const targetWords = Math.max(18, Math.ceil(totalWords / Math.max(1, 200 - script.structure.length)));
   for (const part of script.structure) {
     const beats = splitBeats(narrationOf(part), targetWords);
     beats.forEach((beat, shot) => {
@@ -117,6 +117,7 @@ type MontageInput = {
 export function applyCompetitorMontage<T extends MontageInput>(frames: T[], title: string): Array<T & {
   look: 'archival-film';
   historyPortraitBackdrop?: boolean;
+  portraitBackground?: string;
   historyReconstruction?: boolean;
   chapterCard?: { eyebrow: string; title: string; date?: string };
   polaroid?: { caption: string; side: 'left' | 'right' };
@@ -135,6 +136,7 @@ export function applyCompetitorMontage<T extends MontageInput>(frames: T[], titl
     const archive = codedMap ? undefined : frame.archive;
     const cutout = codedMap ? undefined : frame.portraitCutout;
     const side = index % 2 === 0 ? 'left' as const : 'right' as const;
+    const backdrop=frames.find(other=>other.sceneNum===frame.sceneNum && other!==frame && visualRole(other.prompt)==='archive' && !!other.src)?.src;
     const portraitLayers = cutout ? [{ src: cutout.src, name: cutout.name, x: side === 'left' ? 12 : 48, width: 40, delaySec: 0.2 }] : undefined;
     return {
       ...frame,
@@ -142,7 +144,7 @@ export function applyCompetitorMontage<T extends MontageInput>(frames: T[], titl
       ...(date ? { label: date } : {}),
       ...(!codedMap && !cutout && archive && role === 'portrait' ? { historyPortraitBackdrop: true } : {}),
       ...(codedMap ? { historyMapPhase: 'fill' as const, historyTheme: themeFromScript(narration, title) } : {}),
-      ...(portraitLayers ? { portraitLayers, historyPortraitBackdrop: !!cutout?.generated || role === 'portrait', historyReconstruction: !!cutout?.generated } : {}),
+      ...(portraitLayers ? { portraitLayers, historyPortraitBackdrop: !!cutout?.generated || role === 'portrait', historyReconstruction: !!cutout?.generated, ...(backdrop?{portraitBackground:backdrop}:{}) } : {}),
       ...(!codedMap && !cutout && archive ? { card: { src: archive.src, side, style: 'light' as const } } : {}),
       ...(!codedMap && !cutout && !archive && frame.src && (role === 'polaroid' || role === 'portrait') ? { polaroid: { caption: role === 'portrait' ? 'Historical reconstruction' : date || '', side } } : {}),
       ...(!codedMap && !cutout && !archive && role === 'card' && frame.src ? { card: { src: frame.src, side, style: 'light' as const } } : {}),
@@ -247,4 +249,5 @@ export function filmFromPlan(plan: DocuPlan): Film {
     theme: themeFromScript(plan.title, plan.title),
   };
 }
+
 
