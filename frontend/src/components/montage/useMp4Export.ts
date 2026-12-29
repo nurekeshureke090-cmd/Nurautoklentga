@@ -151,21 +151,6 @@ export function useMp4Export() {
         });
 
         if (controller.signal.aborted) return null;
-        if (!check.canRender) {
-          if (abortRef.current === controller) abortRef.current = null;
-          const reason =
-            check.issues.find((i) => i.severity === 'error')?.message ??
-            'Bu brauzer WebCodecs orqali MP4 kodlashni qo\u2018llab-quvvatlamaydi';
-          setState({
-            stage: 'error',
-            progress: 0,
-            renderedFrames: 0,
-            totalFrames,
-            etaSec: null,
-            message: formatMp4Error(`Brauzer bu sozlamada MP4 kodlay olmaydi: ${reason}`),
-          });
-          return null;
-        }
 
         setState({
           stage: 'checking',
@@ -196,6 +181,13 @@ export function useMp4Export() {
           subtitles: input.subtitles ?? true,
           title: input.title,
         }) as unknown as Record<string, unknown>;
+        const fallback = async () => {
+          const { renderCanvasMp4 } = await import('./canvasMp4');
+          return renderCanvasMp4(input, width, height, fps, totalFrames, controller.signal, (progress,message) => {
+            if (!controller.signal.aborted) setState({stage:'rendering',progress,renderedFrames:Math.round(progress*totalFrames),totalFrames,etaSec:null,message});
+          });
+        };
+        const renderRemotion = async () => {
         const result = await renderMediaOnWeb({
           inputProps: compositionProps,
           composition: {
@@ -232,7 +224,14 @@ export function useMp4Export() {
           },
         });
 
-        const blob = await result.getBlob();
+        return result.getBlob();
+        };
+        let blob: Blob;
+        if (!check.canRender) blob = await fallback();
+        else {
+          try { blob = await renderRemotion(); }
+          catch (e) { if (controller.signal.aborted) throw e; blob = await fallback(); }
+        }
         if (controller.signal.aborted) return null;
         if (abortRef.current === controller) abortRef.current = null;
         const name = safeName(input.title);
