@@ -60,7 +60,7 @@ jobs:
           node --check extension/aistudio-agent.js
       - name: Test historical documentary montage
         working-directory: frontend
-        run: ../backend/node_modules/.bin/tsx --test tests/history-documentary.test.ts tests/history-documentary-scenes.test.ts tests/history-documentary-ai-maps.test.ts
+        run: ../backend/node_modules/.bin/tsx --test tests/history-documentary.test.ts tests/history-documentary-scenes.test.ts tests/history-documentary-ai-maps.test.ts tests/history-narration.test.ts
       - name: Backend type check
         run: npm --prefix backend run type-check
       - name: Frontend type check
