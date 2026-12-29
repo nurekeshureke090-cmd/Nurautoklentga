@@ -84,10 +84,19 @@ export default function UnifiedStudioPage() {
   const [piperSample, setPiperSample] = useState('');
   const [error, setError] = useState('');
   const [storageError, setStorageError] = useState('');
+  const volatileWork = useRef<string | null>(null);
+  const [volatileId, setVolatileId] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<(SyncTimeline & { sfxTracks: StudioSfxTrack[] }) | null>(null);
   const [previewPosition, setPreviewPosition] = useState<number | null>(null);
   const [videoOutdated, setVideoOutdated] = useState(false);
   const mp4 = useMp4Export();
+
+  useEffect(() => {
+    if (!volatileId) return;
+    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [volatileId]);
 
   const refreshList = useCallback(async () => { setWorks(await listStudioWorks()); }, []);
   const update = useCallback((patch: Partial<StudioWork>) => {
@@ -97,7 +106,16 @@ export default function UnifiedStudioPage() {
     workRef.current = next;
     setWork(next);
     // Serial writes avoid an earlier slow save overwriting a newer Flow result.
-    const write = writes.current.catch(() => {}).then(() => saveStudioWork(next));
+    const write = writes.current.catch(() => {}).then(async () => {
+      if (volatileWork.current === next.id) return;
+      try { await saveStudioWork(next); }
+      catch (reason) {
+        if (reason instanceof DOMException && reason.name === 'QuotaExceededError' && isHistoryNiche(next.niche) && window.confirm('Brauzer xotirasi to‘lgan. Shu ishni vaqtinchalik sessiyada davom ettirasizmi? Keyingi ovoz, rasm va video fayllari saqlanmaydi; sahifani yopmang yoki yangilamang, yakunda videoni darhol yuklab oling. Oldingi saqlangan ishlar o‘chirilmaydi.')) {
+          volatileWork.current = next.id; setVolatileId(next.id); return;
+        }
+        throw reason;
+      }
+    });
     writes.current = write;
     void write.then(() => setStorageError('')).catch((reason: unknown) => setStorageError('Brauzer xotirasiga saqlab bo‘lmadi' + (reason instanceof DOMException ? ' (' + reason.name + ')' : '') + '. Muhim rasmlar va ovozni yuklab oling; yangi Flow ishini boshlamang.'));
     return write;
@@ -610,11 +628,12 @@ export default function UnifiedStudioPage() {
     <YouTubeMarketingMcp/>
     <header className="space-y-2"><p className="text-xs font-bold tracking-[0.2em] text-yellow-400">NURAUTO · YAGONA ISH JOYI</p><h1 className="text-2xl font-extrabold text-white sm:text-3xl">Bitta joyda video yarating</h1><p className="max-w-3xl text-sm text-gray-400">Nisha va davomiylikni tanlang. G‘oyani siz tanlaysiz; ssenariy, ovoz va kadr rejasi ketma-ket tayyorlanadi. Flow va AI uchun avval tasdiq so‘raladi.</p></header>
     <div className={`${section} flex flex-wrap items-end gap-3`}>
-      <button type="button" className="btn btn-primary" disabled={!!busy || matching} onClick={() => void makeWork()}><FolderPlus size={16}/> Yangi ish</button>
+      <button type="button" className="btn btn-primary" disabled={!!busy || matching || volatileId === work?.id} onClick={() => void makeWork()}><FolderPlus size={16}/> Yangi ish</button>
       <button type="button" className="btn btn-secondary" disabled={!!busy || matching || !pipeline.script} onClick={() => void makeWork(true)}>Mavjud ishni olish</button>
-      {works.length > 0 && <label className="min-w-48 flex-1 text-xs text-gray-300">Saqlangan ishlar<select aria-label="Saqlangan ishlar" className={field} disabled={!!busy || matching} value={work?.id ?? ''} onChange={(e) => void switchWork(e.target.value)}>{works.map((item) => <option key={item.id} value={item.id}>{researchNicheLabel(item.label)} · {item.images} rasm</option>)}</select></label>}
+      {works.length > 0 && <label className="min-w-48 flex-1 text-xs text-gray-300">Saqlangan ishlar<select aria-label="Saqlangan ishlar" className={field} disabled={!!busy || matching || volatileId === work?.id} value={work?.id ?? ''} onChange={(e) => void switchWork(e.target.value)}>{works.map((item) => <option key={item.id} value={item.id}>{researchNicheLabel(item.label)} · {item.images} rasm</option>)}</select></label>}
       <a href="#miniatyura" className="text-sm text-yellow-300 underline">Miniatyuraga o‘tish ↓</a><p className="w-full text-xs text-gray-400">Mavjud ishni olsangiz, ssenariy, ovoz, rasmlar va miniatyurasi nusxalanadi; avvalgi loyihalaringiz o‘chirilmaydi. Brauzer ma’lumotlari tozalansa saqlangan fayllar ham o‘chishi mumkin.</p>
     </div>
+    {volatileId === work?.id && <p role="alert" className="rounded-xl border border-amber-500/50 p-4 text-sm text-amber-200">Vaqtinchalik sessiya: keyingi o‘zgarishlar brauzer xotirasiga saqlanmaydi. Sahifani yangilamang, boshqa ishga o‘tmang; yakunda MP4 faylini darhol yuklab oling.</p>}
     {storageError && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{storageError}</p>}
     {error && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{error}</p>}
     {busy && <div role="status" className="flex items-center gap-3 rounded-xl border border-yellow-400/20 bg-yellow-400/5 p-4 text-sm text-yellow-100"><Loader2 size={17} className="animate-spin"/>{busy === 'export' ? `${mp4.state.message || progress} ${Math.round(mp4.state.progress * 100)}%` : progress}</div>}
@@ -665,8 +684,8 @@ export default function UnifiedStudioPage() {
       </section>}
       {work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">03 · SSENARIY VA OVOZ</p><h2 className="text-lg font-bold text-white">{work.script.title}</h2><div className="space-y-1 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-200"><p>AI mavzuga moslik yoki faktlarni kafolatlamaydi. Ovozdan oldin matn va manbalarni tekshiring.</p>{scriptReviewWarnings(work).map((warning,i)=><p key={i}>⚠ {warning}</p>)}</div><p className="text-sm text-gray-300">Ssenariy: {work.script.metadata.wordCount} so‘z · {work.script.metadata.totalDuration} {work.voiceover ? `· Ovoz: ${work.voiceover.parts.length} qism` : `· Ovoz: ${work.audioParts.length}/${work.script.structure.length} qism`}</p>{work.measuredVoiceSeconds != null && <p className="text-xs text-amber-200">Haqiqiy ovoz: {Math.floor(Math.round(work.measuredVoiceSeconds) / 60)}:{String(Math.round(work.measuredVoiceSeconds) % 60).padStart(2, '0')} · Maqsad: {work.durationMinutes} daqiqa{Math.abs(work.measuredVoiceSeconds - work.durationMinutes * 60) > work.durationMinutes * 6 ? ' — davomiylik maqsaddan farq qiladi.' : ''}</p>}<details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ssenariy matnini ko‘rish</summary><div className="mt-3 max-h-64 space-y-4 overflow-y-auto whitespace-pre-wrap">{work.script.structure.map(p => <p key={p.part}><strong>{p.part}-qism</strong><br/>{p.audio || p.content}</p>)}</div></details>{work.audioParts.length > 0 && <details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ovoz qismlarini tinglash yoki saqlash</summary>{work.audioParts.map(p => <div key={p.part} className="mt-3"><p className="mb-1 text-xs">{p.part}-qism</p><audio controls src={audioFileUrl(p.audioUrl)} className="max-w-full"/><a className="text-xs text-yellow-300 underline" href={audioFileUrl(p.audioUrl)} download={`ovoz-${p.part}.${p.format === 'wav' ? 'wav' : 'mp3'}`}>Ovozni yuklab olish</a></div>)}</details>}
         {!work.voiceover && <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ovozni yaratishda davom etish</button>}
-        {work.idea && work.research && work.analysis && <div className="space-y-1"><button className="btn btn-secondary btn-sm" disabled={!!busy || matching || !!storageError} onClick={() => void copyForNewScript()}>Mavzu bo‘yicha yangi ssenariy ishi yaratish</button><p className="text-xs text-gray-400">Eski ish va ovozlar saqlanadi; yangi ishga faqat mavzu, tadqiqot va sozlamalar ko‘chadi.</p></div>}
-        {(work.audioParts.length > 0 || !!work.voiceover) && <div className="space-y-1"><button className="btn btn-secondary btn-sm" disabled={!!busy || matching || !!storageError} onClick={() => void copyForNewVoice()}>Ovozni yangi ishda boshidan yaratish</button><p className="text-xs text-gray-400">Ssenariy va tadqiqot ko‘chiriladi; eski ish va ovozlar saqlanadi. Yangi ishda ovoz qayta yaratiladi.</p></div>}
+        {work.idea && work.research && work.analysis && <div className="space-y-1"><button className="btn btn-secondary btn-sm" disabled={!!busy || matching || !!storageError || volatileId === work.id} onClick={() => void copyForNewScript()}>Mavzu bo‘yicha yangi ssenariy ishi yaratish</button><p className="text-xs text-gray-400">Eski ish va ovozlar saqlanadi; yangi ishga faqat mavzu, tadqiqot va sozlamalar ko‘chadi.</p></div>}
+        {(work.audioParts.length > 0 || !!work.voiceover) && <div className="space-y-1"><button className="btn btn-secondary btn-sm" disabled={!!busy || matching || !!storageError || volatileId === work.id} onClick={() => void copyForNewVoice()}>Ovozni yangi ishda boshidan yaratish</button><p className="text-xs text-gray-400">Ssenariy va tadqiqot ko‘chiriladi; eski ish va ovozlar saqlanadi. Yangi ishda ovoz qayta yaratiladi.</p></div>}
         {imported && !work.image && <p className="text-xs text-amber-300">Kadr rejasi uchun avval tadqiqot va tahlil kerak. Mavjud loyiha alohida bo‘limda o‘zgarishsiz qoladi.</p>}
       </section>}
       <StudioThumbnail key={work.id} work={work} update={update} runTask={runThumbnailTask} disabled={!!busy || matching || !!storageError} active={busy.startsWith('thumbnail-')} progress={progress}/>
