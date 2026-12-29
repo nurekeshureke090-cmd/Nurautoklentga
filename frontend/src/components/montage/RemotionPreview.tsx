@@ -55,6 +55,8 @@ export interface MontageFrameItem {
   polaroid?: DocumentaryPolaroid;
   portraitLayers?: DocumentaryPortraitLayer[];
   transition?: 'ink-flash' | 'cut' | 'dissolve';
+  historyPortraitBackdrop?: boolean;
+  historyReconstruction?: boolean;
   historyMapPhase?: 'fill' | 'scroll' | 'arrows' | 'front' | 'pin' | 'losses';
   historyTheme?: import('@/lib/docu/films').MapTheme;
 }
@@ -82,13 +84,13 @@ export function aspectToSize(ratio: MontageCompositionProps['aspectRatio']): { w
 }
 
 /** History documentary style lower-third date badge: classic serif pill centered at bottom. */
-function DateLabel({ label }: { label: string }) {
+function DateLabel({ label, map = false }: { label: string; map?: boolean }) {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const enter = spring({ frame, fps, config: { damping: 18, stiffness: 140 } });
   const out = interpolate(frame, [Math.min(durationInFrames - 1, fps * 3.4), Math.min(durationInFrames, fps * 3.9)], [1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' });
   return (
-    <div style={{ position: 'absolute', left: '50%', bottom: '6%', opacity: Math.min(enter, out), transform: `translate(-50%, ${(1 - enter) * 14}px)`, background: 'rgba(12, 12, 18, 0.84)', color: '#f8f5ec', fontFamily: 'Georgia, "Times New Roman", serif', fontWeight: 700, fontSize: 32, letterSpacing: 1.5, padding: '8px 26px', border: '1.5px solid rgba(212, 184, 94, 0.75)', borderRadius: 6, boxShadow: '0 8px 24px rgba(0,0,0,0.6)', whiteSpace: 'nowrap' }}>
+    <div style={{ position: 'absolute', left: '50%', bottom: map ? '9%' : '6%', zIndex: 18, opacity: Math.min(enter, out), transform: `translate(-50%, ${(1 - enter) * 14}px)`, background: map ? '#f1e9d9' : 'rgba(12, 12, 18, 0.84)', color: map ? '#292821' : '#f8f5ec', fontFamily: 'Georgia, "Times New Roman", serif', fontWeight: 700, fontSize: 32, letterSpacing: 1.5, padding: '8px 26px', border: '1.5px solid rgba(212, 184, 94, 0.75)', borderRadius: 6, boxShadow: '0 8px 24px rgba(0,0,0,0.6)', whiteSpace: 'nowrap' }}>
       {label}
     </div>
   );
@@ -154,7 +156,7 @@ function FrameShot({
       <AbsoluteFill style={archival ? { transform: gateWeave(frame) } : undefined}>
       {videoSource && item.src ? (
         <Video src={item.src} muted playbackRate={item.playbackRate ?? 1} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: grade }} />
-      ) : item.src && !codedMap && !cutouts ? (
+      ) : item.src && !codedMap && !item.historyPortraitBackdrop && (!cutouts || item.historyPortraitBackdrop === false) ? (
         sweep ? <>
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', filter: grade ? `blur(3px) ${grade}` : 'blur(3px)', transform: perspectiveBackground(frame, shotFrames) }} />
           <Img src={item.src} style={{ position: 'absolute', width: '100%', height: '100%', objectFit: 'cover', transform: perspectiveSweep(frame, shotFrames), transformOrigin: 'center center', filter: grade, maskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)', WebkitMaskImage: 'radial-gradient(ellipse 50% 52% at 50% 50%, black 35%, transparent 100%)' }} />
@@ -162,12 +164,12 @@ function FrameShot({
       ) : (
         <AbsoluteFill
           style={{
-            background: codedMap || cutouts ? '#101418' : `linear-gradient(${120 + ((index * 37) % 180)}deg, #1a1603 0%, #0c0c11 70%)`,
+            background: item.historyPortraitBackdrop ? 'radial-gradient(ellipse at 50% 40%, #66675e, #22282a 73%, #111719)' : codedMap || cutouts ? '#101418' : `linear-gradient(${120 + ((index * 37) % 180)}deg, #1a1603 0%, #0c0c11 70%)`,
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          {!codedMap && !cutouts && <div
+          {!codedMap && !cutouts && !item.historyPortraitBackdrop && <div
             style={{
               fontFamily: 'ui-monospace, monospace',
               fontSize: 42,
@@ -192,7 +194,7 @@ function FrameShot({
       </AbsoluteFill>}
 
       {item.stick && <StickFigure selection={item.stick} />}
-      {item.label && <DateLabel label={item.label} />}
+      {item.label && !item.historyTheme?.historicalLayers?.length && <DateLabel label={item.label} map={!!item.historyTheme?.locatorOnly} />}
       {item.chapterCard && <ChapterCardOverlay card={item.chapterCard} />}
       {item.mapOverlay && <MapMotionOverlay spec={item.mapOverlay} />}
       {codedMap && item.historyMapPhase && item.historyTheme && (
@@ -202,6 +204,7 @@ function FrameShot({
       )}
       {item.polaroid && item.src && <PolaroidOverlay src={item.src} spec={item.polaroid} />}
       {item.portraitLayers?.length ? <PortraitStack layers={item.portraitLayers} /> : null}
+      {item.historyReconstruction && <div style={{ position:'absolute', right:'4%', top:'5%', zIndex:19, padding:'6px 12px', color:'#eee8db', background:'#232825', fontFamily:'Georgia, serif', fontSize:18 }}>Historical reconstruction</div>}
       {item.transition === 'ink-flash' && <InkFlashOverlay />}
       {!archival && film && <AbsoluteFill style={{ pointerEvents: 'none', overflow: 'hidden' }}>
         <AbsoluteFill style={{ background: VIGNETTE }} />

@@ -1,6 +1,9 @@
 'use client';
 
 import { addArchivePortraits } from '@/lib/archive-photos';
+import { prepareHistoryPortraits } from '@/lib/docu/portrait-cutouts';
+import { prepareHistoricalMaps } from '@/lib/docu/historical-maps';
+import { historyNarrationIssues, historyScriptFromNarration } from '@/lib/docu/history-narration';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Film, FolderPlus, Loader2, Sparkles } from 'lucide-react';
@@ -77,6 +80,7 @@ export default function UnifiedStudioPage() {
   const [busy, setBusy] = useState('');
   const [showHorrorFlow, setShowHorrorFlow] = useState(false);
   const [progress, setProgress] = useState('');
+  const [historyEdit, setHistoryEdit] = useState<{ workId: string; text: string } | null>(null);
   const [piperSample, setPiperSample] = useState('');
   const [error, setError] = useState('');
   const [storageError, setStorageError] = useState('');
@@ -289,6 +293,23 @@ export default function UnifiedStudioPage() {
     finally { operation.current = false; setBusy(''); }
   };
 
+  const saveHistoryNarration = async () => {
+    const current = workRef.current;
+    if (!current?.idea || !isHistoryNiche(current.niche) || historyEdit?.workId !== current.id || busy || matching || operation.current || storageError) return;
+    if (current.voiceover || current.audioParts.length || current.prompts || current.image || current.media.length || current.flowStarted) {
+      setError('Bu ishda ovoz yoki rasmlar bor. Ularni saqlash uchun yangi ssenariy ishi yarating.');
+      return;
+    }
+    operation.current = true; setBusy('manual-history'); setError('');
+    try {
+      const script = historyScriptFromNarration(current.idea.title, historyEdit.text);
+      await update({ script, scriptDraft: undefined, voiceReviewSignature: undefined });
+      setHistoryEdit(null); await refreshList();
+      setProgress('Qo‘lda tahrirlangan ssenariy saqlandi. Faktlarni tekshirib, ovoz yaratishga o‘ting.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Ssenariy saqlanmadi.'); }
+    finally { operation.current = false; setBusy(''); }
+  };
+
   const prepare = async (selected?: VideoIdea) => {
     if (!workRef.current || busy || matching || operation.current || storageError) return;
     if (!workRef.current.script && !window.confirm((workRef.current.niche === 'vault_verse' ? 'Tanlangan sarlavha Wikipedia’ga qidiruv uchun yuboriladi; topilgan maqola parchalari va ' : '') + (workRef.current.ideaOrigin === 'manual' ? 'O‘zingiz kiritgan sarlavha va qo‘shimcha qaydlar tashqi AI xizmatiga yuboriladi. Bu ish uchun YouTube tahlili bajarilmagan; AI faktlarini tekshirish kerak. ' : 'G‘oya, tadqiqot va kiritilgan qaydlar tashqi AI xizmatiga yuboriladi. ') + 'Uzun ssenariy uchun bir nechta so‘rov yuborilishi, limit yoki xarajat bo‘lishi mumkin. Davom etilsinmi?')) return;
@@ -339,12 +360,20 @@ export default function UnifiedStudioPage() {
           onQualityRetry: issues => window.confirm(`AI qaytargan matn ovoz uchun yaroqsiz: ${issues.join(' ')}\n\nFaqat shu qismni yana bir marta yozdirilsinmi? Yana bitta AI so‘rovi yuboriladi va xarajat yoki limit bo‘lishi mumkin. Avval saqlangan qismlar o‘zgarmaydi.`),
         });
         await update({ script, scriptDraft: undefined, voiceReviewSignature: undefined }); current = workRef.current!;
+        if (isHistoryNiche(current.niche)) {
+          const issues = historyNarrationIssues(script.structure.map(narrationOf).join('\n\n'));
+          if (issues.length) { setError(issues.join(' ') + ' Matnni quyida tahrirlang.'); await refreshList(); return; }
+        }
         await refreshList();
         setProgress('Ssenariy saqlandi. Ovozdan oldin mavzu va davomiylikni tekshiring.');
         return;
       }
       if (!current.voiceover) {
         const script = current.script!;
+        if (isHistoryNiche(current.niche)) {
+          const issues = historyNarrationIssues(script.structure.map(narrationOf).join('\n\n'));
+          if (issues.length) throw new Error(issues.join(' ') + ' Avval ssenariyni tahrirlang.');
+        }
         if (current.voiceReviewSignature !== scriptSignature(script)) {
           const warnings = scriptReviewWarnings(current);
           if (!window.confirm(`Ssenariy mavzu va faktlarga mosligini o‘zingiz tekshirdingizmi? AI va kiritilgan manbalar avtomatik tasdiqlanmagan.${warnings.length ? `\n\nOgohlantirishlar:\n${warnings.join('\n')}` : ''}\n\nTasdiqlasangiz, ovoz yaratish boshlanadi.`)) return;
@@ -509,7 +538,7 @@ export default function UnifiedStudioPage() {
       const sfxTracks = planStudioSfx(result.frames, cues, studioSfxSources(cues.map(c => c.name)));
       const graded = applyBeatLabels(applyFilmLook(applyMotionClips(placeIntroClips(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), current.introClips ?? []), current.motionClips ?? []), filmLookForNiche(current.niche, current.filmLook)));
       if (isHistoryNiche(current.niche)) setProgress('Arxiv portretlari qidirilmoqda…');
-      const visualFrames = isHistoryNiche(current.niche) ? applyCompetitorMontage(await addArchivePortraits(graded), current.script.title) : graded;
+      const visualFrames = isHistoryNiche(current.niche) ? await prepareHistoricalMaps(applyCompetitorMontage(await prepareHistoryPortraits(await addArchivePortraits(graded), setProgress), current.script.title), setProgress) : graded;
       const withMotion = { ...result, frames: applyStickFigures(visualFrames, retainedStudioFigures(current.stickFigures ?? [])), sfxTracks };
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
@@ -625,6 +654,15 @@ export default function UnifiedStudioPage() {
       {work.analysis && work.researchProvider !== 'manual' && <details className={`${section} text-sm text-gray-300`}><summary className="cursor-pointer font-semibold text-white">Nisha tahlilini ko‘rish{work.research ? ` · ${work.research.videoCount} ta video` : ''}</summary><div className="mt-3 space-y-3"><p>{work.analysis.analysis.marketSummary}</p>{work.analysis.analysis.successfulPatterns?.length > 0 && <div><strong className="text-yellow-200">Kuzatilgan yo‘nalishlar</strong><ul className="mt-1 list-inside list-disc">{work.analysis.analysis.successfulPatterns.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}{work.analysis.analysis.contentGaps?.length > 0 && <div><strong className="text-yellow-200">G‘oya imkoniyatlari</strong><ul className="mt-1 list-inside list-disc">{work.analysis.analysis.contentGaps.map((item, i) => <li key={i}>{item}</li>)}</ul></div>}<p><strong className="text-yellow-200">Tavsiya:</strong> {work.analysis.analysis.recommendedDirection}</p><p className="text-xs text-gray-400">AI xulosalari qidiruvda topilgan ochiq videolar namunasiga asoslanadi; ular kafolatlangan natija yoki butun bozorning to‘liq o‘lchovi emas.</p></div></details>}
       {work.ideas && !work.idea && !work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">02 · TANLASH</p><h2 className="text-lg font-bold text-white">G‘oyani tanlang</h2><div className="grid gap-3 sm:grid-cols-2">{work.ideas.ideas.map((idea) => <button key={idea.id} type="button" disabled={!!busy} onClick={() => void prepare(idea)} className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-left hover:border-yellow-400/50"><strong className="block text-sm text-white">{idea.title}</strong><span className="mt-2 block text-xs text-gray-400">{idea.hook}</span>{work.niche === 'vault_verse' && idea.whyItWillWork && <span className="mt-2 block text-xs text-gray-400">AI taxmini: {idea.whyItWillWork}</span>}<span className="mt-3 inline-flex items-center gap-1 text-xs text-yellow-300">Tanlash va davom etish <ArrowRight size={13}/></span></button>)}</div></section>}
       {work.idea && !work.script && <section className={`${section} space-y-3`}>{work.ideaOrigin === 'manual' && <p className="text-xs text-amber-200">Sarlavha qo‘lda kiritilgan. YouTube tahlili o‘tkazilmagan; AI tayyorlagan faktlarni mustaqil tekshiring.</p>}<h2 className="text-lg font-bold text-white">Tanlangan g‘oya: {work.idea.title}</h2><button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ssenariyni yaratishda davom etish</button></section>}
+      {isHistoryNiche(work.niche) && work.idea && !work.voiceover && !work.audioParts.length && !work.prompts && !work.image && !work.media.length && !work.flowStarted && <section className={`${section} space-y-3`}>
+        <h2 className="text-xl font-semibold text-white">Tarixiy ssenariyni qo‘lda tahrirlash</h2>
+        <p className="text-sm text-gray-300">AI matni sifatsiz bo‘lsa, tekshirilgan ovoz matnini shu yerga kiriting. Har bir paragraf alohida ovoz qismiga aylanadi. Ismlar, sanalar va dalillarni tekshiring.</p>
+        {historyEdit?.workId === work.id ? <>
+          <textarea aria-label="Tarixiy ovoz matni" className={`${field} min-h-64`} rows={14} maxLength={40000} value={historyEdit.text} disabled={!!busy} onChange={ev=>setHistoryEdit({workId:work.id,text:ev.target.value})}/>
+          <p className="text-xs text-gray-400">{historyEdit.text.trim().split(/\s+/).filter(Boolean).length} so‘z</p>
+          <div className="flex gap-2"><button className="btn btn-primary" disabled={!!busy || !!storageError || !historyEdit.text.trim()} onClick={()=>void saveHistoryNarration()}>Ssenariyni saqlash</button><button className="btn btn-secondary" disabled={!!busy} onClick={()=>setHistoryEdit(null)}>Bekor qilish</button></div>
+        </> : <button className="btn btn-secondary" disabled={!!busy} onClick={()=>setHistoryEdit({workId:work.id,text:work.script?.structure.map(narrationOf).join('\n\n')??''})}>{work.script ? 'Ssenariyni tahrirlash' : 'Tayyor ssenariyni kiritish'}</button>}
+      </section>}
       {work.script && <section className={`${section} space-y-4`}><p className="text-xs font-bold text-yellow-400">03 · SSENARIY VA OVOZ</p><h2 className="text-lg font-bold text-white">{work.script.title}</h2><div className="space-y-1 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3 text-xs text-amber-200"><p>AI mavzuga moslik yoki faktlarni kafolatlamaydi. Ovozdan oldin matn va manbalarni tekshiring.</p>{scriptReviewWarnings(work).map((warning,i)=><p key={i}>⚠ {warning}</p>)}</div><p className="text-sm text-gray-300">Ssenariy: {work.script.metadata.wordCount} so‘z · {work.script.metadata.totalDuration} {work.voiceover ? `· Ovoz: ${work.voiceover.parts.length} qism` : `· Ovoz: ${work.audioParts.length}/${work.script.structure.length} qism`}</p>{work.measuredVoiceSeconds != null && <p className="text-xs text-amber-200">Haqiqiy ovoz: {Math.floor(Math.round(work.measuredVoiceSeconds) / 60)}:{String(Math.round(work.measuredVoiceSeconds) % 60).padStart(2, '0')} · Maqsad: {work.durationMinutes} daqiqa{Math.abs(work.measuredVoiceSeconds - work.durationMinutes * 60) > work.durationMinutes * 6 ? ' — davomiylik maqsaddan farq qiladi.' : ''}</p>}<details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ssenariy matnini ko‘rish</summary><div className="mt-3 max-h-64 space-y-4 overflow-y-auto whitespace-pre-wrap">{work.script.structure.map(p => <p key={p.part}><strong>{p.part}-qism</strong><br/>{p.audio || p.content}</p>)}</div></details>{work.audioParts.length > 0 && <details className="text-sm text-gray-300"><summary className="cursor-pointer text-yellow-200">Ovoz qismlarini tinglash yoki saqlash</summary>{work.audioParts.map(p => <div key={p.part} className="mt-3"><p className="mb-1 text-xs">{p.part}-qism</p><audio controls src={audioFileUrl(p.audioUrl)} className="max-w-full"/><a className="text-xs text-yellow-300 underline" href={audioFileUrl(p.audioUrl)} download={`ovoz-${p.part}.${p.format === 'wav' ? 'wav' : 'mp3'}`}>Ovozni yuklab olish</a></div>)}</details>}
         {!work.voiceover && <button className="btn btn-primary" disabled={!!busy || !!storageError} onClick={() => void prepare()}>Ovozni yaratishda davom etish</button>}
         {work.idea && work.research && work.analysis && <div className="space-y-1"><button className="btn btn-secondary btn-sm" disabled={!!busy || matching || !!storageError} onClick={() => void copyForNewScript()}>Mavzu bo‘yicha yangi ssenariy ishi yaratish</button><p className="text-xs text-gray-400">Eski ish va ovozlar saqlanadi; yangi ishga faqat mavzu, tadqiqot va sozlamalar ko‘chadi.</p></div>}

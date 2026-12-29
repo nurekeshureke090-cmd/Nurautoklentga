@@ -4,6 +4,9 @@ import { narrationOf } from '@/lib/synchronized-timeline';
 import { beatLabel } from '@/lib/archival-film';
 import { FILMS, type Film, type MapTheme } from '@/lib/docu/films';
 import type { MapPhase } from '@/lib/docu/beats';
+import { snapshotYears } from './historical-years';
+import { placesIn, sceneRole, themeFromScript } from './scene-planning';
+export { themeFromScript } from './scene-planning';
 
 export const PLAN_KEY = 'nurauto_docu_plan';
 
@@ -62,7 +65,8 @@ export function splitBeats(text: string, targetWords = 80): string[] {
 function promptFor(role: VisualRole, title: string, beat: string): string {
   const line = beat.replace(/\s+/g, ' ').trim().slice(0, 240);
   const ban = `Show only this moment from "${title}". No map, no arrows, no letters, no watermark, no unrelated scene.`;
-  if (role === 'portrait') return `Archival photograph of the person in this script moment, full body, plain dark background. ${ban} Script: "${line}"`;
+  if (role === 'portrait') return `Historical visual reconstruction of the person in this script moment, full body centered, all silhouette inside frame, flat saturated green chroma-key background (#00ff00), no shadows, no green clothing. ${ban} Script: "${line}"`;
+  if (role === 'map') return `Wide historical landscape establishing shot as fallback for a separately coded locator map. ${ban} Script: "${line}"`;
   if (role === 'polaroid') return `Close archival photograph of the person or object in this script moment. ${ban} Script: "${line}"`;
   if (role === 'card') return `Archival photograph of the object in this script moment, 16:9. ${ban} Script: "${line}"`;
   return `Wide 16:9 archival photograph of the place or event in this script moment. ${ban} Script: "${line}"`;
@@ -77,12 +81,13 @@ export type HistoryFlowItem = { id: string; prompt: string; mode: 'image'; beatT
 export function historyFlowItems(script: Script): HistoryFlowItem[] {
   const title = script.title.trim() || 'History documentary';
   const items: HistoryFlowItem[] = [];
-  let roleIndex = 0;
+  // Aim for faster archival cuts, with a conservative budget for the 200-image Flow limit.
+  const totalWords = script.structure.reduce((sum, part) => sum + narrationOf(part).trim().split(/\s+/).filter(Boolean).length, 0);
+  const targetWords = Math.max(32, Math.ceil(totalWords / Math.max(1, 200 - script.structure.length)));
   for (const part of script.structure) {
-    const beats = splitBeats(narrationOf(part));
+    const beats = splitBeats(narrationOf(part), targetWords);
     beats.forEach((beat, shot) => {
-      const role = VISUAL_ROLES[roleIndex % VISUAL_ROLES.length]!;
-      roleIndex += 1;
+      const role = sceneRole(beat);
       items.push({
         id: `${part.part}-${shot}`,
         prompt: `#${String(items.length + 1).padStart(2, '0')} [${role}] ${promptFor(role, title, beat)}`,
@@ -94,89 +99,6 @@ export function historyFlowItems(script: Script): HistoryFlowItem[] {
   return items;
 }
 
-const PLACES: { names: string[]; id: string; lon: number; lat: number; code?: string; label: string }[] = [
-  { names: ['germany', 'german', 'prussia', 'berlin'], id: '276', lon: 13.4, lat: 52.5, code: 'DE', label: 'Germany' },
-  { names: ['france', 'french', 'paris'], id: '250', lon: 2.3, lat: 46.6, code: 'FR', label: 'France' },
-  { names: ['britain', 'british', 'england', 'london'], id: '826', lon: -1.5, lat: 52.5, code: 'UK', label: 'Britain' },
-  { names: ['austria', 'vienna'], id: '040', lon: 14.5, lat: 47.5, code: 'AT', label: 'Austria' },
-  { names: ['russia', 'russian', 'moscow'], id: '643', lon: 37.6, lat: 55.7, code: 'RU', label: 'Russia' },
-  { names: ['italy', 'italian', 'rome'], id: '380', lon: 12.5, lat: 42.5, label: 'Italy' },
-  { names: ['ottoman', 'turkey', 'istanbul', 'constantinople'], id: '792', lon: 35, lat: 39, code: 'OT', label: 'Ottoman' },
-  { names: ['spain', 'spanish', 'madrid'], id: '724', lon: -3.7, lat: 40.4, label: 'Spain' },
-  { names: ['poland', 'polish', 'warsaw'], id: '616', lon: 19.4, lat: 52.1, label: 'Poland' },
-  { names: ['serbia', 'belgrade', 'sarajevo', 'bosnia'], id: '688', lon: 20.4, lat: 44.8, label: 'Balkans' },
-  { names: ['greece', 'greek', 'athens'], id: '300', lon: 23.7, lat: 38.2, label: 'Greece' },
-  { names: ['egypt', 'egyptian', 'cairo'], id: '818', lon: 31.2, lat: 26.8, label: 'Egypt' },
-  { names: ['china', 'chinese', 'beijing'], id: '156', lon: 104, lat: 35, label: 'China' },
-  { names: ['japan', 'japanese', 'tokyo'], id: '392', lon: 138, lat: 36, label: 'Japan' },
-  { names: ['india', 'indian', 'delhi'], id: '356', lon: 79, lat: 22, label: 'India' },
-  { names: ['persia', 'iran'], id: '364', lon: 53, lat: 32, label: 'Persia' },
-  { names: ['mongolia', 'mongol'], id: '496', lon: 103, lat: 47, label: 'Mongolia' },
-  { names: ['america', 'united states', 'usa'], id: '840', lon: -98, lat: 39, label: 'America' },
-  { names: ['mexico'], id: '484', lon: -102, lat: 23, label: 'Mexico' },
-  { names: ['brazil'], id: '076', lon: -52, lat: -10, label: 'Brazil' },
-];
-
-function placesIn(text: string) {
-  const lower = text.toLowerCase();
-  const found: typeof PLACES = [];
-  for (const place of PLACES) {
-    if (place.names.some((name) => lower.includes(name)) && !found.some((item) => item.id === place.id)) found.push(place);
-  }
-  return found;
-}
-
-function focusFor(points: { lon: number; lat: number }[]): [number, number, number, number] {
-  if (points.length < 1) return [-130, -40, 150, 65];
-  const lons = points.map((p) => p.lon);
-  const lats = points.map((p) => p.lat);
-  const span = Math.max(18, Math.max(...lons) - Math.min(...lons), Math.max(...lats) - Math.min(...lats));
-  const pad = span * 0.45;
-  return [
-    Math.max(-170, Math.min(...lons) - pad),
-    Math.max(-55, Math.min(...lats) - pad),
-    Math.min(180, Math.max(...lons) + pad),
-    Math.min(75, Math.max(...lats) + pad),
-  ];
-}
-
-/** Map colours, arrow and pin come from the script. The WWI template is not reused. */
-export function themeFromScript(text: string, title: string): MapTheme {
-  const found = placesIn(text);
-  const year = text.match(/\b(1[0-9]{3}|20[0-2][0-9])\b/)?.[0] ?? '';
-  const blank: MapTheme = {
-    ochre: [], terra: [], blood: [], flags: [],
-    lineA: [], lineB: [], front: [],
-    pin: [10, 48], markA: [10, 48], markB: [10, 48], labelA: [10, 48], labelB: [10, 48],
-    lineALabel: '', lineBLabel: '', pinLabel: (year || title).slice(0, 28),
-    lossA: '', lossB: '', treatyKicker: '', treatyTitle: title.slice(0, 32), treatyLine: '',
-    focus: [-130, -40, 150, 65],
-  };
-  if (!found.length) return blank;
-  const mid = Math.ceil(found.length / 2);
-  const a = found[0]!;
-  const b = found[1];
-  return {
-    ...blank,
-    ochre: found.slice(0, mid).map((p) => p.id),
-    terra: found.slice(mid).map((p) => p.id),
-    flags: found.flatMap((p) => (p.code ? [{ id: p.id, code: p.code }] : [])).slice(0, 5),
-    lineA: b ? [[a.lon, a.lat], [b.lon, b.lat]] : [],
-    lineB: [],
-    front: found.slice(0, 4).map((p) => [p.lon, p.lat]),
-    pin: [a.lon, a.lat],
-    markA: [a.lon, a.lat],
-    markB: [b?.lon ?? a.lon, b?.lat ?? a.lat],
-    labelA: [a.lon, a.lat],
-    labelB: [b?.lon ?? a.lon, b?.lat ?? a.lat],
-    lineALabel: a.label,
-    lineBLabel: b?.label ?? '',
-    pinLabel: (year || a.label).slice(0, 28),
-    treatyLine: found.map((p) => p.label).slice(0, 3).join(' · '),
-    focus: focusFor(found),
-  };
-}
-
 export function historyTheme(title: string, date?: string, scriptText = ''): MapTheme {
   return themeFromScript(`${title} ${date ?? ''} ${scriptText}`, title);
 }
@@ -186,11 +108,16 @@ type MontageInput = {
   src?: string | null;
   voiceText?: string;
   sceneNum: number;
+  archive?: { src: string; name: string; source?: string };
+  portraitCutout?: { src: string; name?: string; generated: boolean };
+  mapOverlay?: unknown;
 };
 
 /** Place each generated image into the competitor montage recipe named in its prompt. */
 export function applyCompetitorMontage<T extends MontageInput>(frames: T[], title: string): Array<T & {
   look: 'archival-film';
+  historyPortraitBackdrop?: boolean;
+  historyReconstruction?: boolean;
   chapterCard?: { eyebrow: string; title: string; date?: string };
   polaroid?: { caption: string; side: 'left' | 'right' };
   portraitLayers?: Array<{ src: string; name?: string; x?: number; width?: number; delaySec?: number }>;
@@ -200,32 +127,25 @@ export function applyCompetitorMontage<T extends MontageInput>(frames: T[], titl
   transition?: 'ink-flash';
   label?: string;
 }> {
-  const photos = frames.filter((frame) => visualRole(frame.prompt) !== 'map' && frame.src);
-  const theme = themeFromScript(`${title} ${frames.map((frame) => frame.voiceText ?? '').join(' ')}`, title);
-  const taggedMap = frames.findIndex((frame) => visualRole(frame.prompt) === 'map');
-  const mapIndex = taggedMap >= 0 ? taggedMap : Math.min(1, Math.max(0, frames.length - 1));
-  let photoCursor = 0;
   return frames.map((frame, index) => {
     const role = visualRole(frame.prompt);
     const date = beatLabel(frame.voiceText);
-    const codedMap = index === mapIndex;
-    const photo = role === 'map' && !codedMap ? photos[photoCursor++ % Math.max(1, photos.length)] : undefined;
-    const archive = codedMap ? undefined : (frame as { archive?: { src: string; name: string } }).archive;
-    const portraitLayers = archive
-      ? [{ src: archive.src, name: archive.name, x: 30, width: 40, delaySec: 0.3 }]
-      : role === 'portrait' && frame.src && !codedMap
-        ? [{ src: frame.src, x: 18, width: 42, delaySec: 0 }]
-        : undefined;
+    const narration = frame.voiceText ?? '';
+    const codedMap = !frame.mapOverlay && (role === 'map' || sceneRole(narration) === 'map') && (placesIn(narration).length > 0 || snapshotYears(narration).length > 0);
+    const archive = codedMap ? undefined : frame.archive;
+    const cutout = codedMap ? undefined : frame.portraitCutout;
+    const side = index % 2 === 0 ? 'left' as const : 'right' as const;
+    const portraitLayers = cutout ? [{ src: cutout.src, name: cutout.name, x: side === 'left' ? 12 : 48, width: 40, delaySec: 0.2 }] : undefined;
     return {
       ...frame,
-      ...(photo?.src ? { src: photo.src } : {}),
-      ...(codedMap ? { src: null } : {}),
       look: 'archival-film' as const,
       ...(date ? { label: date } : {}),
-      ...(role === 'polaroid' && frame.src && !codedMap && !archive ? { polaroid: { caption: date || '', side: (index % 2 === 0 ? 'left' : 'right') as 'left' | 'right' } } : {}),
-      ...(portraitLayers ? { portraitLayers } : {}),
-      ...(role === 'card' && frame.src && !codedMap && !archive ? { card: { src: frame.src, side: (index % 2 === 0 ? 'right' : 'left') as 'left' | 'right', style: 'light' as const } } : {}),
-      ...(codedMap ? { historyMapPhase: 'fill' as const, historyTheme: theme } : {}),
+      ...(!codedMap && !cutout && archive && role === 'portrait' ? { historyPortraitBackdrop: true } : {}),
+      ...(codedMap ? { historyMapPhase: 'fill' as const, historyTheme: themeFromScript(narration, title) } : {}),
+      ...(portraitLayers ? { portraitLayers, historyPortraitBackdrop: !!cutout?.generated || role === 'portrait', historyReconstruction: !!cutout?.generated } : {}),
+      ...(!codedMap && !cutout && archive ? { card: { src: archive.src, side, style: 'light' as const } } : {}),
+      ...(!codedMap && !cutout && !archive && frame.src && (role === 'polaroid' || role === 'portrait') ? { polaroid: { caption: role === 'portrait' ? 'Historical reconstruction' : date || '', side } } : {}),
+      ...(!codedMap && !cutout && !archive && role === 'card' && frame.src ? { card: { src: frame.src, side, style: 'light' as const } } : {}),
     };
   });
 }
@@ -253,7 +173,7 @@ export function buildDocuPlan(script: Script, niche: string): DocuPlan {
   const end = found[found.length - 1] ?? start;
   const durationSec = durationOf(script);
   const extra = durationSec > 8 * 60 ? 2 : durationSec > 4 * 60 ? 1 : 0;
-  const portrait = () => promptFor('portrait', title, title);
+  const portrait = () => promptFor('portrait', title, title).replace('flat saturated green chroma-key background (#00ff00), no shadows, no green clothing', 'plain dark background');
   const archive = (what: string) => promptFor('archive', title, what);
   const slots: DocuSlot[] = [
     { id: 'flash', role: 'chapter', sec: 0.9, caption: 'Ink flash', title, sub: start || title },

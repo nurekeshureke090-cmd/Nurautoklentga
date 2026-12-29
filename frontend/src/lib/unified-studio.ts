@@ -4,6 +4,7 @@ import type { StickSelection, StudioSfxCue, StudioMotionClip } from './studio-ef
 import { STICKMAN_FLOW_STYLE, type FlowItem, type FlowMedia } from './flow-extension';
 import { researchNicheLabel } from './research-niche';
 import { narrationQualityIssues } from './sectioned-script';
+import { historyNarrationIssues } from './docu/history-narration';
 import type { StudioVisualMode } from './studio-visual-mode';
 
 /** A studio work item is independent of the existing pipeline and its media. */
@@ -199,6 +200,7 @@ export function scriptReviewWarnings(work: Pick<StudioWork, 'script' | 'idea' | 
   const warnings: string[] = [];
   const narration = script.structure.map(part => part.audio || part.content || '').join(' ');
   warnings.push(...narrationQualityIssues(narration));
+  if (['entire_history','history','war_stories'].includes(work.niche)) warnings.push(...historyNarrationIssues(narration));
   const words = narration.trim().split(/\s+/).filter(Boolean).length;
   const wpm = script.metadata.estimatedWordsPerMinute || (work.niche === 'vault_verse' ? 120 : 156);
   if (work.durationMinutes > 0 && words < work.durationMinutes * wpm * 0.9) {
