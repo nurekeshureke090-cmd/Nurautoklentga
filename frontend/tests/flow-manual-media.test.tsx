@@ -64,3 +64,11 @@ test('manual recovery requires a chosen slot, file and explicit confirmation', a
     Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
   }
 });
+
+
+test('history manual import is opt-in before Flow and never submits a Flow job', () => {
+  const w = {...work(), flowStarted: false};
+  const html = renderToString(<StudioFlowManualMedia work={w} allowBeforeFlow disabled={false} onAdd={async () => {}} />);
+  assert.match(html, /Video scene/); assert.doesNotMatch(html, /Existing image/);
+  assert.match(html, /Bu Flow’da yangi generatsiya boshlamaydi/);
+});
