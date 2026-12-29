@@ -40,7 +40,8 @@ export async function renderCanvasMp4(input:ExportInput,width:number,height:numb
   if(tracks.length&&!audioCodec)throw new Error('MP4 ovoz kodeki mavjud emas. Ovozsiz eksport qilinmadi.');
   abort(signal);
   const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
-  const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)throw new Error('Canvas 2D mavjud emas.');
+  const context=canvas.getContext('2d',{alpha:false});if(!context)throw new Error('Canvas 2D mavjud emas.');
+  const ctx:CanvasRenderingContext2D=context;
   const target=new BufferTarget(),output=new Output({format,target});
   const video=new CanvasSource(canvas,{codec:videoCodec,bitrate:3_000_000});output.addVideoTrack(video,{frameRate:fps});
   const audio=audioCodec?new AudioBufferSource({codec:audioCodec,bitrate:128000}):null;if(audio)output.addAudioTrack(audio);
@@ -75,10 +76,11 @@ export async function renderCanvasMp4(input:ExportInput,width:number,height:numb
       const pts=coords&&coords.length>=2?coords:[[(m.from?.x??22)*w/100,(m.from?.y??70)*h/100],[(m.to?.x??77)*w/100,(m.to?.y??37)*h/100]];
       const lengths=pts.slice(1).map((a,i)=>Math.hypot(a[0]!-pts[i]![0]!,a[1]!-pts[i]![1]!));let remain=lengths.reduce((a,b)=>a+b,0)*clamp(t/2.4),tip=pts[0]!,angle=0;ctx.strokeStyle='#e5bd57';ctx.lineWidth=4*scale;ctx.beginPath();ctx.moveTo(tip[0]!,tip[1]!);
       for(let i=0;i<lengths.length;i++){const a=pts[i]!,b=pts[i+1]!,r=clamp(remain/Math.max(lengths[i]!,.01));tip=[a[0]!+(b[0]!-a[0]!)*r,a[1]!+(b[1]!-a[1]!)*r];ctx.lineTo(tip[0]!,tip[1]!);angle=Math.atan2(b[1]!-a[1]!,b[0]!-a[0]!);remain-=lengths[i]!;if(remain<=0)break;}ctx.stroke();ctx.save();ctx.translate(tip[0]!,tip[1]!);ctx.rotate(angle);ctx.fillStyle='#e5bd57';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(-20*scale,-8*scale);ctx.lineTo(-20*scale,8*scale);ctx.fill();ctx.restore();plate(ctx,m.title,w*.06,h*.09,19*scale);plate(ctx,coords?m.routeLabel:'SCHEMATIC — NOT TO SCALE',w*.5,h*.92,15*scale,true);}
-    if(f.portraitLayers?.length)for(const [i,l] of f.portraitLayers.entries()){const im=await getImage(l.src);const enter=clamp((t-(l.delaySec??i*.2))/.5);const pw=(l.width??42)/100*w,ph=Math.min(h*.86,pw*im.naturalHeight/im.naturalWidth);const x=(l.x??50)/100*w;ctx.save();ctx.globalAlpha=enter;ctx.shadowColor='#0009';ctx.shadowBlur=18*scale;ctx.drawImage(im,x-pw/2,h-ph+(1-enter)*30*scale,pw,ph);ctx.restore();if(l.name&&enter>.75)plate(ctx,l.name,x,h*.89,21*scale,true);}
+    if(f.portraitLayers?.length)for(const [i,l] of f.portraitLayers.entries()){const im=await getImage(l.src);const enter=clamp((t-(l.delaySec??i*.2))/.5);const boxW=(l.width??32)/100*w,ph=Math.min(h*.84,boxW*im.naturalHeight/im.naturalWidth),pw=ph*im.naturalWidth/im.naturalHeight;const x=(l.x??(5+i*18))/100*w+boxW/2;ctx.save();ctx.globalAlpha=enter;ctx.shadowColor='#0009';ctx.shadowBlur=18*scale;ctx.drawImage(im,x-pw/2,h-ph+(1-enter)*30*scale,pw,ph);ctx.restore();if(l.name&&enter>.75)plate(ctx,l.name,x,h*.89,21*scale,true);}
     if(f.card){const cw=w*.42,ch=cw*9/16,x=f.card.side==='right'?w*.52:w*.06,y=h*.23;ctx.fillStyle='#f2eadb';ctx.fillRect(x-5,y-5,cw+10,ch+10);cover(ctx,await getImage(f.card.src),x,y,cw,ch,1+.03*p);}
     if(f.polaroid&&f.src&&!f.src.startsWith('data:video/')){const pw=w*.36,ph=h*.56,x=f.polaroid.side==='left'?w*.08:w*.56,y=h*.21;ctx.fillStyle='#e9e0c9';ctx.fillRect(x-8,y-8,pw+16,ph+38*scale);cover(ctx,await getImage(f.src),x,y,pw,ph);ctx.fillStyle='#272620';ctx.font=14*scale+'px Georgia';ctx.textAlign='left';ctx.fillText(f.polaroid.caption,x,y+ph+23*scale,pw);}
     if(f.label&&!f.historyTheme?.historicalLayers?.length)plate(ctx,f.label,w/2,h*.91,30*scale,true);
+    if(f.transition==='ink-flash'&&t<.65){ctx.fillStyle='rgba(178,38,45,'+(Math.sin(t/.65*Math.PI)*.19)+')';ctx.fillRect(0,0,w,h);}
     if(f.historyReconstruction)plate(ctx,'Historical reconstruction',w*.68,h*.08,16*scale);
     if(f.chapterCard&&t<2.8){ctx.save();ctx.globalAlpha=clamp((2.8-t)/.45);ctx.fillStyle='#14181ef2';ctx.fillRect(0,0,w,h);ctx.strokeStyle='#bca76a';ctx.lineWidth=2;ctx.strokeRect(w*.05,h*.08,w*.9,h*.84);ctx.textAlign='center';ctx.fillStyle='#d5bd76';ctx.font=20*scale+'px Georgia';ctx.fillText(f.chapterCard.eyebrow,w/2,h*.38,w*.84);ctx.fillStyle='#f7edda';ctx.font='bold '+52*scale+'px Georgia';ctx.fillText(f.chapterCard.title,w/2,h*.52,w*.85);if(f.chapterCard.date){ctx.font=25*scale+'px Georgia';ctx.fillText(f.chapterCard.date,w/2,h*.64);}ctx.restore();}
     if(input.subtitles!==false&&f.voiceText)plate(ctx,f.voiceText.slice(0,140),w*.055,h*.91,15*scale);
