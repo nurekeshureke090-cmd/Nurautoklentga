@@ -99,7 +99,7 @@ export default function UnifiedStudioPage() {
     // Serial writes avoid an earlier slow save overwriting a newer Flow result.
     const write = writes.current.catch(() => {}).then(() => saveStudioWork(next));
     writes.current = write;
-    void write.then(() => setStorageError('')).catch(() => setStorageError('Brauzer xotirasiga saqlab bo‘lmadi. Muhim rasmlar va ovozni yuklab oling; yangi Flow ishini boshlamang.'));
+    void write.then(() => setStorageError('')).catch((reason: unknown) => setStorageError('Brauzer xotirasiga saqlab bo‘lmadi' + (reason instanceof DOMException ? ' (' + reason.name + ')' : '') + '. Muhim rasmlar va ovozni yuklab oling; yangi Flow ishini boshlamang.'));
     return write;
   }, []);
 

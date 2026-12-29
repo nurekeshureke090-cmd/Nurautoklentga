@@ -5,6 +5,7 @@ import { STICKMAN_FLOW_STYLE, type FlowItem, type FlowMedia } from './flow-exten
 import { researchNicheLabel } from './research-niche';
 import { narrationQualityIssues } from './sectioned-script';
 import { historyNarrationIssues } from './docu/history-narration';
+import { readStudioRecord, writeStudioRecord } from './studio-records';
 import type { StudioVisualMode } from './studio-visual-mode';
 
 /** A studio work item is independent of the existing pipeline and its media. */
@@ -100,7 +101,9 @@ export async function saveStudioWork(work: StudioWork): Promise<void> {
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction([STORE, META], 'readwrite');
-      tx.objectStore(STORE).put(work);
+      const store = tx.objectStore(STORE);
+      const prior = store.get(work.id);
+      prior.onsuccess = () => { try { writeStudioRecord(store, work, prior.result); } catch (error) { reject(error); tx.abort(); } };
       tx.objectStore(META).put({ id: work.id, updatedAt: work.updatedAt, label: work.idea?.title || researchNicheLabel(work.niche), images: work.image?.totalImages ?? 0 } satisfies StudioWorkSummary);
       tx.oncomplete = () => resolve();
       tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('Loyihani saqlab bo‘lmadi.'));
@@ -118,7 +121,7 @@ export async function restoreStudioWorkIfMissing(work: StudioWork): Promise<bool
       let inserted = false;
       check.onsuccess = () => {
         if (check.result !== undefined) return;
-        works.add(work);
+        try { writeStudioRecord(works, work); } catch (error) { reject(error); tx.abort(); return; }
         tx.objectStore(META).add({ id:work.id, updatedAt:work.updatedAt, label:work.idea?.title || researchNicheLabel(work.niche), images:work.image?.totalImages ?? 0 } satisfies StudioWorkSummary);
         inserted = true;
       };
@@ -143,11 +146,7 @@ export async function listStudioWorks(): Promise<StudioWorkSummary[]> {
 export async function loadStudioWork(id: string): Promise<StudioWork | null> {
   const db = await openDB();
   try {
-    return await new Promise((resolve, reject) => {
-      const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(id);
-      req.onsuccess = () => resolve((req.result as StudioWork | undefined) ?? null);
-      req.onerror = () => reject(req.error ?? new Error('Loyiha o‘qilmadi.'));
-    });
+    return await readStudioRecord<StudioWork>(db.transaction(STORE, 'readonly').objectStore(STORE), id);
   } finally { db.close(); }
 }
 
