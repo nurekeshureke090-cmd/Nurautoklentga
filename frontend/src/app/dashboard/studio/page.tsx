@@ -2,6 +2,7 @@
 
 import { addArchivePortraits } from '@/lib/archive-photos';
 import { prepareHistoryPortraits } from '@/lib/docu/portrait-cutouts';
+import { prepareHistoricalMaps } from '@/lib/docu/historical-maps';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Check, Film, FolderPlus, Loader2, Sparkles } from 'lucide-react';
@@ -510,7 +511,7 @@ export default function UnifiedStudioPage() {
       const sfxTracks = planStudioSfx(result.frames, cues, studioSfxSources(cues.map(c => c.name)));
       const graded = applyBeatLabels(applyFilmLook(applyMotionClips(placeIntroClips(applyCinematicCards(applyDocumentaryMotion(result.frames, current.motionFrames ?? []), current.cinematicCards ?? []), current.introClips ?? []), current.motionClips ?? []), filmLookForNiche(current.niche, current.filmLook)));
       if (isHistoryNiche(current.niche)) setProgress('Arxiv portretlari qidirilmoqda…');
-      const visualFrames = isHistoryNiche(current.niche) ? applyCompetitorMontage(await prepareHistoryPortraits(await addArchivePortraits(graded)), current.script.title) : graded;
+      const visualFrames = isHistoryNiche(current.niche) ? await prepareHistoricalMaps(applyCompetitorMontage(await prepareHistoryPortraits(await addArchivePortraits(graded), setProgress), current.script.title), setProgress) : graded;
       const withMotion = { ...result, frames: applyStickFigures(visualFrames, retainedStudioFigures(current.stickFigures ?? [])), sfxTracks };
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }

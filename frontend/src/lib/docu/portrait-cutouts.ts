@@ -1,3 +1,4 @@
+import { createHistoryMasker } from './history-mask-client';
 import { alphaBounds, borderColour, removeFlatBackground, type Rgba } from '../alien-dance/cutout';
 
 function alphaShare(img: Rgba) {
@@ -39,7 +40,7 @@ export function isolateHistoryPortrait(img: Rgba, allowChroma: boolean): Rgba | 
   return result;
 }
 
-async function pngCutout(src: string, allowChroma: boolean): Promise<string | null> {
+async function pngCutout(src: string, allowChroma: boolean, predict: (canvas: HTMLCanvasElement) => Promise<Uint8ClampedArray | null>): Promise<string | null> {
   try {
     const image = new Image();
     image.crossOrigin = 'anonymous';
@@ -54,8 +55,15 @@ async function pngCutout(src: string, allowChroma: boolean): Promise<string | nu
     if (!ctx) return null;
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const result = isolateHistoryPortrait(pixels, allowChroma);
-    if (!result) return null;
+    let result = isolateHistoryPortrait(pixels, allowChroma);
+    if (!result) {
+      const alpha = await predict(canvas);
+      if (!alpha || alpha.length !== canvas.width * canvas.height) return null;
+      const masked = new Uint8ClampedArray(pixels.data);
+      for (let i = 0; i < alpha.length; i++) masked[i * 4 + 3] = Math.min(masked[i * 4 + 3]!, alpha[i]!);
+      result = isolateHistoryPortrait({ data: masked, width: canvas.width, height: canvas.height }, false);
+      if (!result) return null;
+    }
     pixels.data.set(result.data);
     ctx.putImageData(pixels, 0, 0);
     const box = alphaBounds(result);
@@ -68,19 +76,20 @@ async function pngCutout(src: string, allowChroma: boolean): Promise<string | nu
 }
 
 type PortraitInput = { prompt: string; src?: string | null; archive?: { src: string; name: string } };
-export async function prepareHistoryPortraits<T extends PortraitInput>(frames: T[]): Promise<Array<T & {
+export async function prepareHistoryPortraits<T extends PortraitInput>(frames: T[], onStatus?: (message: string) => void): Promise<Array<T & {
   portraitCutout?: { src: string; name?: string; generated: boolean };
 }>> {
   const out: Array<T & { portraitCutout?: { src: string; name?: string; generated: boolean } }> = [];
-  for (const frame of frames) {
+  const masker = createHistoryMasker(onStatus);
+  try { for (const frame of frames) {
     const archive = frame.archive;
-    const archived = archive ? await pngCutout(archive.src, false) : null;
+    const archived = archive ? await pngCutout(archive.src, false, masker.predict) : null;
     if (archived) {
       out.push({ ...frame, portraitCutout: { src: archived, name: archive?.name, generated: false } });
       continue;
     }
-    const generated = /\[portrait\]/.test(frame.prompt) && frame.src ? await pngCutout(frame.src, true) : null;
+    const generated = /\[portrait\]/.test(frame.prompt) && frame.src ? await pngCutout(frame.src, true, masker.predict) : null;
     out.push(generated ? { ...frame, portraitCutout: { src: generated, generated: true } } : frame);
-  }
+  } } finally { masker.close(); }
   return out;
 }

@@ -4,11 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
-    "build": "node scripts/package-extension.mjs && node scripts/build-backend.mjs && next build",
+    "build": "node scripts/package-extension.mjs && node scripts/build-backend.mjs && node scripts/install-history-assets.mjs --optional && next build",
     "start": "next start -p 3000",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
-    "export:film": "node scripts/export-film.mjs"
+    "export:film": "node scripts/export-film.mjs",
+    "install:history-assets": "node scripts/install-history-assets.mjs"
   },
   "dependencies": {
     "@composio/core": "^0.33.0",

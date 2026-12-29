@@ -4,6 +4,7 @@ import { narrationOf } from '@/lib/synchronized-timeline';
 import { beatLabel } from '@/lib/archival-film';
 import { FILMS, type Film, type MapTheme } from '@/lib/docu/films';
 import type { MapPhase } from '@/lib/docu/beats';
+import { snapshotYears } from './historical-years';
 import { placesIn, sceneRole, themeFromScript } from './scene-planning';
 export { themeFromScript } from './scene-planning';
 
@@ -130,7 +131,7 @@ export function applyCompetitorMontage<T extends MontageInput>(frames: T[], titl
     const role = visualRole(frame.prompt);
     const date = beatLabel(frame.voiceText);
     const narration = frame.voiceText ?? '';
-    const codedMap = !frame.mapOverlay && (role === 'map' || sceneRole(narration) === 'map') && placesIn(narration).length > 0;
+    const codedMap = !frame.mapOverlay && (role === 'map' || sceneRole(narration) === 'map') && (placesIn(narration).length > 0 || snapshotYears(narration).length > 0);
     const archive = codedMap ? undefined : frame.archive;
     const cutout = codedMap ? undefined : frame.portraitCutout;
     const side = index % 2 === 0 ? 'left' as const : 'right' as const;

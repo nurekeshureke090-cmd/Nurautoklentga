@@ -69,3 +69,6 @@ __pycache__/
 venv/
 env/
 .streamlit/secrets.toml
+
+# Downloaded, verified model and historical data assets
+frontend/public/history-assets/

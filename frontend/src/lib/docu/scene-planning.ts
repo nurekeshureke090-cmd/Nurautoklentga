@@ -1,4 +1,5 @@
 import type { MapTheme } from './films';
+import { historicalMapIntent } from './historical-years';
 
 export type SceneRole = 'archive' | 'portrait' | 'polaroid' | 'map' | 'card';
 
@@ -39,6 +40,7 @@ export function placesIn(text: string) {
 }
 
 export function sceneRole(text: string): SceneRole {
+  if (historicalMapIntent(text)) return 'map';
   if (placesIn(text).length && /\b(border|borders|region|regions|territory|territories|geography|map|province|provinces|continent|continents|located|location|coast|coastline|neighboring|neighbouring)\b|chegara|hudud|xarita|mintaqa|границ|территор|географ|карт[аеуы]/iu.test(text)) return 'map';
   if (/\b(king|queen|emperor|empress|president|prime minister|ruler|monarch|leader|historian|portrait|general)\b|hukmdor|qirol|sulton|prezident|imperator|король|император|президент/iu.test(text)) return 'portrait';
   if (/\b(letter|document|manuscript|newspaper|photograph|portrait|diary|treaty)\b|hujjat|maktub|gazeta|документ|письмо/iu.test(text)) return 'polaroid';

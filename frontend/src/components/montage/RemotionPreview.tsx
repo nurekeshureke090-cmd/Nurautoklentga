@@ -194,7 +194,7 @@ function FrameShot({
       </AbsoluteFill>}
 
       {item.stick && <StickFigure selection={item.stick} />}
-      {item.label && <DateLabel label={item.label} map={!!item.historyTheme?.locatorOnly} />}
+      {item.label && !item.historyTheme?.historicalLayers?.length && <DateLabel label={item.label} map={!!item.historyTheme?.locatorOnly} />}
       {item.chapterCard && <ChapterCardOverlay card={item.chapterCard} />}
       {item.mapOverlay && <MapMotionOverlay spec={item.mapOverlay} />}
       {codedMap && item.historyMapPhase && item.historyTheme && (

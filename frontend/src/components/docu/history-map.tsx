@@ -5,6 +5,7 @@ import world from "world-atlas/countries-110m.json";
 import { BLOOD, OCHRE, OLIVE, PAPER, SEA, TERRA } from "@/lib/docu/palette";
 import type { MapPhase } from "@/lib/docu/beats";
 import type { MapTheme } from "@/lib/docu/films";
+import { snapshotLabel } from "@/lib/docu/historical-years";
 
 const W = 960;
 const H = 540;
@@ -188,6 +189,34 @@ export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; th
     const locations = (theme.locations ?? []).map(place => ({ ...place, point: geo.project(place.lon, place.lat) }));
     return { locations, countries: geo.countries, lineA, lineB, front, pin, markA, markB, labelA, labelB, soldiers, flags };
   }, [theme]);
+
+  if (theme.historicalLayers?.length) {
+    const layers = theme.historicalLayers;
+    const progress = clamp01(t);
+    const mix = layers.length > 1 ? clamp01((progress - 0.44) / 0.18) : 0;
+    const zoom = 1.02 + progress * 0.10;
+    const colors = ['#8e9278', '#a29b7b', '#a8a28b', '#828e83', '#a59a87', '#8e8480'];
+    const color = (group: string) => colors[Array.from(group).reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 0) % colors.length];
+    const current = layers[mix >= 0.5 ? 1 : 0]!;
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: '100%', display: 'block', overflow: 'hidden' }} role="img" aria-label="Historical boundary snapshots">
+        <rect width={W} height={H} fill="#536b79" />
+        <g transform={`translate(${W/2} ${H/2}) scale(${zoom}) translate(${-W/2} ${-H/2})`}>
+          {layers.slice(0,2).map((layer, i) => <g key={layer.year} opacity={i === 0 ? 1 - mix : mix}>
+            {layer.shapes.map(shape => <path key={shape.key} d={shape.d} fill={shape.highlighted ? '#d6ba79' : color(shape.group)} fillOpacity={shape.approximate ? 0.68 : 0.94} stroke="#3a433c" strokeWidth={shape.approximate ? 0.7 : 0.95} strokeDasharray={shape.approximate ? '3 2' : undefined} />)}
+            {layer.shapes.filter(shape => shape.highlighted || shape.area > 650).sort((a,b) => Number(b.highlighted)-Number(a.highlighted) || b.area-a.area).slice(0,13).map(shape =>
+              <text key={shape.key} x={Math.max(65, Math.min(W-65,shape.x))} y={Math.max(32,Math.min(H-75,shape.y))} textAnchor="middle" fontFamily="Georgia, serif" fontSize={shape.highlighted ? 17 : 12} fill="#f9eddb" stroke="#303936" strokeWidth="2.6" paintOrder="stroke">{shape.name}</text>)}
+          </g>)}
+        </g>
+        <g transform={`translate(${W/2 - 66} ${H-77})`}>
+          <rect width="132" height="36" rx="2" fill="#f2e9d8" />
+          <text x="66" y="24" textAnchor="middle" fill="#292821" fontFamily="Georgia, serif" fontSize="21">{snapshotLabel(current.year)}</text>
+        </g>
+        <rect x="0" y={H-26} width={W} height="26" fill="#25323c" fillOpacity="0.96" />
+        <text x="14" y={H-9} fill="#f4eee3" fontSize="12" fontFamily="sans-serif">Historical Basemaps · A. Ourednik &amp; contributors · GPL-3.0 · approximate boundaries</text>
+      </svg>
+    );
+  }
 
   // A separate neutral locator treatment for automatic narration-driven maps.
   if (theme.locatorOnly) {

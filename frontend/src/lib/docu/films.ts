@@ -3,6 +3,7 @@ import type { Beat } from "@/lib/docu/beats";
 export type MapTheme = {
   /** Modern reference geography, never inferred historical borders or factions. */
   locatorOnly?: boolean;
+  historicalLayers?: import('./historical-maps').HistoricalLayer[];
   locations?: { id: string; label: string; lon: number; lat: number }[];
   ochre: string[];
   terra: string[];
