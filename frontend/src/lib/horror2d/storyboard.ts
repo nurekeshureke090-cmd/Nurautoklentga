@@ -8,7 +8,7 @@ import { splitSentences } from './script-lint';
 export interface SentenceTiming { text: string; start: number; end: number }
 export interface CastSeed { id: string; name: string; role: CharacterDNA['role']; gender: 'male' | 'female' }
 
-const MAX_SHOT = 4;
+const MAX_SHOT = 3;
 const CARD_SECONDS = 3;
 const BLACK_SECONDS = 1.5;
 const PART_LINE = /^\s*-{2,}\s*PART\s+(\d+)\s*-{2,}\s*$/i;
@@ -141,7 +141,7 @@ export function buildStoryboard(script: string, durationSec: number, cast: Chara
   sentences.forEach((sen, si) => {
     const text = sen.text;
     const d = sen.end - sen.start;
-    const n = Math.max(1, Math.ceil(d / 3.6 - 1e-9));
+    const n = Math.max(1, Math.ceil(d / 2.5 - 1e-9));
     const section = Math.min(roomOrder.length - 1, Math.floor(si / total * roomOrder.length));
     const isScare = has(text, SCARE) || (/!/.test(text) && has(text, FEAR));
     const flashback = has(text, FLASHBACK);
@@ -166,11 +166,13 @@ export function buildStoryboard(script: string, durationSec: number, cast: Chara
         else if (has(text, DIYA)) insertKind = 'diya';
         else if (has(text, HAND) && roll < 0.5) insertKind = 'hand';
         const insertShare = shots.length ? shots.filter(x => x.kind === 'insert').length / shots.length : 0;
-        if (insertKind && (insertKind === lastInsert || roll > 0.7 || insertShare > 0.24)) insertKind = null; // no repeats, keep inserts ~20%
-        if (insertKind || !hasCast || (roll > 0.82 && roll <= 0.92 && insertShare < 0.2)) {
+        if (insertKind && (insertKind === lastInsert || roll > 0.55 || insertShare > 0.3)) insertKind = null;
+        // Force variety: every 3rd shot is insert or closeup so the same room never lingers
+        const forceVariety = (shots.length % 3 === 2) && hasCast;
+        if (insertKind || !hasCast || (roll > 0.6 && roll <= 0.85 && insertShare < 0.28) || (forceVariety && roll < 0.6)) {
           kind = 'insert';
-          insertKind = insertKind ?? pickOne(rnd, ['window', 'clock', 'door', 'hand', 'lantern', 'diya'] as InsertKind[]);
-        } else if (roll > 0.96 && hasCast) kind = 'closeup';
+          insertKind = insertKind ?? pickOne(rnd, ['window', 'clock', 'door', 'hand', 'lantern', 'diya', 'phone'] as InsertKind[]);
+        } else if ((roll > 0.85 || (forceVariety && roll >= 0.6)) && hasCast) kind = 'closeup';
       }
 
       const night = !flashback;
