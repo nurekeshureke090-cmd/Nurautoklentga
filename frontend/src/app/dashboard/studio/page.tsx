@@ -1,5 +1,7 @@
 'use client';
 
+import { listCloudStudioWorks, loadCloudStudioWork, saveCloudStudioWork, saveCloudStudioVideo, loadCloudStudioVideo } from '@/lib/studio-media-cloud';
+import { HISTORY_SAMPLE_TITLE, historySampleScript, historySampleImages } from '@/lib/history-export-sample';
 import { addArchivePortraits } from '@/lib/archive-photos';
 import { prepareHistoryPortraits } from '@/lib/docu/portrait-cutouts';
 import { prepareHistoricalMaps } from '@/lib/docu/historical-maps';
@@ -84,6 +86,9 @@ export default function UnifiedStudioPage() {
   const [piperSample, setPiperSample] = useState('');
   const [error, setError] = useState('');
   const [storageError, setStorageError] = useState('');
+  const cloudWorks = useRef(new Set<string>());
+  const cloudSummaries = useRef<StudioWorkSummary[]>([]);
+  const [cloudId,setCloudId] = useState<string|null>(null);
   const volatileWork = useRef<string | null>(null);
   const [volatileId, setVolatileId] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<(SyncTimeline & { sfxTracks: StudioSfxTrack[] }) | null>(null);
@@ -98,18 +103,58 @@ export default function UnifiedStudioPage() {
     return () => window.removeEventListener('beforeunload', guard);
   }, [volatileId]);
 
-  const refreshList = useCallback(async () => { setWorks(await listStudioWorks()); }, []);
+  const refreshList = useCallback(async () => {
+    const local = await listStudioWorks().catch(()=>[] as StudioWorkSummary[]);
+    const remote = await listCloudStudioWorks().catch(()=>cloudSummaries.current);
+    cloudSummaries.current = remote;
+    const merged = new Map(local.map(item=>[item.id,item]));
+    for(const item of remote){if(!merged.has(item.id) || item.updatedAt >= merged.get(item.id)!.updatedAt) merged.set(item.id,item);}
+    const list = [...merged.values()].sort((a,b)=>b.updatedAt-a.updatedAt);
+    setWorks(list); return list;
+  }, []);
+  const loadAny = async (id:string) => {
+    const local = await loadStudioWork(id).catch(()=>null);
+    const remote = cloudSummaries.current.find(item=>item.id===id);
+    if(remote && (!local || remote.updatedAt>=local.updatedAt)){
+      const loaded=await loadCloudStudioWork(id);
+      cloudWorks.current.add(id);setCloudId(id);return loaded;
+    }
+    setCloudId(null);return local;
+  };
+  const enableCloud = async () => {
+    if(operation.current||busy||matching||!workRef.current)return;
+    if(!window.confirm('Joriy ish, uning rasm va ovoz fayllari hamda keyingi MP4 shaxsiy Google hisobingizga bog‘langan shifrlangan MongoDB xotirasiga yuboriladi. Davom etilsinmi?'))return;
+    operation.current=true;setBusy('cloud');setError('');
+    try{
+      const current=workRef.current;await writes.current.catch(()=>{});
+      await saveCloudStudioWork(current,setProgress);
+      cloudWorks.current.add(current.id);setCloudId(current.id);volatileWork.current=null;setVolatileId(null);writes.current=Promise.resolve();
+      setStorageError('');await refreshList();setProgress('Loyiha va media bulutga saqlandi.');
+    }catch(e){setError(e instanceof Error?e.message:'Bulutga saqlanmadi.');}
+    finally{operation.current=false;setBusy('');}
+  };
+  const restoreCloudVideo=async()=>{
+    if(!workRef.current||busy||matching||operation.current)return;
+    const current=workRef.current;operation.current=true;setBusy('cloud-video');setError('');
+    try{setProgress('Bulutdagi MP4 yuklanmoqda…');const video=await loadCloudStudioVideo(current.id);mp4.restore(video.blob,video.fileName);setVideoOutdated(video.revision!==current.updatedAt);setProgress('MP4 bulutdan tiklandi.');}
+    catch(e){setError(e instanceof Error?e.message:'Video topilmadi.');}
+    finally{setBusy('');operation.current=false;}
+  };
   const update = useCallback((patch: Partial<StudioWork>) => {
     const current = workRef.current;
     if (!current) return Promise.reject(new Error('Loyiha tanlanmagan.'));
-    const next = { ...current, ...patch, updatedAt: Date.now() };
+    const next = { ...current, ...patch, updatedAt: Math.max(Date.now(),current.updatedAt+1) };
     workRef.current = next;
     setWork(next);
     // Serial writes avoid an earlier slow save overwriting a newer Flow result.
     const write = writes.current.catch(() => {}).then(async () => {
+      if (cloudWorks.current.has(next.id)) { await saveCloudStudioWork(next); return; }
       if (volatileWork.current === next.id) return;
       try { await saveStudioWork(next); }
       catch (reason) {
+        if (reason instanceof DOMException && reason.name === 'QuotaExceededError' && isHistoryNiche(next.niche) && window.confirm('Brauzer xotirasi to‘lgan. Joriy loyiha va media shaxsiy Google hisobingizga bog‘langan shifrlangan bulut xotirasiga saqlansinmi?')) {
+          await saveCloudStudioWork(next);cloudWorks.current.add(next.id);setCloudId(next.id);return;
+        }
         if (reason instanceof DOMException && reason.name === 'QuotaExceededError' && isHistoryNiche(next.niche) && window.confirm('Brauzer xotirasi to‘lgan. Shu ishni vaqtinchalik sessiyada davom ettirasizmi? Keyingi ovoz, rasm va video fayllari saqlanmaydi; sahifani yopmang yoki yangilamang, yakunda videoni darhol yuklab oling. Oldingi saqlangan ishlar o‘chirilmaydi.')) {
           volatileWork.current = next.id; setVolatileId(next.id); return;
         }
@@ -126,13 +171,12 @@ export default function UnifiedStudioPage() {
     void audioApi.getLanguages().then((data) => { if (alive) setLanguages(data); });
     void (async () => {
       try {
-        const list = await listStudioWorks();
+        const list = await refreshList();
         if (!alive) return;
-        setWorks(list);
         const requested = new URLSearchParams(window.location.search).get('work');
         const workId = resolveStudioWorkId(list, requested);
         if (workId) {
-          const last = await loadStudioWork(workId);
+          const last = await loadAny(workId);
           if (alive && last) { workRef.current = last; setWork(last); }
         }
       } catch (e) { if (alive) setStorageError(e instanceof Error && e.message.includes('O‘tkazilgan ish') ? e.message : 'Brauzer xotirasi ochilmadi. Loyiha xavfsiz saqlanmaguncha ishni boshlamang.'); }
@@ -158,10 +202,44 @@ export default function UnifiedStudioPage() {
     } : base;
     try {
       await writes.current.catch(() => {});
-      await saveStudioWork(next);
+      try { await saveStudioWork(next); }
+      catch (e) {
+        if(!(e instanceof DOMException && e.name==='QuotaExceededError')||!window.confirm('Brauzer xotirasi to‘lgan. Yangi ishni shifrlangan bulut xotirasiga saqlaysizmi?'))throw e;
+        await saveCloudStudioWork(next,setProgress);cloudWorks.current.add(next.id);setCloudId(next.id);
+      }
+      if(!cloudWorks.current.has(next.id))setCloudId(null);
       workRef.current = next; setWork(next); await refreshList();
       setStorageError('');
     } catch { setStorageError('Yangi loyiha saqlanmadi. Brauzer xotirasini tekshiring.'); }
+  };
+
+  const createHistoryExportSample = async () => {
+    if (busy || matching || operation.current) return;
+    if (!window.confirm('Ipak yo‘li sinov loyihasi yaratiladi: tayyor asl illustratsiyalar, yangi Piper ovozi, shifrlangan bulut nusxasi va MP4. Pullik Flow ishlatilmaydi. Mavjud ish o‘zgarmaydi. Davom etilsinmi?')) return;
+    operation.current=true;setBusy('history-sample');setError('');setStorageError('');
+    try {
+      await writes.current.catch(()=>{});
+      const current=workRef.current;
+      const resuming=current?.script?.title===HISTORY_SAMPLE_TITLE&&!current.voiceover&&cloudWorks.current.has(current.id);
+      const script=resuming ? current!.script! : historySampleScript();
+      const next:StudioWork=resuming?current!:{...newStudioWork(crypto.randomUUID(),{...defaultVoice,language:'en',voice:PIPER_VOICE},defaultFlowStyleForNiche('entire_history')),script,durationMinutes:1,wordSync:false};
+      if(!resuming) {
+        setProgress('Namuna bulutga saqlanmoqda…');await saveCloudStudioWork(next,setProgress);
+        cloudWorks.current.add(next.id);setCloudId(next.id);workRef.current=next;setWork(next);setTimeline(null);setPreviewPosition(null);setVideoOutdated(false);mp4.reset();writes.current=Promise.resolve();
+        window.history.replaceState(null,'',window.location.pathname+'?work='+encodeURIComponent(next.id));
+      }
+      const voiceover=await generatePiperVoiceover(script,next.voice,{
+        resumeParts:next.audioParts,
+        onPart:part=>update({audioParts:[...(workRef.current?.audioParts??[]).filter(p=>p.part!==part.part),part]}),
+        onProgress:(done,total)=>setProgress('Piper ovozi: '+done+'/'+total),
+        onStatus:setProgress,
+      });
+      const measured=await scriptWithMeasuredAudio(script,voiceover,audioFileUrl,measureAudioDuration);
+      const {prompts,image}=historySampleImages(script);
+      await update({voiceover,audioParts:voiceover.parts,prompts,image,measuredVoiceSeconds:measured.structure.reduce((sum,p)=>sum+(p.durationSeconds??0),0)});
+      await refreshList();setProgress('Namuna tayyor. «Videoni yig‘ish» tugmasini bosing.');
+    } catch(e) {setError(e instanceof Error?e.message:'Namuna yaratilmagan.');}
+    finally{operation.current=false;setBusy('');}
   };
 
   const testPiper = async () => {
@@ -230,7 +308,7 @@ export default function UnifiedStudioPage() {
     if (busy || matching || operation.current) return;
     try {
       await writes.current.catch(() => {});
-      const next = await loadStudioWork(id);
+      const next = await loadAny(id);
       if (next) { workRef.current = next; setWork(next); setResearchPreview([]); setTimeline(null); setPreviewPosition(null); setVideoOutdated(false); mp4.reset(); setError(''); }
     } catch { setStorageError('Loyihani ochib bo‘lmadi.'); }
   };
@@ -561,8 +639,14 @@ export default function UnifiedStudioPage() {
       setTimeline(withMotion);
       if (mode === 'preview') { setProgress('Oldindan ko‘rish tayyor.'); return; }
       const video = await mp4.start({ frames: withMotion.frames, audioTracks: withMotion.audio, sfxTracks: withMotion.sfxTracks, fps: current.niche === 'vault_verse' ? 25 : 24, width: current.niche === 'vault_verse' ? 1920 : 1280, height: current.niche === 'vault_verse' ? 1080 : 720, aspectRatio: '16:9', subtitles: false, title: current.script.title });
-      if (video) setVideoOutdated(false);
-      setProgress(video ? 'Video tayyor. MP4 faylni yuklab oling.' : '');
+      if (video) {
+        setVideoOutdated(false);
+        if(cloudWorks.current.has(current.id)){
+          setBusy('cloud-video');
+          try{await saveCloudStudioVideo(current.id,current.updatedAt,video.blob,video.fileName,setProgress);setProgress('MP4 tayyor va bulutga saqlandi.');}
+          catch(e){setProgress('MP4 tayyor. Bulutga saqlash muvaffaqiyatsiz; hozir yuklab oling.');setError(e instanceof Error?e.message:'Bulutga MP4 saqlanmadi.');}
+        }else setProgress('Video tayyor. MP4 faylni yuklab oling.');
+      } else setProgress('');
     } catch (e) { setError(e instanceof Error ? e.message : 'Video yig‘ilmadi.'); }
     finally { operation.current = false; setBusy(''); }
   };
@@ -633,6 +717,16 @@ export default function UnifiedStudioPage() {
       {works.length > 0 && <label className="min-w-48 flex-1 text-xs text-gray-300">Saqlangan ishlar<select aria-label="Saqlangan ishlar" className={field} disabled={!!busy || matching || volatileId === work?.id} value={work?.id ?? ''} onChange={(e) => void switchWork(e.target.value)}>{works.map((item) => <option key={item.id} value={item.id}>{researchNicheLabel(item.label)} · {item.images} rasm</option>)}</select></label>}
       <a href="#miniatyura" className="text-sm text-yellow-300 underline">Miniatyuraga o‘tish ↓</a><p className="w-full text-xs text-gray-400">Mavjud ishni olsangiz, ssenariy, ovoz, rasmlar va miniatyurasi nusxalanadi; avvalgi loyihalaringiz o‘chirilmaydi. Brauzer ma’lumotlari tozalansa saqlangan fayllar ham o‘chishi mumkin.</p>
     </div>
+    <section className={`${section} space-y-2`}>
+      <h2 className="text-base font-semibold text-white">Media va MP4 saqlash</h2>
+      <p className="text-xs text-gray-300">Bulut rejimida rasm, ovoz va yakuniy MP4 shaxsiy hisobga bog‘lab shifrlanadi. Sahifani qayta ochganda tiklash mumkin. Brauzer eksporti baribir WebCodecs imkoniyatiga bog‘liq.</p>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn btn-secondary" disabled={!!busy||matching} onClick={()=>void createHistoryExportSample()}>Ipak yo‘li — eksport sinovi</button>
+        {work && cloudId!==work.id && <button className="btn btn-secondary" disabled={!!busy||matching} onClick={()=>void enableCloud()}>Loyiha va mediani bulutga saqlash</button>}
+        {work && cloudId===work.id && <button className="btn btn-secondary" disabled={!!busy||matching} onClick={()=>void restoreCloudVideo()}>Bulutdagi MP4 ni qayta ochish</button>}
+      </div>
+      {work && cloudId===work.id && <p role="status" className="text-xs text-emerald-300">Shifrlangan bulut rejimi faol.</p>}
+    </section>
     {volatileId === work?.id && <p role="alert" className="rounded-xl border border-amber-500/50 p-4 text-sm text-amber-200">Vaqtinchalik sessiya: keyingi o‘zgarishlar brauzer xotirasiga saqlanmaydi. Sahifani yangilamang, boshqa ishga o‘tmang; yakunda MP4 faylini darhol yuklab oling.</p>}
     {storageError && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{storageError}</p>}
     {error && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{error}</p>}
@@ -738,10 +832,11 @@ export default function UnifiedStudioPage() {
         </div>}
         {mp4.state.stage === 'error' && <p role="alert" className="rounded-xl border border-red-500/30 p-4 text-sm text-red-300">{mp4.state.message}</p>}
         {timeline && !busy && <div className="space-y-2"><p className="text-sm text-gray-300">Ovoz bilan oldindan ko‘rish</p><RemotionPreview frames={timeline.frames} audioTracks={timeline.audio} sfxTracks={timeline.sfxTracks} aspectRatio="16:9" subtitles={false}/></div>}
-        {mp4.url && <div className={`${section} space-y-3`}><p className="flex items-center gap-2 text-emerald-300"><Check size={17}/> {videoOutdated ? 'Oldingi MP4: yangi o‘zgarishlar kiritilmagan' : 'Video tayyor'}</p><video controls src={mp4.url} className="w-full rounded-xl bg-black"/><a className="btn btn-primary" href={mp4.url} download={mp4.fileName}><Film size={16}/> MP4 yuklab olish</a><p className="text-xs text-amber-200">MP4 vaqtincha shu oynada. Sahifani yangilashdan oldin yuklab oling.</p></div>}
+        {mp4.url && <div className={`${section} space-y-3`}><p className="flex items-center gap-2 text-emerald-300"><Check size={17}/> {videoOutdated ? 'Oldingi MP4: yangi o‘zgarishlar kiritilmagan' : 'Video tayyor'}</p><video controls src={mp4.url} className="w-full rounded-xl bg-black"/><a className="btn btn-primary" href={mp4.url} download={mp4.fileName}><Film size={16}/> MP4 yuklab olish</a><p className="text-xs text-amber-200">{cloudId===work.id ? "Bulut nusxasi muvaffaqiyatli saqlangan bo‘lsa, MP4 ni qayta ochishingiz mumkin. Mahalliy nusxani ham yuklab oling." : "MP4 vaqtincha shu oynada. Sahifani yangilashdan oldin yuklab oling."}</p></div>}
       </section>}
       {mp4.url && !videoOutdated && work.script && <StudioUpload key={`${work.id}-${mp4.url}`} videoUrl={mp4.url} fileName={mp4.fileName} script={work.script} thumbnailUrl={work.thumbnail?.imageUrl} disabled={!!busy || matching} onBusyChange={value => setBusy(value ? 'upload' : '')}/>}
       <div className="text-xs text-gray-400">Qo‘shimcha sozlamalar va avvalgi ishlar eski bo‘limlarda ham mavjud. <Link className="text-yellow-300 underline" href="/dashboard/settings">API sozlamalari</Link></div>
     </>}
   </div>;
 }
+

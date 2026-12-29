@@ -96,6 +96,16 @@ export function useMp4Export() {
     setState(INITIAL);
   }, []);
 
+  /** Restore a previously verified, user-owned MP4 without re-rendering. */
+  const restore = useCallback((blob: Blob, name: string) => {
+    abortRef.current?.abort(); abortRef.current = null;
+    if (!blob.size || blob.type !== 'video/mp4') throw new Error('MP4 formati noto‘g‘ri.');
+    const next = URL.createObjectURL(blob);
+    setUrl(previous => { if(previous) URL.revokeObjectURL(previous); return next; });
+    setFileName(name); setSizeBytes(blob.size);
+    setState({ ...INITIAL, stage: 'done', progress: 1, etaSec: 0, message: 'Bulutdagi video tiklandi.' });
+  }, []);
+
   const start = useCallback(
     async (input: ExportInput): Promise<{ blob: Blob; fileName: string } | null> => {
       const frames = input.frames.filter(Boolean);
@@ -260,7 +270,7 @@ export function useMp4Export() {
     [],
   );
 
-  return { state, url, fileName, sizeBytes, start, cancel, reset };
+  return { state, url, fileName, sizeBytes, start, cancel, reset, restore };
 }
 
 /** Blob'ni ishchi papkaga (foydalanuvchi tanlagan) saqlaydi */
@@ -307,3 +317,4 @@ export function formatEta(sec: number | null): string {
   const s = Math.round(sec % 60);
   return `${m} daq ${String(s).padStart(2, '0')} s`;
 }
+
