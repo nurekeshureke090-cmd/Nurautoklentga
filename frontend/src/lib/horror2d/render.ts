@@ -1,3 +1,4 @@
+import { renderDirected } from './cinematic-render';
 // Frame renderer: one pure function that paints the whole film at time t onto a canvas context.
 
 import type { CaptionWord, HorrorProject, RoomKind, Shot, ShotActor, Vfx } from './types';
@@ -311,7 +312,8 @@ export function renderFrame(
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const shot = findShot(project.shots, t);
   if (shot) {
-    switch (shot.kind) {
+    if(shot.directed)renderDirected(ctx,project,shot,t,mouth,W,H);
+    else switch (shot.kind) {
       case 'room': drawRoomShot(ctx, project, shot, t, mouth, W, H); break;
       case 'closeup': drawCloseupShot(ctx, project, shot, t, mouth, W, H); break;
       case 'insert': drawInsertShot(ctx, project, shot, t, W, H); break;
@@ -323,7 +325,7 @@ export function renderFrame(
       }
       default: break;
     }
-    if (shot.kind !== 'black' && shot.kind !== 'chapter_card') {
+    if (!shot.directed && shot.kind !== 'black' && shot.kind !== 'chapter_card') {
       applyVfx(ctx, shot, shot.vfx ?? [], t, W, H);
     }
   }
@@ -336,3 +338,4 @@ export function renderFrame(
 export function projectDuration(shots: Shot[]): number {
   return shots.length ? Math.max(...shots.map((s) => s.end)) : 0;
 }
+

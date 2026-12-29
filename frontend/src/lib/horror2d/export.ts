@@ -19,6 +19,7 @@ export async function exportHorrorMp4(
   captions: CaptionWord[] | null,
   onProgress?: (p: ExportProgress) => void,
   signal?: AbortSignal,
+  options?: {width:1280|1920;height:720|1080;fps:24|30},
 ): Promise<Blob> {
   if (typeof VideoEncoder === 'undefined') throw new Error('Brauzeringiz video kodlashni (WebCodecs) qo‘llab-quvvatlamaydi. Chrome yoki Edge ishlating.');
   const report = (p: ExportProgress) => onProgress?.(p);
@@ -33,17 +34,18 @@ export async function exportHorrorMp4(
 
   const audioCodec = await pickAudioCodec(audioBuffer.numberOfChannels, audioBuffer.sampleRate);
   const duration = Math.max(projectDuration(project.shots), audioBuffer.duration);
-  const totalFrames = Math.max(1, Math.round(duration * FPS));
+  const fps=options?.fps??FPS, width=options?.width??OUT_W, height=options?.height??OUT_H;
+  const totalFrames = Math.max(1, Math.ceil(duration * fps));
 
   const canvas = document.createElement('canvas');
-  canvas.width = OUT_W; canvas.height = OUT_H;
+  canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D kontekst ochilmadi');
 
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
   const video = new CanvasSource(canvas, { codec: 'avc', quality: QUALITY_HIGH, keyFrameInterval: 2 });
-  output.addVideoTrack(video, { frameRate: FPS });
+  output.addVideoTrack(video, { frameRate: fps });
   const audioSource = new AudioBufferSource({ codec: audioCodec, bitrate: 128_000 });
   output.addAudioTrack(audioSource);
   await output.start();
@@ -54,9 +56,9 @@ export async function exportHorrorMp4(
     const started = performance.now();
     for (let i = 0; i < totalFrames; i += 1) {
       if (signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
-      const t = i / FPS;
-      renderFrame(ctx, project, t, mouth, captions, { width: OUT_W, height: OUT_H });
-      await video.add(t, 1 / FPS);
+      const t = i / fps;
+      renderFrame(ctx, project, t, mouth, captions, { width, height });
+      await video.add(t, 1 / fps);
       if (i % 4 === 3) await new Promise<void>((r) => setTimeout(r, 0)); // keep the UI responsive
       if (i % 5 === 0 || i === totalFrames - 1) {
         const el = (performance.now() - started) / 1000;
@@ -84,3 +86,4 @@ async function pickAudioCodec(channels: number, sampleRate: number): Promise<Aud
   if (await canEncodeAudio('opus', opts)) return 'opus';
   throw new Error('Brauzeringiz AAC yoki Opus audio kodlashni qo‘llab-quvvatlamaydi. Chrome yoki Edge ning yangi versiyasidan foydalaning.');
 }
+

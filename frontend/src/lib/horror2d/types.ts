@@ -65,6 +65,7 @@ export type InsertKind = 'phone' | 'clock' | 'window' | 'diya' | 'lantern' | 'ha
 export type Vfx = 'particles' | 'flicker' | 'sepia' | 'shake' | 'red_eyes' | 'shockwave' | 'fog';
 
 export interface Shot {
+  directed?: DirectedScene;
   start: number;        // seconds
   end: number;          // seconds
   kind: ShotKind;
@@ -104,3 +105,21 @@ export const STAGE_H = 1080;
 export const OUT_W = 1920;
 export const OUT_H = 1080;
 export const FPS = 30;
+
+
+// A directed scene remembers the physical location and the action instead of rotating generic rooms.
+export type HorrorLocation = 'living_room'|'bedroom'|'kitchen'|'hallway'|'stairs'|'basement'|'attic'|'office'|'hospital'|'school'|'shop'|'cabin'|'forest'|'road'|'street'|'vehicle'|'station'|'train'|'courtyard'|'cemetery'|'lake';
+export type HorrorAction = 'observe'|'walk'|'run'|'door_open'|'door_close'|'knock'|'phone'|'radio'|'light'|'window'|'clock'|'read'|'blackout'|'drive'|'sit'|'sleep'|'speak'|'hide'|'reveal';
+export interface DirectedScene {
+  location: HorrorLocation;
+  sceneId: number;
+  action: HorrorAction;
+  weather: 'clear'|'rain'|'snow'|'fog';
+  view: 'establishing'|'wide'|'medium'|'close'|'detail'|'over_shoulder'|'pov';
+  subject?: string;
+  /** Progress within the action across all shots of the sentence, not reset at each cut. */
+  actionStart: number;
+  actionEnd: number;
+  facing: 'left'|'right';
+  beat: string;
+}

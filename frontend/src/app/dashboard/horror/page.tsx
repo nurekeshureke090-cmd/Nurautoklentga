@@ -16,6 +16,7 @@ import { analyzeVoice } from '@/lib/horror2d/lipsync';
 import { buildCaptionWords } from '@/lib/horror2d/render';
 import { exportHorrorMp4, type ExportProgress } from '@/lib/horror2d/export';
 import { loadAudio, loadArchivedAudio, replaceAudioPreservingPrevious, type StoredAudio } from '@/lib/horror2d/store';
+import { CINEMATIC_DEMO_IDEA,CINEMATIC_DEMO_SCRIPT } from '@/lib/horror2d/cinematic-demo';
 import HorrorCanvasPreview from '@/components/horror2d/HorrorCanvasPreview';
 
 const section = 'rounded-2xl border border-white/10 bg-[#111118] p-4 sm:p-6 space-y-3';
@@ -177,6 +178,28 @@ export default function HorrorPage() {
     setStage(`MP4 tayyor (${(blob.size / 1048576).toFixed(1)} MB).`);
   });
 
+  // A separate short, original story exercises the actual narration, director and MP4 pipeline.
+  const createCinematicDemo = () => {
+    if(!window.confirm('Yangi alohida original The Last Signal Horror sinovi: Piper ovozi, ssenariyga mos joylar, harakatlar va 720p MP4 avtomatik yaratiladi. Eski loyihangiz saqlanadi. Davom etilsinmi?'))return;
+    void run('cinematic-demo',async signal=>{
+      const next={...newProject('en','cutout_ink','film',1),idea:CINEMATIC_DEMO_IDEA,script:CINEMATIC_DEMO_SCRIPT};
+      setStage('Original horror ssenariysi tayyor. Piper ovozi yaratilmoqda…');
+      const wav=await generateHorrorPiperVoice(next.id,next.script,signal,setStage,undefined,'normal');
+      const voice=await analyzeVoice(wav.bytes);
+      if(signal.aborted)throw new DOMException('Bekor qilindi','AbortError');
+      await replaceAudioPreservingPrevious(next.id,{bytes:wav.bytes,mimeType:'audio/wav'},null);
+      const cast=generateUniqueCast(next.id,[{id:'mara',name:'Mara',role:'hero',gender:'female'}]).map(c=>({...c,outfit:'shirt_pants' as const,hairStyle:'bob_cut' as const,outfitColor:'#4c6466',accentColor:'#aba38d'}));
+      const shots=buildStoryboard(next.script,voice.duration,cast,{style:next.style,seed:next.id,language:'en'});
+      const full={...next,cast,shots,audioDuration:voice.duration,shotsAudioStale:false};
+      setProject(full);setAudio({bytes:wav.bytes,mimeType:'audio/wav'});setMouth(voice.mouth);setCaptions(null);setArchives([]);setExportPct(0);
+      setStage('Ssenariyga mos '+shots.length+' kadr tayyor; MP4 render qilinmoqda…');
+      const blob=await exportHorrorMp4(full,{bytes:wav.bytes,mimeType:'audio/wav'},null,p=>{setExportPct(p.progress);setStage(p.message);},signal,{width:1280,height:720,fps:24});
+      if(signal.aborted)throw new DOMException('Bekor qilindi','AbortError');
+      setExportUrl(URL.createObjectURL(blob));setExportName('The_Last_Signal_NurAuto.mp4');
+      setStage('MP4 tayyor: '+voice.duration.toFixed(1)+' soniya · '+shots.length+' kadr · '+new Set(shots.map(x=>x.directed?.location)).size+' joy.');
+    });
+  };
+
   const Spin = ({ n }: { n: string }) => busy === n ? <Loader2 className="animate-spin" size={16} /> : null;
   const ready = project.shots.length > 0 && !project.shotsAudioStale;
 
@@ -185,7 +208,7 @@ export default function HorrorPage() {
       <h1 className="flex items-center gap-2 text-2xl font-extrabold text-white"><Ghost /> Qo‘rqinchli 2D studiya</h1>
       <p className="mt-1 text-sm text-gray-400">Videolar kod bilan chiziladi: 2D qo‘g‘irchoq animatsiya, AI rasmlardan slayd-shou emas. Monetizatsiya uchun xavfsiz, hech qanday suv belgisi yo‘q. Hammasi brauzeringizda bajariladi.</p>
     </header>
-    <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100"><Link className="font-semibold underline" href="/dashboard/horror/reference">Yangi reference Horror Story jarayonini ochish →</Link><p className="mt-1 text-xs">Alohida ish: mavzu, ssenariy va ovoz bosqichlari. Namunaga mos animatsiya hali tayyor emas; mavjud loyihalar o‘zgarmaydi.</p></div>
+    <section className={section}><h2 className="font-bold text-white">Cinematic Horror · ssenariyga mos sahnalar</h2><p className="text-sm text-gray-300">21 xil joy, davomiy fon, detal kadrlari, kamera rakurslari, yomg‘ir/qor, eshik va transport harakatlari. Kadrlar gap mazmuniga qoidalar asosida moslanadi; mavjud eski loyihalar qayta yaratmaguningizcha o‘zgarmaydi.</p><button type="button" className="btn btn-primary" disabled={!!busy||!loaded||audioLoading} onClick={createCinematicDemo}>The Last Signal — avtomatik Horror MP4 sinovi</button>{busy==='cinematic-demo' && <div className="h-2 w-full overflow-hidden rounded bg-white/10"><div className="h-full bg-red-600" style={{ width: `${Math.round(exportPct*100)}%` }} /></div>}</section><div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100"><Link className="font-semibold underline" href="/dashboard/horror/reference">Yangi reference Horror Story jarayonini ochish →</Link><p className="mt-1 text-xs">Alohida ish: mavzu, ssenariy va ovoz bosqichlari. Namunaga mos animatsiya hali tayyor emas; mavjud loyihalar o‘zgarmaydi.</p></div>
     {error && <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
     {busy && <div className="flex items-center gap-3 text-sm text-yellow-200"><Loader2 className="animate-spin" size={16} />{stage || 'Ishlanmoqda…'}<button type="button" className="btn btn-secondary" onClick={() => abort.current?.abort()}>Bekor qilish</button></div>}
     {!busy && stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}
@@ -197,7 +220,7 @@ export default function HorrorPage() {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs text-gray-300">Animatsiya uslubi<select className={field} value={project.style} disabled={!!busy} onChange={e => patch({ style: e.target.value as HorrorStyle })}><option value="cutout_ink">A: qalin konturli qo‘g‘irchoq (standart)</option><option value="lineless">B: konturlarsiz vektor</option></select></label>
         <label className="text-xs text-gray-300">Format<select className={field} value={project.format} disabled={!!busy} onChange={e => patch({ format: e.target.value as HorrorFormat, idea: project.idea ? { ...project.idea, format: e.target.value as HorrorFormat } : undefined })}><option value="film">Bitta film</option><option value="series">Mini-serial (60–90 s qismlar)</option></select></label>
-        {<label className="text-xs text-gray-300">{project.format === 'series' ? 'Serial umumiy davomiyligi (daqiqa)' : 'Davomiyligi (daqiqa)'}<select className={field} value={project.minutes} disabled={!!busy} onChange={e => patch({ minutes: Number(e.target.value) })}>{[3, 5, 7, 10].map(m => <option key={m} value={m}>{m} daqiqa</option>)}</select></label>}
+        {<label className="text-xs text-gray-300">{project.format === 'series' ? 'Serial umumiy davomiyligi (daqiqa)' : 'Davomiyligi (daqiqa)'}<select className={field} value={project.minutes} disabled={!!busy} onChange={e => patch({ minutes: Number(e.target.value) })}>{[1, 3, 5, 7, 10].map(m => <option key={m} value={m}>{m} daqiqa</option>)}</select></label>}
         <div className="text-xs text-gray-300">Ovoz: Piper Norman · inglizcha erkak<label className="block mt-2">Ovoz ritmi<select className={field} value={pacing} disabled={!!busy} onChange={e => { setPacing(e.target.value as PiperPacing); setSample(''); }}><option value="suspense">Tarang: gaplar orasida pauza</option><option value="normal">Oddiy</option></select></label><div><button type="button" className="btn btn-secondary mt-1" disabled={!!busy} onClick={() => void previewVoice()}><Play size={14} /> Piper ovozini sinash</button></div>{sample && <audio controls src={sample} className="mt-2 max-w-full" />}</div>
       </div>
     </section>
@@ -263,7 +286,7 @@ export default function HorrorPage() {
         {ready && <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => void rerollCast()}><RefreshCw size={16} /> Boshqa qiyofalar</button>}
       </div>
       {ready && <>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-300">{project.cast.map(c => <span key={c.id} className="rounded-full border border-white/10 bg-black/30 px-3 py-1">{c.name} · {c.role}</span>)}<span className="text-gray-500">Kadrlar soni: {project.shots.length}</span></div>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-gray-300">{project.cast.map(c => <span key={c.id} className="rounded-full border border-white/10 bg-black/30 px-3 py-1">{c.name} · {c.role}</span>)}<span className="text-gray-500">Kadrlar soni: {project.shots.length} · joylar: {new Set(project.shots.map(s=>s.directed?.location??s.room).filter(Boolean)).size}</span></div>
         <HorrorCanvasPreview project={project} audioBytes={audio.bytes} audioMime={audio.mimeType} mouth={mouth} captions={captions} />
       </>}
     </section>}
@@ -280,3 +303,4 @@ export default function HorrorPage() {
     </section>}
   </div>;
 }
+

@@ -62,7 +62,7 @@ export default function StudioCodedHorror({work, mode, onModeChange, runTask, di
   };
   return <section className="space-y-3 rounded-2xl border border-yellow-400/30 bg-[#111118] p-4 sm:p-6" aria-label="Kodli Horror animatsiya">
     <div><p className="text-xs font-bold text-yellow-400">KODLI HORROR · FLOW’SIZ</p><h2 className="mt-1 text-lg font-bold text-white">Animatsiya sinovi</h2></div>
-    <p className="text-sm text-amber-200">Bu tajriba — so‘ralgan namunaga teng tayyor film emas: qahramonlar va 4 ta umumiy xona kod bilan chiziladi, kadr/harakat matn kalit so‘zlariga qarab taxmin qilinadi. Hikoyadagi har bir joy, eshik harakati va lab sinxroni kafolatlanmaydi. Effektlar avtomatik, taxminiy qo‘shiladi.</p>
+    <p className="text-sm text-amber-200">Bu tajriba — so‘ralgan namunaga teng tayyor film emas: qahramonlar va 21 turdagi joylar kod bilan chiziladi; joy davomiyligi, rakurs, eshik, ob-havo va boshqa harakatlar gap mazmuniga qarab rejalashtiriladi. Aniqlik va lab sinxroni hali taxminiy. Effektlar avtomatik, taxminiy qo‘shiladi.</p>
     <p className="text-xs text-gray-300">Shu ishning ssenariysi va barcha ovoz qismlari ishlatiladi. 1–20 daqiqa; ovoz tanlangan davomiylikdan uzun bo‘lmasligi kerak. Qisqa ovozdan keyin takroriy tasvir va sukunat bo‘ladi; 5 soniyadan uzun sukunat uchun alohida rozilik so‘raladi. Ovoz kesilmaydi. Video brauzerda yaratiladi, 1080p render uzoq vaqt va katta xotira talab qiladi; WebCodecs ishlashi kerak.</p>
     {work.flowStarted && !work.image && <p className="text-xs text-amber-300">Avvalgi Flow ishi mustaqil davom etayotgan bo‘lishi mumkin. Bu tugma uni to‘xtatmaydi; Flow Bridge holatini alohida tekshiring. Saqlangan rasmlar o‘chirilmaydi.</p>}
     <label className="block text-xs text-gray-300">Qahramonlar uchun AI<select className="mt-1 block rounded border border-white/20 bg-black p-2 text-white" value={mode} disabled={disabled} onChange={e=>onModeChange(e.target.value as HorrorAiMode)}><option value="server">Server AI</option><option value="local">WebLLM — brauzerda (WebGPU kerak)</option></select></label>
@@ -79,3 +79,4 @@ export default function StudioCodedHorror({work, mode, onModeChange, runTask, di
     {output && <div className="space-y-2"><video controls src={output} className="w-full"/><a className="btn btn-secondary" href={output} download="horror-kodli-sinov.mp4">Sinov MP4 ni yuklab olish</a></div>}
   </section>;
 }
+

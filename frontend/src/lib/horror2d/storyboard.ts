@@ -1,3 +1,4 @@
+import {directHorrorBeats} from './cinematic-plan';
 // Deterministic storyboard planner: voice script -> contiguous shots (never longer than 4 s).
 import { STAGE_W } from './types';
 import type { CharacterDNA, Emotion, HorrorIdea, HorrorLanguage, HorrorStyle, InsertKind, Pose, Posture, Prop, RoomKind, Shot, ShotActor, Vfx } from './types';
@@ -116,7 +117,7 @@ function validAiShots(shots: Shot[] | undefined, durationSec: number): shots is 
   return shots.every((s, i) => s.end - s.start > 0 && s.end - s.start <= MAX_SHOT + 1e-6 && (i === 0 || Math.abs(s.start - shots[i - 1]!.end) < 1e-6));
 }
 
-export function buildStoryboard(script: string, durationSec: number, cast: CharacterDNA[], opts: StoryboardOpts, aiShots?: Shot[]): Shot[] {
+export function buildLegacyStoryboard(script: string, durationSec: number, cast: CharacterDNA[], opts: StoryboardOpts, aiShots?: Shot[]): Shot[] {
   // A complete, valid pre-planned shot list (e.g. from an AI planner) wins over the heuristic.
   if (validAiShots(aiShots, durationSec)) return aiShots.map(s => ({ ...s }));
   const sentences = sentencesWithParts(script, durationSec);
@@ -420,4 +421,12 @@ role is one of: hero, side, elder, child, ghost, villain. Exactly one hero. gend
     }
   }
   throw new Error('AI ikki urinishda ham nomli qahramon qaytarmadi. Qayta urinib ko‘ring yoki AI tanlovini o‘zgartiring. Mavjud kadrlar va ovoz saqlangan.');
+}
+
+
+/** Default: spatial continuity, narration-selected settings, and action coverage. */
+export function buildStoryboard(script: string, durationSec: number, cast: CharacterDNA[], opts: StoryboardOpts, aiShots?: Shot[]): Shot[] {
+  if (validAiShots(aiShots, durationSec)) return aiShots.map(s=>({...s}));
+  const beats=sentencesWithParts(script,durationSec);
+  return beats.length&&durationSec>0?directHorrorBeats(beats,cast,opts.seed):[{start:0,end:Math.max(0,durationSec),kind:'black'}];
 }
