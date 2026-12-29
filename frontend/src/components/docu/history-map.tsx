@@ -16,7 +16,7 @@ function region(box: [number, number, number, number]): GeoPermissibleObjects {
   return {
     type: "Feature",
     properties: {},
-    geometry: { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] },
+    geometry: { type: "Polygon", coordinates: [[[w, s], [w, n], [e, n], [e, s], [w, s]]] },
   };
 }
 
@@ -185,8 +185,30 @@ export function HistoryMap({ phase, t, theme }: { phase: MapPhase; t: number; th
         return c ? { ...f, x: c.cx, y: c.cy } : null;
       })
       .filter((x): x is { id: string; code: string; x: number; y: number } => !!x);
-    return { countries: geo.countries, lineA, lineB, front, pin, markA, markB, labelA, labelB, soldiers, flags };
+    const locations = (theme.locations ?? []).map(place => ({ ...place, point: geo.project(place.lon, place.lat) }));
+    return { locations, countries: geo.countries, lineA, lineB, front, pin, markA, markB, labelA, labelB, soldiers, flags };
   }, [theme]);
+
+  // A separate neutral locator treatment for automatic narration-driven maps.
+  if (theme.locatorOnly) {
+    const progress = clamp01(t);
+    const zoom = 1.02 + progress * 0.10;
+    return (
+      <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: '100%', display: 'block', overflow: 'hidden' }} role="img" aria-label="Modern geographic locator">
+        <defs><radialGradient id="locator-vignette"><stop offset="60%" stopColor="#000" stopOpacity="0" /><stop offset="100%" stopColor="#0a1117" stopOpacity="0.32" /></radialGradient></defs>
+        <rect width={W} height={H} fill="#536b79" />
+        <g transform={`translate(${W / 2} ${H / 2}) scale(${zoom}) translate(${-W / 2} ${-H / 2})`}>
+          {drawn.countries.map(c => <path key={c.id} d={c.d} fill={theme.ochre.includes(c.id) ? '#c7ad70' : '#777b63'} fillOpacity={theme.ochre.includes(c.id) ? 0.35 + 0.65 * clamp01(progress * 3) : 0.85} stroke="#343a35" strokeWidth="0.8" />)}
+          {drawn.locations.map((place, i) => <g key={place.id} opacity={clamp01((progress - Math.min(i * 0.06, 0.35)) * 5)}>
+            <text x={Math.max(65, Math.min(W - 65, place.point[0]))} y={Math.max(30, Math.min(H - 65, place.point[1]))} textAnchor="middle" fontFamily="Georgia, serif" fontSize="18" fill="#fcf4dd" stroke="#293338" strokeWidth="3" paintOrder="stroke">{place.label}</text>
+          </g>)}
+        </g>
+        <rect width={W} height={H} fill="url(#locator-vignette)" pointerEvents="none" />
+        <rect x="0" y={H - 24} width={W} height="24" fill="#25323c" fillOpacity="0.94" />
+        <text x="14" y={H - 8} fill="#f4eee3" fontSize="12" fontFamily="sans-serif">Natural Earth · modern locator, not historical borders</text>
+      </svg>
+    );
+  }
 
   const pinW = Math.max(108, theme.pinLabel.length * 7.2);
 
