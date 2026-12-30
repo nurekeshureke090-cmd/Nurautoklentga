@@ -1,8 +1,14 @@
+import {pcm16Mono} from './audio';
 // Voice amplitude -> mouth openness (0..1) per video frame.
 
 export interface VoiceAnalysis { duration: number; mouth: Float32Array }
 
 export async function analyzeVoice(bytes: Uint8Array | ArrayBuffer, fps = 30): Promise<VoiceAnalysis> {
+  const pcm=pcm16Mono(bytes instanceof Uint8Array?bytes:new Uint8Array(bytes));
+  if(pcm){const view=new DataView(pcm.data.buffer,pcm.data.byteOffset,pcm.data.byteLength),n=pcm.data.length/2,step=pcm.rate/fps;const mouth=new Float32Array(Math.ceil(n/step));let peak=1e-6;
+   for(let f=0;f<mouth.length;f++){const a=Math.floor(f*step),b=Math.min(n,Math.floor((f+1)*step));let sum=0;for(let i=a;i<b;i++){const x=view.getInt16(i*2,true)/32768;sum+=x*x;}mouth[f]=Math.sqrt(sum/Math.max(1,b-a));peak=Math.max(peak,mouth[f]!);}
+   let prev=0;for(let f=0;f<mouth.length;f++){let v=Math.min(1,mouth[f]!/peak*1.35);v=v<.1?0:(v-.1)/.9;prev+=(v-prev)*(v>prev?.7:.4);mouth[f]=prev<.04?0:prev;}return {duration:n/pcm.rate,mouth};
+  }
   const copy = bytes instanceof Uint8Array ? bytes.slice().buffer : bytes.slice(0);
   const AC: typeof AudioContext | undefined =
     typeof AudioContext !== 'undefined' ? AudioContext

@@ -3,6 +3,8 @@ import {drawFullBodyPuppet34,drawCharacterBust,drawVignette,drawIndianBedroom,dr
 import type {DirectedScene,HorrorLocation,HorrorProject,Shot,ShotActor} from './types';
 import {mouthAt} from './lipsync';
 import {FPS} from './types';
+import {drawIllustratedLocation,drawIllustratedDetail,artRevision} from './cinematic-art';
+import {drawCinematicActor,drawCinematicPortrait} from './cinematic-actors';
 const W=2800,H=1080,G=940;
 type P=[number,number];
 type Project=Pick<HorrorProject,'cast'|'style'|'shots'>;
@@ -102,12 +104,12 @@ function interior(c:Ctx,s:DirectedScene,night:boolean,seed:number){
 type Plate=HTMLCanvasElement|OffscreenCanvas;
 const plates=new Map<string,Plate>();
 function plate(s:DirectedScene,night:boolean):Plate|null{
- const key=s.location+':'+s.weather+':'+night+':'+s.sceneId;
+ const key=s.location+':'+s.weather+':'+night+':'+artRevision();
  const cached=plates.get(key);if(cached)return cached;
  let canvas:Plate;try{canvas=typeof OffscreenCanvas!=='undefined'?new OffscreenCanvas(W,H):document.createElement('canvas');canvas.width=W;canvas.height=H;}catch{return null;}
  const c=canvas.getContext('2d') as Ctx|null;if(!c)return null;
- const seed=hashString(key);if(ext.has(s.location))outside(c,s,night,seed);else interior(c,s,night,seed);
- plates.set(key,canvas);if(plates.size>10)plates.delete(plates.keys().next().value!);return canvas;
+ const seed=hashString(key);if(!drawIllustratedLocation(c,s.location,W,H,night)){if(ext.has(s.location))outside(c,s,night,seed);else interior(c,s,night,seed);}
+ plates.set(key,canvas);if(plates.size>6)plates.delete(plates.keys().next().value!);return canvas;
 }
 function drawScene(c:Ctx,s:DirectedScene,night:boolean){const p=plate(s,night);if(p)c.drawImage(p,0,0);else if(ext.has(s.location))outside(c,s,night,hashString(s.location));else interior(c,s,night,hashString(s.location));}
 function weather(c:Ctx,s:DirectedScene,t:number,w:number,h:number,inside:boolean){
@@ -122,6 +124,12 @@ function weather(c:Ctx,s:DirectedScene,t:number,w:number,h:number,inside:boolean
  if(s.weather==='fog'){for(let i=0;i<6;i++){const x=((t*20+i*w/5)%(w+w/2))-w/4;grad(c,x,h*.77,w*.42,'#cadbe122');}}
 }
 function detail(c:Ctx,s:DirectedScene,p:number,t:number,night:boolean){
+ if(night&&drawIllustratedDetail(c,s.action,W,H,p)){
+   if(s.action==='drive'){for(let i=0;i<45;i++){const x=340+rnd(i+21)*2100,y=100+((rnd(i+91)*600+t*170)%600);line(c,[[x,y],[x-21,y+78]],'#d1e5e73d',2.5);}grad(c,1400,595,450,'#a4badc14');}
+   if(s.action==='radio'){grad(c,1460,550,210,'#e8bb6d'+(Math.sin(t*11)>.05?'30':'0b'));for(let i=0;i<6;i++){const x=1260+i*47;rect(c,x,632-(Math.sin(t*13+i)*.5+.5)*40,6,9,'#e2c99e60');}}
+   if(s.action==='window'){for(let i=0;i<20;i++){const x=700+rnd(i+20)*1400,y=150+((rnd(i+30)*590+t*41)%590);line(c,[[x,y],[x-7,y+27]],'#c2d4e347',2.2);}}
+   return;
+ }
  drawScene(c,s,night);c.fillStyle='#07111b75';c.fillRect(0,0,W,H);
  const cx=1400,cy=520;
  grad(c,cx,cy,700,'#bfc3ba33');
@@ -149,14 +157,14 @@ export function renderDirected(c:Ctx,project:Project,shot:Shot,t:number,mouth:Fl
    c.save();c.translate(960,540);c.scale(1.08+ep*.09,1.08+ep*.09);c.translate(-1400,-540);detail(c,s,ap,t,night);c.restore();
  }else{
    const zoom=s.view==='establishing'?1.0+ep*.035:s.view==='wide'?1.07+ep*.07:s.view==='medium'?1.37+ep*.09:s.view==='over_shoulder'?1.30+ep*.07:s.view==='pov'?1.15+ep*.13:1.42+ep*.09;
-   const camX=clamp(s.view==='establishing'?1400:x+(s.facing==='right'?130:-130)+Math.sin(ep*Math.PI)*40,960/zoom,W-960/zoom);
+   const camX=clamp(s.view==='establishing'?1400:x+(s.facing==='right'?130:-130)+(ep-.5)*(s.action==='run'?125:80),960/zoom,W-960/zoom);
    const camY=clamp(s.view==='close'?455:550,540/zoom,H-540/zoom);
    c.save();c.translate(960,540);c.scale(zoom,zoom);c.translate(-camX,-camY);drawScene(c,s,night);
    // Door movement belongs to the persistent location; foreground action is not a random insert.
-   if(['door_open','door_close','knock'].includes(s.action)&&!ext.has(s.location)){const hall=['hallway','hospital','school','station'].includes(s.location), cellar=['basement','attic'].includes(s.location), stairs=s.location==='stairs', office=['office','shop'].includes(s.location);door(c,hall?1230:cellar?1830:stairs?1900:office?1780:1810,hall?310:cellar?240:stairs?220:230,hall?340:cellar?300:stairs?330:310,hall?450:cellar?500:stairs?530:510,s.action==='door_open'?ease(ap):s.action==='door_close'?1-ease(ap):0);}
+   if(['door_open','door_close','knock'].includes(s.action)&&!ext.has(s.location)&&!night){const hall=['hallway','hospital','school','station'].includes(s.location), cellar=['basement','attic'].includes(s.location), stairs=s.location==='stairs', office=['office','shop'].includes(s.location);door(c,hall?1230:cellar?1830:stairs?1900:office?1780:1810,hall?310:cellar?240:stairs?220:230,hall?340:cellar?300:stairs?330:310,hall?450:cellar?500:stairs?530:510,s.action==='door_open'?ease(ap):s.action==='door_close'?1-ease(ap):0);}
    if(s.view!=='close'&&s.view!=='pov'){
     for(const a of shot.actors??[]){const dna=project.cast.find(v=>v.id===a.castId);if(!dna)continue;const pos=actorAt(a,p);const g=dna.role==='ghost';c.save();if(g)c.globalAlpha=.36+.30*ease(ap);
-      drawFullBodyPuppet34(c,dna,{x:pos,groundY:G-20,scale:s.view==='establishing'?.78:1.03,facing:a.facing,posture:a.posture,pose:a.pose,prop:a.prop,emotion:a.emotion,mouthOpen:a.speaking?(mouth?mouthAt(mouth,t*FPS):.2):0,blink:isBlinking(t,(hashString(dna.id)%1000)/1000),t,inkOutline:project.style==='cutout_ink',walkPhase:a.posture==='walking'?t*(s.action==='run'?13:7):0,redEyes:false});c.restore();
+      drawCinematicActor(c,dna,{x:pos,groundY:G-20,scale:(s.view==='establishing'?.76:1.03),actor:a,action:s.action,phase:ap,t,mouth:a.speaking?(mouth?mouthAt(mouth,t*FPS):.2):0,blink:isBlinking(t,(hashString(dna.id)%1000)/1000)});c.restore();
     }
    }
    if(s.action==='light'){const pos=x+Math.sin(t*.9)*65;poly(c,[[pos,550],[pos+Math.cos(t*.7)*200+720,315],[pos+690,900]],'#e4d2a624');grad(c,pos+50,550,220,'#ffe0a230');}
@@ -164,8 +172,8 @@ export function renderDirected(c:Ctx,project:Project,shot:Shot,t:number,mouth:Fl
    c.restore();
    if(s.view==='close'||s.view==='over_shoulder'){
     const dna=actor&&project.cast.find(d=>d.id===actor.castId);if(dna){
-     if(s.view==='close'){c.fillStyle='#08132130';c.fillRect(0,0,1920,1080);drawCharacterBust(c,dna,{cx:s.facing==='right'?740:1180,cy:455,scale:3.25+ep*.15,facing:actor.facing,emotion:actor.emotion,mouthOpen:actor.speaking?(mouth?mouthAt(mouth,t*FPS):.2):0,blink:isBlinking(t,(hashString(dna.id)%1000)/1000),t,inkOutline:project.style==='cutout_ink'});}
-     else {const near=s.facing==='right'?'left':'right';c.save();c.globalAlpha=.92;drawCharacterBust(c,dna,{cx:near==='left'?110:1810,cy:860,scale:5.4,facing:actor.facing,emotion:actor.emotion,mouthOpen:0,blink:false,t,inkOutline:project.style==='cutout_ink'});c.restore();}
+     if(s.view==='close'){c.fillStyle='#08132120';c.fillRect(0,0,1920,1080);drawCinematicPortrait(c,dna,{cx:s.facing==='right'?740:1180,cy:420,scale:4.1+ep*.15,actor,t,mouth:actor.speaking?(mouth?mouthAt(mouth,t*FPS):.2):0,blink:isBlinking(t,(hashString(dna.id)%1000)/1000)});}
+     else {const near=s.facing==='right'?'left':'right';drawCinematicPortrait(c,dna,{cx:near==='left'?150:1770,cy:865,scale:5.5,actor,t,mouth:0,blink:false,back:true});}
     }
    }
  }
@@ -174,5 +182,5 @@ export function renderDirected(c:Ctx,project:Project,shot:Shot,t:number,mouth:Fl
  if(s.action==='light'&&Math.sin(t*9.1)>0.79){c.fillStyle='#07101f45';c.fillRect(0,0,1920,1080);}
  if(s.action==='reveal'&&s.view==='over_shoulder'){grad(c,1250,560,420,'#94adb017');}
  // Cool evening colour and gentle, non-strobing vignette, no constant random flash.
- c.fillStyle=night?'#08193524':'#1729380f';c.fillRect(0,0,1920,1080);drawVignette(c,1920,1080,.58);c.restore();
+ c.fillStyle=night?'#08193524':'#1729380f';c.fillRect(0,0,1920,1080);drawVignette(c,1920,1080,.39);c.restore();
 }

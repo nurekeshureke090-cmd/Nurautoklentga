@@ -48,6 +48,17 @@ const ACTIONS: Matcher<HorrorAction>[] = [
 ];
 const find=<T,>(list:Matcher<T>[],s:string)=>list.find(([,re])=>re.test(s))?.[0];
 const outdoor=new Set<HorrorLocation>(['forest','road','street','courtyard','cemetery','lake']);
+// Resolve a physical location rather than a place merely being mentioned in dialogue.
+function physicalLocation(text:string,action:HorrorAction):HorrorLocation|undefined{
+ if(action==='drive')return 'vehicle';
+ if(/\b(?:call from|transmission from|message from|looked back at|voice from|station master|station lights? went out)\b/i.test(text)&&! /\b(?:walked|entered|stood|sat|climbed|stepped|ran|parked|returned)\b/i.test(text))return undefined;
+ const direct=text.match(/\b(?:into|inside|in|at|through|along|down|outside|within|onto|behind)\s+(?:the|a|an|her|his|their|my|old|dark|small|empty|narrow|lonely|wet|wooden|abandoned|dim|familiar|little|quiet|same|railway|security|station|roadside|back|front|first|second|last|northern|former|new|closed|locked|long|short|warm|cold|distant|dusty|nearby|rural|childhood|original|covered|deserted|steep|wet|cramped|faded|wide|endless|large|tiny|upper|lower|near|far|rear|main|broken|red|blue|stone|metal|mountain|pine|night|train|darkened|lighted|lit|unlit|tall|bright|weathered|hidden)\s+([^,.!?;]{2,65})/i);
+ const anchored=direct&&find(LOCATIONS,direct[0]);
+ if(anchored)return anchored;
+ if(/\b(?:said|told|asked|described|remembered|promised|explained|believed|imagined|mentioned|heard|radio|phone|photograph|letter)\b/i.test(text)&& ! /\b(?:walked|entered|stood|sat|climbed|stepped|ran|parked|returned|arrived|drove|opened)\b/i.test(text))return undefined;
+ const matches=LOCATIONS.flatMap(([location,re])=>{const m=re.exec(text);return m?[{location,index:m.index}]:[];}).sort((a,b)=>a.index-b.index);
+ return matches[0]?.location;
+}
 const detailActions=new Set<HorrorAction>(['door_open','door_close','knock','phone','radio','light','window','clock','read','drive']);
 const movement=new Set<HorrorAction>(['walk','run']);
 const personFear=/\b(afraid|scared|terrified|fear|trembl\w*|shiver\w*|panic\w*|scream\w*|horrified)\b/i;
@@ -74,8 +85,8 @@ export function directHorrorBeats(beats:Beat[],cast:CharacterDNA[],seed:string|n
   if(!(b.end>b.start))continue;
   const immediate=b.text.split(/\b(?:toward|towards|in the direction of)\b/i)[0]??b.text;
   // A distant place mentioned on a screen, radio, or during a look-back is not a physical cut.
-  const distant=/\b(?:call from|transmission from|message from|looked back at|voice from|station lights? went out)\b/i.test(b.text);
-  const newLocation=distant?undefined:find(LOCATIONS,immediate)||find(LOCATIONS,b.text);
+  const action=find(ACTIONS,b.text)??'observe';
+  const newLocation=physicalLocation(immediate,action);
   const changed=!!newLocation&&newLocation!==location;
   if(changed){location=newLocation!;sceneId++;lastX=variant?1640:1060;facing=variant?'left':'right';present=active?[active]:[];}
   if(/\b(rain stopped|snow stopped|clear sky|sun came out)\b/i.test(b.text))weather='clear';
@@ -84,10 +95,9 @@ export function directHorrorBeats(beats:Beat[],cast:CharacterDNA[],seed:string|n
   else if(/\b(fog|mist|haze|tuman)\b/i.test(b.text))weather='fog';
   if(/\b(morning|daylight|sunrise|afternoon|noon)\b/i.test(b.text))night=false;
   if(/\b(night|midnight|darkness|nightfall|evening)\b/i.test(b.text))night=true;
-  const action=find(ACTIONS,b.text)??'observe';
   const names=cast.filter(c=>named(b.text,c));
   const humans=names.filter(c=>c.role!=='ghost');
-  if(humans.length){active=humans[0];present=humans.slice(0,3);}
+  if(humans.length){active=humans[0];present=changed?humans.slice(0,3):[...humans,...present.filter(c=>!humans.includes(c))].slice(0,3);}
   if(/\b(alone|by (?:himself|herself|myself))\b/i.test(b.text))present=active?[active]:[];
   if(!present.length&&active)present=[active];
   const gh=cast.find(c=>c.role==='ghost'&&(named(b.text,c)||visibleGhost.test(b.text)));
@@ -103,7 +113,7 @@ export function directHorrorBeats(beats:Beat[],cast:CharacterDNA[],seed:string|n
    const actionStart=k/n,actionEnd=(k+1)/n;
    let view:DirectedScene['view'];
    if(action==='drive')view='detail';
-   else if(detailActions.has(action))view=k===0&&changed&&n>1?'establishing':k===n-1?'detail':'medium';
+   else if(detailActions.has(action))view=k===0&&n>1?(changed?'establishing':'medium'):k===n-1?'detail':'medium';
    else if(action==='blackout')view='wide';
    else if(action==='reveal')view=k===0?'over_shoulder':k%2?'close':'pov';
    else if(changed||index===0)view=k===0?'establishing':k%2?'wide':'medium';

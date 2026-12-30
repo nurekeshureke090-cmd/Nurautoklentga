@@ -22,7 +22,7 @@ export function suspenseChunks(text: string): string[] {
 }
 
 /** Saved chunks match both project, exact narration and pacing; no AI Studio call. */
-export async function generateHorrorPiperVoice(projectId: string, script: string, signal: AbortSignal, progress: (message: string) => void, synthesize?: (text: string) => Promise<Blob>, pacing: PiperPacing = 'normal', save = true) {
+export async function generateHorrorPiperVoice(projectId: string, script: string, signal: AbortSignal, progress: (message: string) => void, synthesize?: (text: string) => Promise<Blob>, pacing: PiperPacing = 'normal', save = true, targetSeconds?:number) {
   const text = scriptForVoice(script);
   let chunks = pacing === 'suspense' ? suspenseChunks(text) : splitIntoChunks(text, 180);
   if (!chunks.length) throw new Error('Avval ssenariy yarating.');
@@ -51,7 +51,7 @@ export async function generateHorrorPiperVoice(projectId: string, script: string
     if (!response.ok) throw new Error('Saqlangan Piper ovoz bo‘lagi ochilmadi.');
     buffers.push(new Uint8Array(await response.arrayBuffer()));
   }
-  const wav = await concatAudioToWav(buffers, pacing === 'suspense' ? 0.65 : 0.25);
+  const wav = await concatAudioToWav(buffers, pacing === 'suspense' ? 0.65 : 0.25,targetSeconds);
   if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
   return {...wav, narration: {script, timings: chunks.map((text,i)=>({text, ...wav.intervals[i]!}))}};
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CaptionWord, HorrorProject } from '@/lib/horror2d/types';
 import { FPS, OUT_H, OUT_W } from '@/lib/horror2d/types';
 import { projectDuration, renderFrame } from '@/lib/horror2d/render';
+import {preloadCinematicArt} from '@/lib/horror2d/cinematic-art';
 
 interface Props {
   project: Pick<HorrorProject, 'shots' | 'cast' | 'style'>;
@@ -43,6 +44,7 @@ export default function HorrorCanvasPreview({ project, audioBytes, audioMime = '
     if (ctx) renderFrame(ctx, project, t, mouth, captions, { width: OUT_W, height: OUT_H });
   }, [project, mouth, captions]);
 
+  useEffect(()=>{let live=true;if(project.shots.some(s=>s.directed))void preloadCinematicArt().then(()=>{if(live)draw(time);});return()=>{live=false;};},[draw,project.shots]);
   // redraw when paused (scrub, data change)
   useEffect(() => { if (!playing) draw(time); }, [draw, time, playing]);
 
@@ -117,3 +119,4 @@ export default function HorrorCanvasPreview({ project, audioBytes, audioMime = '
     </div>
   );
 }
+

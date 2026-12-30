@@ -32,7 +32,7 @@ export function clampCamera(c: Camera, viewW = OUT_W, viewH = OUT_H, stageW = ST
 
 export function findShot(shots: Shot[], t: number): Shot | null {
   if (!shots.length) return null;
-  for (const s of shots) if (t >= s.start && t < s.end) return s;
+  let lo=0,hi=shots.length-1;while(lo<=hi){const mid=(lo+hi)>>>1,s=shots[mid]!;if(t<s.start)hi=mid-1;else if(t>=s.end)lo=mid+1;else return s;}
   return t < shots[0]!.start ? shots[0]! : shots[shots.length - 1]!;
 }
 

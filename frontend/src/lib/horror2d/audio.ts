@@ -36,9 +36,34 @@ export function encodeWav16(channels: Float32Array[], sampleRate: number): Uint8
   return out;
 }
 
+/** Parse PCM safely without resampling through WebAudio; long Piper projects avoid hundreds of decoded buffers. */
+export function pcm16Mono(bytes:Uint8Array):{rate:number;data:Uint8Array}|null{
+ if(bytes.length<44)return null;const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ const tag=(i:number)=>String.fromCharCode(bytes[i]!,bytes[i+1]!,bytes[i+2]!,bytes[i+3]!);
+ if(tag(0)!=='RIFF'||tag(8)!=='WAVE')return null;
+ let rate=0,ok=false,data:Uint8Array|undefined;
+ for(let i=12;i+8<=bytes.length;){const len=v.getUint32(i+4,true);if(i+8+len>bytes.length)return null;
+  if(tag(i)==='fmt '&&len>=16){ok=v.getUint16(i+8,true)===1&&v.getUint16(i+10,true)===1&&v.getUint16(i+22,true)===16;rate=v.getUint32(i+12,true);}
+  if(tag(i)==='data')data=bytes.subarray(i+8,i+8+len);
+  i+=8+len+(len%2);
+ }
+ return ok&&rate>0&&data&&data.length%2===0?{rate,data}:null;
+}
+function joinPcm16(parts:{rate:number;data:Uint8Array}[],pauseSec:number,target?:number){
+ const rate=parts[0]!.rate,dry=parts.reduce((n,p)=>n+p.data.length/2,0);
+ // Use silence only within a bounded range. Do not truncate, loop, or artificially extend the story.
+ const gap=target&&parts.length>1?Math.max(.12,Math.min(1.8,(target-dry/rate)/(parts.length-1))):pauseSec;
+ const pause=Math.round(gap*rate),total=dry+pause*(parts.length-1);
+ const out=new Uint8Array(44+total*2);out.set(encodeWav16([new Float32Array(0)],rate));
+ const view=new DataView(out.buffer);view.setUint32(4,out.length-8,true);view.setUint32(40,total*2,true);
+ let offset=0;const intervals=parts.map((p,i)=>{const start=offset/rate;out.set(p.data,44+offset*2);offset+=p.data.length/2+(i<parts.length-1?pause:0);return {start,end:offset/rate};});
+ return {bytes:out,duration:total/rate,intervals};
+}
 /** Decodes every part, joins them (mono, first part's sample rate, short pause between) and returns a 16-bit WAV. */
-export async function concatAudioToWav(parts: Uint8Array[], pauseSec = 0.25): Promise<{ bytes: Uint8Array; duration: number; intervals: {start:number;end:number}[] }> {
+export async function concatAudioToWav(parts: Uint8Array[], pauseSec = 0.25,targetSeconds?:number): Promise<{ bytes: Uint8Array; duration: number; intervals: {start:number;end:number}[] }> {
   if (!parts.length) throw new Error('Ovoz bo‘laklari yo‘q.');
+  const pcm=parts.map(pcm16Mono);
+  if(pcm.every((p):p is NonNullable<typeof p>=>!!p&&p.rate===pcm[0]?.rate))return joinPcm16(pcm,pauseSec,targetSeconds);
   const ac = new AudioContext();
   try {
     const bufs: AudioBuffer[] = [];

@@ -162,6 +162,20 @@ Hook: ${idea.hook}
 Outline:
 ${outline.map(b => `${b.label}: ${b.text}`).join('\n')}
 ${rules}`;
+  if(minutes>=20 && !isSeries && outline.length>=3){
+    const chapters:string[]=[];
+    for(let i=0;i<outline.length;i++){
+      if(signal?.aborted)throw new DOMException('Bekor qilindi','AbortError');
+      const chapterTarget=Math.round(target/outline.length);
+      const chapter=cleanScript(await ai.text(`Write chapter ${i+1} of ${outline.length} of this continuous horror story. Spoken narration only, about ${chapterTarget} words. Do not repeat prior chapters or end the story until the last chapter. Continue plot and characters consistently. ${rules}
+Full outline: ${outline.map(x=>x.label+': '+x.text).join(' | ')}
+Current chapter: ${outline[i]!.text}
+Prior ending (context, not to repeat): ${chapters.at(-1)?.slice(-1200)||'Beginning'}`,Math.min(7000,Math.max(1600,chapterTarget*4+400)),signal),false);
+      if(countWords(chapter)<chapterTarget*.4)throw new Error('Uzun ssenariyning '+(i+1)+'-qismi juda qisqa. Yangi ssenariy to‘liq bo‘lmadi.');
+      chapters.push(chapter);
+    }
+    return chapters.join('\n\n');
+  }
   const maxTokens = Math.min(7000, Math.max(1200, Math.ceil(target * (language === 'hi' ? 5 : 3) + 300)));
   let script = cleanScript(await ai.text(prompt, maxTokens, signal), isSeries);
   if (countWords(scriptForVoice(script)) < target * 0.7) {
@@ -252,4 +266,5 @@ ${JSON.stringify(payload.map(x => x.t))}`;
     return script.split(/\r?\n/).map(l => PART_RE.test(l) ? l : devanagariToRoman(l)).join('\n');
   }
 }
+
 
