@@ -1,5 +1,5 @@
 /** Text providers for Horror Studio; no provider is substituted silently. */
-import { aiApi } from '@/lib/api';
+import { aiApi, ApiError } from '@/lib/api';
 
 export type HorrorAiMode = 'server' | 'local';
 export interface HorrorTextAI {
@@ -31,11 +31,31 @@ export function parseHorrorJson<T>(text: string): T {
   throw new HorrorJsonError();
 }
 
+// A single bounded wait after an explicit gateway 429; never retry a timeout or
+// replay a request with an unknown billing/result state.
+export async function waitForHorrorQuota(seconds:number, signal?:AbortSignal) {
+  if(signal?.aborted)throw new DOMException('Bekor qilindi','AbortError');
+  return new Promise<void>((resolve,reject)=>{
+    const done=()=>{signal?.removeEventListener('abort',cancel);resolve();};
+    const timer=setTimeout(done,seconds*1000);
+    const cancel=()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel);reject(new DOMException('Bekor qilindi','AbortError'));};
+    signal?.addEventListener('abort',cancel,{once:true});
+  });
+}
 export function createHorrorTextAI(mode: HorrorAiMode, progress: (message: string) => void, gateway?:{model:string;fallbacks:string[];onModel?:(model:string)=>void}): HorrorTextAI {
   const text = async (prompt: string, maxTokens: number, signal?: AbortSignal): Promise<string> => {
     if (signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
     if(mode==='server'&&gateway){
-      const result=await aiApi.horrorGatewayText(prompt,maxTokens,gateway.model,gateway.fallbacks,signal);
+      const request=()=>aiApi.horrorGatewayText(prompt,maxTokens,gateway.model,gateway.fallbacks,signal);
+      let result;
+      try{result=await request();}
+      catch(error){
+        const backoff=error instanceof ApiError&&error.status===429&&error.data&&typeof error.data==='object'?(error.data as {retryAfterSeconds?:unknown}).retryAfterSeconds:undefined;
+        if(typeof backoff!=='number'||!Number.isFinite(backoff)||backoff<1||backoff>90)throw error;
+        progress('Gateway kvotasi: '+Math.ceil(backoff)+' soniya kutib, bir marta davom ettiriladi. Tayyor boblar saqlangan.');
+        await waitForHorrorQuota(Math.ceil(backoff)+1,signal);
+        result=await request();
+      }
       if(!result.text?.trim())throw new Error('FreeLLMAPI matn qaytarmadi.');
       gateway.onModel?.(result.actualModel||result.model);
       return result.text;

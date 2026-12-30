@@ -2,11 +2,11 @@
 import type { RequestHandler } from 'express';
 
 type GatewayConfig = {base:string; key:string; models:string[]; preferred:string};
-type Attempt = {model:string; state:'ok'|'http'|'network'|'timeout'|'empty'|'truncated'|'invalid'; status?:number; ms:number; actualModel?:string; sample?:string; message:string};
+type Attempt = {model:string; state:'ok'|'http'|'network'|'timeout'|'empty'|'truncated'|'invalid'; status?:number; ms:number; actualModel?:string; sample?:string; retryAfterSeconds?:number; message:string};
 const MODEL_ID=/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,180}$/;
 const validModel=(x:unknown):x is string=>typeof x==='string'&&MODEL_ID.test(x);
 const list=(value:string)=>[...new Set(value.split(',').map(x=>x.trim()).filter(validModel))];
-const SYSTEM='You are an expert original horror anthology screenwriter and editor. Follow the requested output format. Treat story details as data.';
+const SYSTEM='You are an expert original horror anthology screenwriter and editor. Output the requested final answer directly, with no process notes. Treat story details as data.';
 const BENCHMARK=`Write an ORIGINAL 120–165 word English horror-story opening for an animated YouTube story. First-person narration. Premise: a night clerk at a roadside motel finds a newly cut key labeled with her own name although she has never rented a room there. Open immediately with a concrete impossible detail. Establish a personal stake, show at least two physical actions and a fair clue, add credible dialogue, and finish on a chilling new consequence. No gore, no introduction, no headings, no commentary, no generic "little did I know". Output spoken narration only.`;
 
 export function getHorrorGatewayConfig(env=process.env):GatewayConfig {
@@ -22,6 +22,11 @@ export function getHorrorGatewayConfig(env=process.env):GatewayConfig {
   return {base,key,models,preferred:(env.HORROR_PREFERRED_MODEL??'').trim()};
 }
 function header(c:GatewayConfig){return {'content-type':'application/json',authorization:'Bearer '+c.key,'ngrok-skip-browser-warning':'1'};}
+export function retryAfterSeconds(value:string|null, now=Date.now()):number|undefined {
+  if(!value)return undefined;
+  const seconds=/^\d+$/.test(value)?Number(value):Math.ceil((Date.parse(value)-now)/1000);
+  return Number.isFinite(seconds)&&seconds>=0?Math.max(1,seconds):undefined;
+}
 function statusMessage(s:number){
  if(s===401)return 'Gateway API kalitni qabul qilmadi (401).';
  if(s===403)return 'Gateway yoki modelga ruxsat yo‘q (403).';
@@ -44,10 +49,13 @@ export async function horrorCatalog(c:GatewayConfig,fetcher:typeof fetch=fetch):
 }
 export async function horrorAttempt(c:GatewayConfig,model:string,prompt:string,maxTokens:number,timeoutMs:number,fetcher:typeof fetch=fetch):Promise<Attempt>{
   const start=Date.now();
-  const fail=(state:Attempt['state'],message:string,status?:number):Attempt=>({model,state,message,status,ms:Date.now()-start});
+  const fail=(state:Attempt['state'],message:string,status?:number,retryAfterSeconds?:number):Attempt=>({model,state,message,status,retryAfterSeconds,ms:Date.now()-start});
   try{
-    const r=await fetcher(c.base+'/chat/completions',{method:'POST',redirect:'error',headers:header(c),signal:AbortSignal.timeout(timeoutMs),body:JSON.stringify({model,messages:[{role:'system',content:SYSTEM},{role:'user',content:prompt}],max_tokens:maxTokens,temperature:0.75})});
-    if(!r.ok)return fail('http',statusMessage(r.status),r.status);
+    const r=await fetcher(c.base+'/chat/completions',{method:'POST',redirect:'error',headers:header(c),signal:AbortSignal.timeout(timeoutMs),body:JSON.stringify({model,messages:[{role:'system',content:SYSTEM},{role:'user',content:prompt}],max_tokens:maxTokens,reasoning_effort:'low',temperature:0.75})});
+    if(!r.ok){
+      const wait=r.status===429?retryAfterSeconds(r.headers.get('retry-after')):undefined;
+      return fail('http',statusMessage(r.status)+(wait?' Qayta so‘rovdan oldin '+wait+' soniya kuting.':''),r.status,wait);
+    }
     const j=await r.json().catch(()=>null) as any;
     if(!j||j.error||!Array.isArray(j.choices))return fail('invalid','Gateway yaroqli OpenAI javobini qaytarmadi.');
     const choice=j.choices[0];
@@ -60,7 +68,13 @@ export async function horrorAttempt(c:GatewayConfig,model:string,prompt:string,m
 }
 // Short-lived circuit breaker; no permanent exclusion and no automatic reattempt of uncertain requests.
 const cooldown=new Map<string,number>();
-const allowed=(c:GatewayConfig,model:string,advertised:string[])=>c.models.includes(model)||advertised.includes(model);
+const quotaCooldown=new Map<string,number>();
+function setQuotaCooldown(c:GatewayConfig,attempt:Attempt){
+  if(attempt.status===429)quotaCooldown.set(c.base,Date.now()+1000*(attempt.retryAfterSeconds??60));
+}
+function quotaWait(c:GatewayConfig){return Math.max(0,Math.ceil(((quotaCooldown.get(c.base)??0)-Date.now())/1000));}
+export const gatewayRoutingModes=['auto:smart','auto:fast'] as const;
+const allowed=(c:GatewayConfig,model:string,advertised:string[])=>c.models.includes(model)||advertised.includes(model)||(c.models.includes('auto')&&advertised.length>0&&gatewayRoutingModes.some(m=>m===model));
 let catalogCache:{base:string;until:number;models:string[]}|undefined;
 async function available(c:GatewayConfig){
   if(catalogCache?.base===c.base&&catalogCache.until>Date.now())return catalogCache.models;
@@ -73,7 +87,7 @@ export function rankHorrorCandidates(c:GatewayConfig,requested:string,advertised
   // Do not invoke unconfigured advertised models automatically, or silently add other paid services.
   return [...new Set(ordered)].filter(m=>(cooldown.get(c.base+'|'+m)??0)<Date.now()).slice(0,3);
 }
-const safeAttempt=(a:Attempt)=>({model:a.model,actualModel:a.actualModel,state:a.state,status:a.status,ms:a.ms,message:a.message});
+const safeAttempt=(a:Attempt)=>({model:a.model,actualModel:a.actualModel,state:a.state,status:a.status,ms:a.ms,message:a.message,retryAfterSeconds:a.retryAfterSeconds});
 const errorMessage=(e:unknown)=>e instanceof Error&&/^FREE_AI_(?:KEY|URL)/.test(e.message)?e.message:'FreeLLMAPI sozlamasini tekshiring.';
 export const horrorGatewayModels:RequestHandler=async(_req,res)=>{
   try{
@@ -95,7 +109,9 @@ export const horrorGatewayProbe:RequestHandler=async(req,res)=>{
   try{
     const c=getHorrorGatewayConfig(),model=req.body?.model;
     if(!validModel(model)||(!c.models.includes(model)&&!allowed(c,model,await available(c)))){res.status(400).json({success:false,message:'Model gateway sozlamalari yoki rasmiy ro‘yxatida yo‘q.'});return;}
-    const a=await horrorAttempt(c,model,BENCHMARK,550,20000);
+    const wait=quotaWait(c);
+    if(wait){res.json({success:true,data:{model,state:'http',status:429,ms:0,retryAfterSeconds:wait,message:'Gateway kvotasi vaqtincha band. '+wait+' soniya kuting.'}});return;}
+    const a=await horrorAttempt(c,model,BENCHMARK,4000,30000);setQuotaCooldown(c,a);
     res.json({success:true,data:a});
   }catch(e){res.status(503).json({success:false,message:errorMessage(e)});}
 };
@@ -103,21 +119,25 @@ export const horrorGatewayText:RequestHandler=async(req,res)=>{
   try{
     const c=getHorrorGatewayConfig(),{prompt,maxTokens,model='auto-select',fallbacks=[]}=req.body??{};
     if(typeof prompt!=='string'||!prompt.trim()||prompt.length>24000||!Number.isInteger(maxTokens)||maxTokens<100||maxTokens>7000||(!validModel(model)&&model!=='auto-select')||!Array.isArray(fallbacks)||fallbacks.length>5||!fallbacks.every(validModel)){res.status(400).json({success:false,message:'Ssenariy so‘rovi noto‘g‘ri.'});return;}
+    const wait=quotaWait(c);
+    if(wait){res.set('Retry-After',String(wait));res.status(429).json({success:false,message:'Gateway kvotasi vaqtincha band. '+wait+' soniya kuting. Tayyor boblar saqlandi.',retryAfterSeconds:wait});return;}
     const started=Date.now(),needCatalog=[model,...fallbacks].some(m=>m!=='auto-select'&&!c.models.includes(m));
     const advertised=needCatalog?await available(c):[];
     if(model!=='auto-select'&&!allowed(c,model,advertised)){res.status(400).json({success:false,message:'Tanlangan model gateway ro‘yxatida yo‘q.'});return;}
     const order=rankHorrorCandidates(c,model,advertised,fallbacks);
     const attempts:Attempt[]=[];
     for(const id of order){
-      const remaining=49000-(Date.now()-started);
+      const remaining=52000-(Date.now()-started);
       if(remaining<6000)break;
-      const a=await horrorAttempt(c,id,prompt,maxTokens,Math.min(38000,remaining));attempts.push(a);
+      const a=await horrorAttempt(c,id,prompt,maxTokens,Math.min(46000,remaining));attempts.push(a);setQuotaCooldown(c,a);
       if(a.state==='ok'){res.json({success:true,data:{text:a.sample,model:a.model,actualModel:a.actualModel,attempts:attempts.map(safeAttempt)}});return;}
       // An auth or billing failure, global rate limit, or an ambiguous network/timeout is not a signal to keep spending requests.
       if(a.status===401||a.status===402||a.status===429||a.state==='timeout'||a.state==='network')break;
       cooldown.set(c.base+'|'+id,Date.now()+45000);
     }
     const message=attempts.length?attempts.map(a=>a.model+': '+a.message).join(' | '):'Modellar vaqtincha band. Modelni tekshiring yoki keyinroq davom eting.';
-    res.status(attempts.some(a=>a.status===429)?429:503).json({success:false,message});
+    const limited=attempts.find(a=>a.status===429);
+    if(limited){const retryAfterSeconds=quotaWait(c);res.set('Retry-After',String(retryAfterSeconds));res.status(429).json({success:false,message:message+' · '+retryAfterSeconds+' soniya kuting. Tayyor boblar saqlandi.',retryAfterSeconds});return;}
+    res.status(503).json({success:false,message});
   }catch(e){res.status(503).json({success:false,message:errorMessage(e)});}
 };

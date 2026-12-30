@@ -99,7 +99,8 @@ export async function generateOutline(idea: HorrorIdea, format: HorrorFormat, mi
 Total length ${minutes} minutes. ${structure}
 Each beat: 2-3 compact, concrete sentences in ${LANG_NAME[language]} with the actual events, specific setting, consistent names and physical objects. Establish a protagonist's goal and vulnerability. Decide the true explanation BEFORE writing the beats: plant at least two fair clues early, give them plausible innocent meanings, make each development a consequence of the previous choice, then pay off the same clues. Build a coherent supernatural rule or grounded mystery; never introduce an unrelated monster at the end. Specify the revealed truth in the final beats (this is a private writer's outline, NOT narration). Each beat needs a new discovery, decision or consequence, not a restart. Give each beat a visually distinguishable location or action where natural. The ending must answer the central question and leave a resonant unsettling image. Ban: ${BAN_PREMISES}. No gore, self-harm or suicide.
 Return ONLY a JSON array of ${n} objects: [{"label":"${labels[0]}","text":"..."}, ...] using these labels in order: ${labels.join(' | ')}`;
-  const raw = await ai.json<unknown>(prompt, Math.min(3200, Math.max(1100, n*145+300)), signal);
+  // Leave room for provider-side reasoning in addition to the final outline.
+  const raw = await ai.json<unknown>(prompt, Math.min(6000, Math.max(4000, n*240+1800)), signal);
   const arr = Array.isArray(raw) ? raw : [];
   const beats: HorrorBeat[] = [];
   for (const item of arr) {
@@ -230,8 +231,8 @@ WRITING STANDARD:
 - Narrator-only natural spoken prose with varied sentence lengths, occasional pauses and brief dialogue quotes. No stage directions, headings, bracket tags, filler, disclaimers or generic YouTube talk. No gore, self-harm, suicide or child abuse. Avoid clichés and these premises: ${BAN_PREMISES}.
 - ${last?'Resolve the central question using planted evidence, show the outcome of the protagonist’s choice and end on one memorable disturbing image. No dream reset, moral, arbitrary sequel bait or spoken CTA.':'End at a concrete turning point that naturally creates anticipation for the next chapter. DO NOT conclude, explain the final mystery, or add any CTA.'}
 ${isSeries?`Use exact markers on separate lines: ${expectedParts.map(p=>'---PART '+p+'---').join(', ')}. Each episode advances the same plot and ends on a fresh consequence.`:'Output only plain spoken narration.'}
-Silently check each requirement before answering.`;
-    const maxTokens=Math.min(2600,Math.max(1000,Math.ceil(chapterTarget*(language==='hi'?5:3.4)+300)));
+Write the final narration directly; do not spend output on a separate plan, analysis or checklist.`;
+    const maxTokens=Math.min(6000,Math.max(4000,Math.ceil(chapterTarget*(language==='hi'?5:3.4)+1800)));
     options.onProgress?.(`Ssenariy: ${i+1}/${groups.length}-bob yozilmoqda (tayyor ${chapters.length}).`);
     const request=async (requestPrompt:string) => {
       try { return await ai.text(requestPrompt,maxTokens,signal); }
@@ -337,5 +338,6 @@ ${JSON.stringify(payload.map(x => x.t))}`;
     return script.split(/\r?\n/).map(l => PART_RE.test(l) ? l : devanagariToRoman(l)).join('\n');
   }
 }
+
 
 

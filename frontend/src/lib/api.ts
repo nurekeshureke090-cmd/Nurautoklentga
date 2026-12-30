@@ -744,7 +744,7 @@ export const researchApi = {
 
 // ===== AI API =====
 export interface HorrorGatewayProbe {
-  model:string; actualModel?:string; state:'ok'|'http'|'network'|'timeout'|'empty'|'truncated'|'invalid'; status?:number; ms:number; message:string; sample?:string;
+  model:string; actualModel?:string; state:'ok'|'http'|'network'|'timeout'|'empty'|'truncated'|'invalid'; status?:number; ms:number; message:string; sample?:string; retryAfterSeconds?:number;
 }
 export interface HorrorGatewayCatalog { configured:string[]; preferred:string; catalog:{state:string;status?:number;models:string[];message:string} }
 export const aiApi = {
