@@ -111,8 +111,9 @@ export default function HorrorPage() {
   };
   const makeOutline = () => project.idea && confirmTextAI() && run('outline', async (s) => { patch({ outline: await generateOutline(project.idea!, project.format, project.minutes, projectLanguage, textAI(), s) }); });
   const makeScript = () => project.idea && confirmTextAI() && run('script', async (s) => {
-    const script = await generateHorrorScript(project.idea!, project.outline, minutesFor(), projectLanguage, textAI(), s);
+    const script = await generateHorrorScript(project.idea!, project.outline, minutesFor(), projectLanguage, textAI(), s, { checkpointId: project.id, onProgress: setStage });
     patch({ script, captionScript: undefined, shots: [] });
+    setStage('Ssenariy yozildi: barcha boblar tekshirildi.');
   });
 
   const setVoiceAudio = async (bytes: Uint8Array, mimeType: string, signal: AbortSignal, narration?:HorrorProject['narration']) => {
@@ -270,7 +271,8 @@ export default function HorrorPage() {
 
     {project.idea && <section className={section}>
       <p className="text-xs font-bold text-yellow-400">04 · SSENARIY</p>
-      <button type="button" className="btn btn-primary" disabled={!!busy || !project.outline.length} onClick={() => void makeScript()}><Spin n="script" />{busy !== 'script' && <Wand2 size={16} />} Ssenariy yozish</button>
+      <button type="button" className="btn btn-primary" disabled={!!busy || !project.outline.length} onClick={() => void makeScript()}><Spin n="script" />{busy !== 'script' && <Wand2 size={16} />} Ssenariy yozish / davom ettirish</button>
+      <p className="text-xs text-gray-400">Hikoya avval syujet bo‘yicha rejalashtiriladi, so‘ng kichik boblarda yoziladi va takrorlar, uzunlik hamda tugallanganlik tekshiriladi. API limiti yoki uzilish bo‘lsa, shu loyihada tugallangan boblardan davom eting (AI xizmatini qo‘lda almashtirish ham mumkin). Brauzer xotirasi to‘la bo‘lsa, sahifani yangilamang.</p>
       <textarea className={`${field} min-h-72 font-mono`} value={project.script} disabled={!!busy} onChange={e => patch({ script: e.target.value, captionScript: undefined })} />
       {project.script && <div className="rounded-lg border border-white/10 bg-black/20 p-3 text-xs text-gray-300">
         <p>So‘zlar: <strong>{lint.words}</strong> · taxminiy davomiylik: <strong>{Math.round(lint.estSeconds)} s</strong></p>

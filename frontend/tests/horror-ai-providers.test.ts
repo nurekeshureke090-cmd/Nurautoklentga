@@ -33,16 +33,16 @@ test('local mode does not silently call server when cancelled or WebGPU is unava
 test('ideas, outline, script and cast use the selected injected provider', async () => {
   const requests:string[]=[];
   const ai:HorrorTextAI = {
-    async text(prompt) { requests.push('text'); return 'A short sentence tells a complete story. '.repeat(80); },
+    async text(prompt) { requests.push('text'); return Array.from({length: 40}, (_,i)=>`Witness ${i} found another mark on the empty platform.`).join(' '); },
     async json<T>(prompt:string) {
       if (prompt.includes('brand-new')) { requests.push('ideas'); return HORROR_SUBGENRES.map(subgenre=>({subgenre,format:'film',title:'A Story',hook:'A strange voice',twistHint:'A surprise'})) as T; }
       if (prompt.includes('List the 1 to 4')) { requests.push('cast'); return [{name:'Ravi',role:'hero',gender:'male'},{name:'Nita',role:'side',gender:'female'}] as T; }
-      requests.push('outline'); return Array.from({length:7},()=>({label:'beat',text:'Someone hears a strange voice.'})) as T;
+      requests.push('outline'); return Array.from({length:3},(_,i)=>({label:'beat',text:`A strange voice exposes clue ${i}.`})) as T;
     },
   };
   const ideas=await generateHorrorIdeas('en',ai); assert.equal(ideas.length,10);
   const idea=ideas[0]!;
-  const outline=await generateOutline(idea,'film',3,'en',ai); assert.equal(outline.length,7);
+  const outline=await generateOutline(idea,'film',3,'en',ai); assert.equal(outline.length,3);
   const script=await generateHorrorScript(idea,outline,3,'en',ai); assert.ok(script.length>200);
   assert.equal((await planCast(idea,script,'en',ai)).length,2);
   assert.deepEqual(requests,['ideas','outline','text','cast']);
