@@ -9,7 +9,7 @@ export type Beat = { location:Location; action:Action; angle:Angle; weather:Weat
 export type Chapter = { title:string; elapsed:string; beats:Beat[]; continuity:string };
 export type Story = { topic:string; minutes:number; outline:string[]; chapters:Chapter[]; model?:string };
 export type Shot = Beat & { start:number; end:number; chapter:string; elapsed:string; index:number };
-export const PRESETS = ['What if daylight disappeared for 72 hours every week?', 'You wake up in a city where gravity reverses at sunset.', 'What if the oceans retreated beyond the horizon for a year?', 'You are stranded in a mountain town cut off by permanent fog.'];
+export const PRESETS = ['You drive the last generator train to a city without power.', 'What if daylight disappeared for 72 hours every week?', 'You wake up in a city where gravity reverses at sunset.', 'What if the oceans retreated beyond the horizon for a year?', 'You are stranded in a mountain town cut off by permanent fog.'];
 export const words = (text:string) => text.trim().split(/\s+/).filter(Boolean).length;
 const clean = (x:unknown) => typeof x==='string'?x.trim():'';
 const member = <T extends string>(x:unknown,values:readonly T[],fallback:T):T => values.includes(x as T)?x as T:fallback;
@@ -26,11 +26,45 @@ export function validateChapter(raw:unknown, target:number):Chapter {
 }
 export function chapterCount(minutes:number){return Math.max(2,Math.ceil(minutes/2.5));}
 export function narration(story:Story){return story.chapters.flatMap(c=>c.beats.map(b=>b.text)).join('\n\n');}
+function phrases(text:string){
+  const tokens=text.trim().split(/\s+/).filter(Boolean), parts:string[]=[];
+  while(tokens.length){
+    let n=tokens.length;
+    if(n>7){
+      n=Math.min(7,n-3);
+      for(let j=4;j<=Math.min(8,tokens.length-3);j++){
+        if(/[.!?,;:]$/.test(tokens[j-1]!)||/^(?:but|and|then|if|when|before|until|as)$/i.test(tokens[j]!)){n=j;break;}
+      }
+    }
+    parts.push(tokens.splice(0,n).join(' '));
+  }
+  return parts;
+}
 export function planShots(story:Story, duration?:number):Shot[]{
-  const all=story.chapters.flatMap(c=>c.beats.map(b=>({...b,chapter:c.title,elapsed:c.elapsed})));
-  const total=all.reduce((n,b)=>n+words(b.text),0);
-  let t=0;
-  return all.map((b,index)=>{const end=t+(duration??total/2.25)*words(b.text)/Math.max(1,total);const shot={...b,start:t,end,index};t=end;return shot;});
+  const shots:Shot[]=[];
+  let cursor=0;
+  for(const chapter of story.chapters)for(const b of chapter.beats){
+    phrases(b.text).forEach((text,i)=>{
+      const index=shots.length;
+      const object=/radio|light|lamp|torch|bottle|water|map|note|pack|bag|engine|generator|battery|gauge|lever|wheel|lantern|key|clock/i.test(b.prop);
+      const preferred:Angle=i===0?b.angle:
+        /generator|engine/i.test(text)&&object?'insert':
+        /\b(route|map|detour)\b/i.test(text)?'map':
+        /\b(hear|feel|whisper|breath|eyes|voice)\b/i.test(text)?'close':
+        /\b(look|reach|open|see|pull|turn)\b/i.test(text)?'pov':
+        /\b(horizon|valley|across|distant|bridge)\b/i.test(text)?'wide':
+        object&&i===1&&b.prop!=='map'?'insert':'medium';
+      const choices:Angle[]=['wide','pov','close','medium'];
+      const valid=(a:Angle)=>a!==shots.at(-1)?.angle&&(a!=='insert'||object);
+      const angle=valid(preferred)&&(!i||preferred==='insert'||preferred!==shots.at(-2)?.angle)?preferred:
+        choices.slice(index%4).concat(choices).find(a=>valid(a)&&a!==shots.at(-2)?.angle&&!(a==='wide'&&b.location==='train'&&b.action==='inspect'))!;
+      const action:Action=/\b(run|sprint|dash)\b/i.test(text)?'run':/\b(grab|reach|pull)\b/i.test(text)?'reach':/\b(walk|step|cross)\b/i.test(text)?'walk':b.action;
+      const start=cursor;cursor+=words(text);
+      shots.push({...b,action,angle,text,start,end:cursor,index,chapter:chapter.title,elapsed:chapter.elapsed});
+    });
+  }
+  const seconds=duration??cursor/2.25;
+  return shots.map(s=>({...s,start:s.start/cursor*seconds,end:s.end/cursor*seconds}));
 }
 export async function generateSurvival(ai:HorrorTextAI, initial:Story, onSave:(s:Story)=>void, status:(s:string)=>void, signal:AbortSignal):Promise<Story>{
   let story={...initial}; const count=chapterCount(story.minutes);const target=Math.round(story.minutes*135/count);
@@ -45,13 +79,13 @@ export async function generateSurvival(ai:HorrorTextAI, initial:Story, onSave:(s
     if(signal.aborted)throw new DOMException('Cancelled','AbortError');
     status('Writing chapter '+(i+1)+'/'+count+'…');
     const prev=story.chapters.slice(-2).map(x=>({continuity:x.continuity,end:x.beats.at(-1)?.text}));
-    const prompt=`Write chapter ${i+1}/${count} of an original fictional English POV survival documentary. Premise: ${premise}. Outline: ${JSON.stringify(story.outline)}. Previous continuity: ${JSON.stringify(prev)}. This chapter target ${target} narration words (do not summarize). You are addressing "you", present tense, not generic how-to; sensory concrete objects, realistic consequences in this fictional world, choices with costs, human stakes, show don't tell. Start in action; no recap, repetitive rhetorical openings, filler, real-world dangerous instructions, or CTA. End with a causal turn or earned resolution in final chapter. Each beat 12–28 words, one visually filmable action or event. Change angles and locations only when the story justifies it. Choose location from ${LOCATIONS.join(', ')}, action from ${ACTIONS.join(', ')}, angle from ${ANGLES.join(', ')}, weather from ${WEATHER.join(', ')}. Prop is a short concrete object shown if appropriate. A map is for a journey, insert for an object, POV for direct observation. Keep character consistent. Output raw valid JSON only: {"title":"short chapter","elapsed":"Day 1 / Week 2 etc","continuity":"state of inventory, injury, relationships, location, unresolved stakes at end","beats":[{"location":"street","action":"walk","angle":"wide","weather":"night","prop":"flashlight","text":"spoken narration..."}]}. No markdown.`;
+    const prompt=`Write chapter ${i+1}/${count} of an original fictional English POV survival documentary. Premise: ${premise}. Outline: ${JSON.stringify(story.outline)}. Previous continuity: ${JSON.stringify(prev)}. This chapter target ${target} narration words (do not summarize). You are addressing "you", present tense, not generic how-to; sensory concrete objects, realistic consequences in this fictional world, choices with costs, human stakes, show don't tell. Start in action; no recap, repetitive rhetorical openings, filler, real-world dangerous instructions, or CTA. End with a causal turn or earned resolution in final chapter. Each beat 9–17 words, one visually filmable action or event. Change angles and locations only when the story justifies it. Choose location from ${LOCATIONS.join(', ')}, action from ${ACTIONS.join(', ')}, angle from ${ANGLES.join(', ')}, weather from ${WEATHER.join(', ')}. Use train for rail sequences (wide exterior, POV cab, insert generator, close driver). Vary framing with each change of action. Prefer visible props when relevant: radio, bottle, flashlight, map, backpack, battery, key, clock, gauge or engine. Give the object a consequence. A map is for a journey, insert for an object, POV for direct observation. Keep character consistent. Output raw valid JSON only: {"title":"short chapter","elapsed":"Day 1 / Week 2 etc","continuity":"state of inventory, injury, relationships, location, unresolved stakes at end","beats":[{"location":"street","action":"walk","angle":"wide","weather":"night","prop":"flashlight","text":"spoken narration..."}]}. No markdown.`;
     const ch=validateChapter(await ai.json<unknown>(prompt,4200,signal),target);
     story={...story,chapters:[...story.chapters,ch]};onSave(story);
   }
   status('Story complete.');return story;
 }
-export const DEMO:Story={topic:PRESETS[0]!,minutes:1,outline:[],chapters:[{title:'The first blackout',elapsed:'HOUR 01',continuity:'You have a radio, an empty bottle and a map.',beats:[
+export const BLACKOUT:Story={topic:PRESETS[1]!,minutes:1,outline:[],chapters:[{title:'The first blackout',elapsed:'HOUR 01',continuity:'You have a radio, an empty bottle and a map.',beats:[
 {location:'street',action:'observe',angle:'wide',weather:'night',prop:'streetlight',text:'At noon, the streetlights switch on. You look up, expecting a cloud, but the sun is gone. Every window is suddenly a mirror.'},
 {location:'apartment',action:'inspect',angle:'medium',weather:'night',prop:'radio',text:'Inside your apartment, a battery radio clicks twice. A voice says the darkness will last three days. The transmission dies before you can ask why.'},
 {location:'warehouse',action:'reach',angle:'insert',weather:'night',prop:'water bottle',text:'You reach for the last bottle on the warehouse shelf. Someone has emptied it. You put it in your bag anyway.'},
@@ -60,3 +94,19 @@ export const DEMO:Story={topic:PRESETS[0]!,minutes:1,outline:[],chapters:[{title
 {location:'tunnel',action:'crouch',angle:'pov',weather:'fog',prop:'lantern',text:'Under the bridge, the echo of footsteps stops when yours do. You lower your lamp. In the silence, you hear someone whisper your name.'},
 {location:'river',action:'carry',angle:'medium',weather:'rain',prop:'backpack',text:'You step out beneath the bridge with the pack held high. Rain begins. Across the river, a single light blinks three times.'}
 ]}]};
+
+export const DEMO:Story={topic:PRESETS[0]!,minutes:1,outline:[],chapters:[
+ {title:'The last generator',elapsed:'17:42',continuity:'The battery is nearly flat.',beats:[
+ {location:'train',action:'observe',angle:'wide',weather:'snow',prop:'generator',text:'Thirty thousand people are waiting for your train. Your generator has six minutes left.'},
+ {location:'train',action:'reach',angle:'pov',weather:'snow',prop:'gauge',text:'You pull the brake. The needle keeps falling.'},
+ {location:'train',action:'inspect',angle:'medium',weather:'snow',prop:'radio',text:'A girl whispers over the radio. Can you see my building?'},
+ {location:'street',action:'observe',angle:'wide',weather:'night',prop:'flashlight',text:'Every window in the city is dark. Then a tiny light flashes twice.'},
+ {location:'train',action:'inspect',angle:'close',weather:'snow',prop:'map',text:'You recognize the signal. Your sister taught you that code.'}
+ ]},
+ {title:'A different destination',elapsed:'17:46',continuity:'The train supplies the hospital.',beats:[
+ {location:'train',action:'observe',angle:'map',weather:'snow',prop:'map',text:'The station is nine minutes away. The hospital siding is closer. It runs beneath her window.'},
+ {location:'train',action:'reach',angle:'pov',weather:'snow',prop:'generator',text:'You throw the switch. The generator shudders beneath your feet. The wheels grip the track again.'},
+ {location:'train',action:'observe',angle:'wide',weather:'snow',prop:'radio',text:'The train clears the viaduct. You hear a dozen voices counting down together.'},
+ {location:'warehouse',action:'carry',angle:'medium',weather:'night',prop:'battery',text:'You lift the battery into place. For a terrible second nothing happens.'},
+ {location:'roof',action:'signal',angle:'wide',weather:'night',prop:'flashlight',text:'A row of windows lights up. Two short flashes follow. You answer with your own light.'}
+ ]}]};
