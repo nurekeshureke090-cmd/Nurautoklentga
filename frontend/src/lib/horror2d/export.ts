@@ -29,7 +29,7 @@ export async function exportHorrorMp4(
   const AC = window.AudioContext;
   const ac = new AC();
   let audioBuffer: AudioBuffer;
-  try { audioBuffer = await ac.decodeAudioData(audio.bytes.slice().buffer as ArrayBuffer); } finally { void ac.close(); }
+  try { audioBuffer = await ac.decodeAudioData(audio.bytes.slice().buffer as ArrayBuffer); } finally { await ac.close().catch(()=>undefined); }
   const { mouth } = await analyzeVoice(audio.bytes, FPS);
 
   const audioCodec = await pickAudioCodec(audioBuffer.numberOfChannels, audioBuffer.sampleRate);

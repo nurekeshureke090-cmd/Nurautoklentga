@@ -56,6 +56,6 @@ export async function concatAudioToWav(parts: Uint8Array[], pauseSec = 0.25): Pr
     let o = 0;
     const intervals = mono.map((m, i) => { const start=o/rate; all.set(m, o); o += m.length + (i < mono.length - 1 ? pause : 0); return {start,end:o/rate}; });
     return { bytes: encodeWav16([all], rate), duration: total / rate, intervals };
-  } finally { void ac.close(); }
+  } finally { await ac.close().catch(()=>undefined); }
 }
 

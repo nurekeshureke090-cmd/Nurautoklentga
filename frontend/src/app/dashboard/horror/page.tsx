@@ -56,6 +56,8 @@ export default function HorrorPage() {
   const [busy, setBusy] = useState('');
   const [stage, setStage] = useState('');
   const [error, setError] = useState('');
+  const [storageNotice,setStorageNotice]=useState('');
+  const volatileId=useRef<string|null>(null);
   const [exportUrl, setExportUrl] = useState('');
   const [exportName, setExportName] = useState('');
   const [exportPct, setExportPct] = useState(0);
@@ -74,7 +76,7 @@ export default function HorrorPage() {
     } else setAudioLoading(false);
     setLoaded(true);
   }, []);
-  useEffect(() => { if (loaded) writeProject(project); }, [project, loaded]);
+  useEffect(() => { if (loaded&&volatileId.current!==project.id) writeProject(project); }, [project, loaded]);
   useEffect(() => () => { abort.current?.abort(); }, []);
   useEffect(() => () => { if (exportUrl) URL.revokeObjectURL(exportUrl); }, [exportUrl]);
   useEffect(() => () => { if (sample) URL.revokeObjectURL(sample); }, [sample]);
@@ -116,7 +118,13 @@ export default function HorrorPage() {
     const a = await analyzeVoice(bytes);
     if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
     if (project.audioDuration && !audio) throw new Error('Avvalgi ovoz hali tiklanmadi. Uni saqlash uchun sahifani yangilab, ovoz tiklanishini tekshiring.');
-    await replaceAudioPreservingPrevious(project.id, { bytes, mimeType }, audio);
+    try { await replaceAudioPreservingPrevious(project.id, { bytes, mimeType }, audio); volatileId.current=null;setStorageNotice(''); }
+    catch(e) {
+      // Never replace a previous recording if its archive failed. A fresh project can still export from RAM.
+      if(project.audioDuration||audio||!(e instanceof DOMException&&e.name==='QuotaExceededError'))throw e;
+      volatileId.current=project.id;
+      setStorageNotice('Brauzer xotirasi to‘la. Yangi ovoz faqat ushbu oynada saqlanadi; sahifani yangilashdan avval MP4 yuklab oling.');
+    }
     setAudio({ bytes, mimeType }); setMouth(a.mouth);
     patch({ audioDuration: a.duration, narration, shotsAudioStale: project.shots.length > 0 }); setCaptions(null);
     void loadArchivedAudio(project.id).then(setArchives).catch(() => undefined);
@@ -185,9 +193,15 @@ export default function HorrorPage() {
       const next={...newProject('en','cutout_ink','film',1),idea:CINEMATIC_DEMO_IDEA,script:CINEMATIC_DEMO_SCRIPT};
       setStage('Original horror ssenariysi tayyor. Piper ovozi yaratilmoqda…');
       const wav=await generateHorrorPiperVoice(next.id,next.script,signal,setStage,undefined,'suspense',false);
+      setStage("Barcha ovoz bo‘laklari tayyor. Ovoz tahlil qilinmoqda…");
       const voice=await analyzeVoice(wav.bytes);
       if(signal.aborted)throw new DOMException('Bekor qilindi','AbortError');
-      await replaceAudioPreservingPrevious(next.id,{bytes:wav.bytes,mimeType:'audio/wav'},null);
+      setStage("Ovoz tayyor. Loyiha saqlanmoqda…");
+      let saved=true;
+      try { await replaceAudioPreservingPrevious(next.id,{bytes:wav.bytes,mimeType:'audio/wav'},null); }
+      catch(e) { if(!(e instanceof DOMException&&e.name==='QuotaExceededError'))throw e; saved=false; }
+      volatileId.current=saved?null:next.id;
+      setStorageNotice(saved?'':'Brauzer xotirasi to‘la. Sinov ovozi faqat ushbu oynada; MP4 tayyor bo‘lgach yuklab oling. Eski loyihalar saqlandi.');
       const cast=generateUniqueCast(next.id,[{id:'mara',name:'Mara',role:'hero',gender:'female'}]).map(c=>({...c,outfit:'shirt_pants' as const,hairStyle:'bob_cut' as const,outfitColor:'#4c6466',accentColor:'#aba38d'}));
       const shots=buildStoryboard(next.script,voice.duration,cast,{style:next.style,seed:next.id,language:'en',narration:wav.narration});
       const full={...next,cast,shots,audioDuration:voice.duration,narration:wav.narration,shotsAudioStale:false};
@@ -196,7 +210,7 @@ export default function HorrorPage() {
       const blob=await exportHorrorMp4(full,{bytes:wav.bytes,mimeType:'audio/wav'},null,p=>{setExportPct(p.progress);setStage(p.message);},signal,{width:1280,height:720,fps:24});
       if(signal.aborted)throw new DOMException('Bekor qilindi','AbortError');
       setExportUrl(URL.createObjectURL(blob));setExportName('The_Last_Signal_NurAuto.mp4');
-      setStage('MP4 tayyor: '+voice.duration.toFixed(1)+' soniya · '+shots.length+' kadr · '+new Set(shots.map(x=>x.directed?.location)).size+' joy.');
+      setStage('MP4 tayyor: '+voice.duration.toFixed(1)+' soniya · '+shots.length+' kadr · '+new Set(shots.map(x=>x.directed?.location)).size+' joy.'+(saved?'':' Xotira to‘la: MP4 ni hozir yuklab oling.'));
     });
   };
 
@@ -208,7 +222,7 @@ export default function HorrorPage() {
       <h1 className="flex items-center gap-2 text-2xl font-extrabold text-white"><Ghost /> Qo‘rqinchli 2D studiya</h1>
       <p className="mt-1 text-sm text-gray-400">Videolar kod bilan chiziladi: 2D qo‘g‘irchoq animatsiya, AI rasmlardan slayd-shou emas. Monetizatsiya uchun xavfsiz, hech qanday suv belgisi yo‘q. Hammasi brauzeringizda bajariladi.</p>
     </header>
-    <section className={section}><h2 className="font-bold text-white">Cinematic Horror · ssenariyga mos sahnalar</h2><p className="text-sm text-gray-300">21 xil joy, Piper WAV bo‘laklariga mos kadr vaqti, davomiy fon, detal kadrlari, kamera rakurslari, yomg‘ir/qor, eshik va transport harakatlari. Kadrlar gap mazmuniga qoidalar asosida moslanadi; mavjud eski loyihalar qayta yaratmaguningizcha o‘zgarmaydi.</p><button type="button" className="btn btn-primary" disabled={!!busy||!loaded||audioLoading} onClick={createCinematicDemo}>The Last Signal — avtomatik Horror MP4 sinovi</button>{busy==='cinematic-demo' && <div className="h-2 w-full overflow-hidden rounded bg-white/10"><div className="h-full bg-red-600" style={{ width: `${Math.round(exportPct*100)}%` }} /></div>}</section><div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100"><Link className="font-semibold underline" href="/dashboard/horror/reference">Yangi reference Horror Story jarayonini ochish →</Link><p className="mt-1 text-xs">Alohida ish: mavzu, ssenariy va ovoz bosqichlari. Namunaga mos animatsiya hali tayyor emas; mavjud loyihalar o‘zgarmaydi.</p></div>
+    {storageNotice&&<div role="status" className="rounded-lg border border-amber-400/30 p-3 text-sm text-amber-200">{storageNotice}</div>}<section className={section}><h2 className="font-bold text-white">Cinematic Horror · ssenariyga mos sahnalar</h2><p className="text-sm text-gray-300">21 xil joy, Piper WAV bo‘laklariga mos kadr vaqti, davomiy fon, detal kadrlari, kamera rakurslari, yomg‘ir/qor, eshik va transport harakatlari. Kadrlar gap mazmuniga qoidalar asosida moslanadi; mavjud eski loyihalar qayta yaratmaguningizcha o‘zgarmaydi.</p><button type="button" className="btn btn-primary" disabled={!!busy||!loaded||audioLoading} onClick={createCinematicDemo}>The Last Signal — avtomatik Horror MP4 sinovi</button>{busy==='cinematic-demo' && <div className="h-2 w-full overflow-hidden rounded bg-white/10"><div className="h-full bg-red-600" style={{ width: `${Math.round(exportPct*100)}%` }} /></div>}</section><div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100"><Link className="font-semibold underline" href="/dashboard/horror/reference">Yangi reference Horror Story jarayonini ochish →</Link><p className="mt-1 text-xs">Alohida ish: mavzu, ssenariy va ovoz bosqichlari. Namunaga mos animatsiya hali tayyor emas; mavjud loyihalar o‘zgarmaydi.</p></div>
     {error && <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
     {busy && <div className="flex items-center gap-3 text-sm text-yellow-200"><Loader2 className="animate-spin" size={16} />{stage || 'Ishlanmoqda…'}<button type="button" className="btn btn-secondary" onClick={() => abort.current?.abort()}>Bekor qilish</button></div>}
     {!busy && stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}

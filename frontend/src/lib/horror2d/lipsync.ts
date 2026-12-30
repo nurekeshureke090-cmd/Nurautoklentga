@@ -13,7 +13,7 @@ export async function analyzeVoice(bytes: Uint8Array | ArrayBuffer, fps = 30): P
   try {
     buf = await ac.decodeAudioData(copy as ArrayBuffer);
   } finally {
-    void ac.close();
+    await ac.close().catch(()=>undefined);
   }
   return { duration: buf.duration, mouth: mouthFromSamples(buf.getChannelData(0), buf.sampleRate, fps) };
 }
@@ -49,3 +49,4 @@ export function mouthAt(mouth: Float32Array | null, frame: number): number {
   const i = Math.max(0, Math.min(mouth.length - 1, Math.floor(frame)));
   return mouth[i] ?? 0;
 }
+

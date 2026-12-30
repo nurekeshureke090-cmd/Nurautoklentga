@@ -27,7 +27,9 @@ export async function generateHorrorPiperVoice(projectId: string, script: string
   let chunks = pacing === 'suspense' ? suspenseChunks(text) : splitIntoChunks(text, 180);
   if (!chunks.length) throw new Error('Avval ssenariy yarating.');
   if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
-  const resume = save ? await loadPiperChunks(projectId, text, pacing) : [];
+  let storageFull=false;
+  const isQuota=(e:unknown)=>e instanceof DOMException&&e.name==='QuotaExceededError';
+  const resume = save ? await loadPiperChunks(projectId, text, pacing).catch(e=>{if(!isQuota(e))throw e;storageFull=true;return [];}) : [];
   // Keep exact saved parts from the previous 500-character planner resumable.
   if (pacing==='normal' && resume.length && !resume.every(p=>chunks[p.part-1]===p.text)) {
     const legacy=splitIntoChunks(text,500); if(resume.every(p=>legacy[p.part-1]===p.text))chunks=legacy;
@@ -35,8 +37,8 @@ export async function generateHorrorPiperVoice(projectId: string, script: string
   const sections = { structure: chunks.map((audio, index) => ({ part: index + 1, audio })) } as Script;
   const voice = await generatePiperVoiceover(sections, { language:'en', voice:PIPER_VOICE, rate:0, pitch:0, volume:0 }, {
     signal, resumeParts: resume, synthesize,
-    onPart: save ? part => savePiperChunk(projectId, text, part, pacing) : undefined,
-    onProgress: (done, total) => progress(`Piper ovozi: ${done}/${total} qism ${save ? 'saqlandi' : 'tayyor'}.`),
+    onPart: save ? async part => { if(!storageFull)try{await savePiperChunk(projectId,text,part,pacing);}catch(e){if(!isQuota(e))throw e;storageFull=true;} } : undefined,
+    onProgress: (done, total) => progress(`Piper ovozi: ${done}/${total} qism ${save&&!storageFull ? 'saqlandi' : storageFull ? 'tayyor (xotira to‘la, vaqtincha)' : 'tayyor'}.`),
     onStatus: progress,
   });
   if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
