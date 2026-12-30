@@ -9,6 +9,7 @@ import type { PiperPacing } from '@/lib/horror2d/piper-store';
 import type { CaptionWord, HorrorBeat, HorrorFormat, HorrorIdea, HorrorLanguage, HorrorProject, HorrorStyle, HorrorSubgenre } from '@/lib/horror2d/types';
 import { generateHorrorIdeas, generateHorrorScript, generateOutline } from '@/lib/horror2d/ai';
 import { createHorrorTextAI, type HorrorAiMode } from '@/lib/horror2d/text-ai';
+import { aiApi, type HorrorGatewayCatalog, type HorrorGatewayProbe } from '@/lib/api';
 import { lintHorrorScript } from '@/lib/horror2d/script-lint';
 import { buildStoryboard, planCast, sentenceTimings } from '@/lib/horror2d/storyboard';
 import { generateUniqueCast } from '@/lib/horror2d/cast';
@@ -49,6 +50,16 @@ export default function HorrorPage() {
   const [pacing, setPacing] = useState<PiperPacing>('suspense');
   const [archives, setArchives] = useState<StoredAudio[]>([]);
   const [aiMode, setAiMode] = useState<HorrorAiMode>('server');
+  const [gatewayCatalog,setGatewayCatalog]=useState<HorrorGatewayCatalog|null>(null);
+  const [gatewayModel,setGatewayModel]=useState('auto-select');
+  const [gatewayResults,setGatewayResults]=useState<HorrorGatewayProbe[]>([]);
+  const [activeModel,setActiveModel]=useState('');
+  const [verifiedModels,setVerifiedModels]=useState<string[]>([]);
+  useEffect(()=>{try{const pref=localStorage.getItem('nurauto.horror.gateway-model');if(pref)setGatewayModel(pref);const saved=JSON.parse(localStorage.getItem('nurauto.horror.verified-models')||'[]');if(Array.isArray(saved))setVerifiedModels(saved.filter(x=>typeof x==='string').slice(0,5));}catch{/* optional storage */}},[]);
+  function selectGatewayModel(model:string){
+    setGatewayModel(model);
+    try{localStorage.setItem('nurauto.horror.gateway-model',model);}catch{/* optional storage */}
+  }
   const [customTopic, setCustomTopic] = useState('');
   const [audio, setAudio] = useState<{ bytes: Uint8Array; mimeType: string } | null>(null);
   const [audioLoading, setAudioLoading] = useState(true);
@@ -101,8 +112,28 @@ export default function HorrorPage() {
 
   const minutesFor = () => project.minutes;
 
-  const textAI = () => createHorrorTextAI(aiMode, setStage);
-  const confirmTextAI = () => aiMode !== 'server' || window.confirm('Mavzu, reja yoki ssenariy Server AI xizmatiga yuboriladi. 2D’dagi kabi sozlangan AI ishlamasa, server Groq, boshqa sozlangan xizmat yoki Pollinations zaxirasini ishlatishi mumkin. Kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?');
+  const textAI = () => createHorrorTextAI(aiMode,setStage,{model:gatewayModel,fallbacks:verifiedModels.filter(m=>m!==gatewayModel).slice(0,5),onModel:setActiveModel});
+  const fetchGateway=()=>run('gateway-models',async signal=>{
+    const catalog=await aiApi.horrorGatewayModels(signal);setGatewayCatalog(catalog);
+    setStage('FreeLLMAPI: '+catalog.catalog.message+' · '+catalog.configured.length+' sozlangan model.');
+  });
+  const probeGateway=(single?:string)=>run('gateway-probe',async signal=>{
+    const catalog=gatewayCatalog??await aiApi.horrorGatewayModels(signal);setGatewayCatalog(catalog);
+    const candidates=single?[single]:catalog.configured.slice(0,20);
+    const results:HorrorGatewayProbe[]=[];
+    for(const [index,model] of candidates.entries()){
+      if(signal.aborted)throw new DOMException('Bekor qilindi','AbortError');
+      setStage(`FreeLLMAPI model testi: ${index+1}/${candidates.length} · ${model}`);
+      const result=await aiApi.horrorGatewayProbe(model,signal);results.push(result);
+      setGatewayResults(cur=>[...cur.filter(x=>x.model!==model),result]);
+      // A shared key or gateway quota failure needs attention, not another round of failed requests.
+      if(result.status===401||result.status===402||result.status===429||result.state==='network')break;
+    }
+    const successful=results.filter(r=>r.state==='ok').map(r=>r.model);
+    setVerifiedModels(cur=>{const next=[...new Set([...successful,...cur.filter(m=>!results.some(r=>r.model===m&&r.state!=='ok'))])].slice(0,5);try{localStorage.setItem('nurauto.horror.verified-models',JSON.stringify(next));}catch{}return next;});
+    setStage(`Tekshirildi: ${results.length}/${candidates.length} · matn qaytargan: ${successful.length}. Namunalarni o‘qing, eng yaxshisini tanlang.`);
+  });
+  const confirmTextAI = () => aiMode !== 'server' || window.confirm('Mavzu, reja yoki ssenariy mavjud FreeLLMAPI gateway’iga yuboriladi. Tanlangan model, kerak bo‘lsa sozlangan zaxira model ishlatiladi. Kvota yoki xarajat bo‘lishi mumkin. Davom etilsinmi?');
   const getIdeas = () => { if (confirmTextAI()) return run('ideas', async (s) => { patch({ ideas: await generateHorrorIdeas(projectLanguage, textAI(), s) }); }); };
   const pickIdea = (idea: HorrorIdea) => patch({ idea: { ...idea, format: project.format }, outline: [], script: '', captionScript: undefined, cast: [], shots: [] });
   const useCustom = () => {
@@ -231,8 +262,22 @@ export default function HorrorPage() {
 
     <section className={section}>
       <p className="text-xs font-bold text-yellow-400">01 · SOZLASH</p>
-      <label className="block text-xs text-gray-300">Hikoya uchun AI<select className={field} value={aiMode} disabled={!!busy} onChange={e => setAiMode(e.target.value as HorrorAiMode)}><option value="server">Server AI (2D serveridagi zaxiralar bilan)</option><option value="local">WebLLM — brauzerda (tajriba)</option></select></label>
-      <p className="text-xs text-gray-400">{aiMode === 'local' ? 'WebLLM mos GPU va WebGPU talab qiladi. Model birinchi marta yuklanadi; uzoq ssenariylar to‘liq chiqmasligi mumkin. Server AI’ga avtomatik o‘tilmaydi.' : 'Server AI 2D serveridagi kabi zaxiralardan foydalanadi: mavzu va ssenariy serverga yuboriladi, kerak bo‘lsa Groq, boshqa sozlangan xizmat yoki Pollinations zaxirasi ishlatilishi mumkin. Xizmat ishlashi kafolatlanmaydi.'}</p>
+      <label className="block text-xs text-gray-300">Hikoya uchun AI<select className={field} value={aiMode} disabled={!!busy} onChange={e => setAiMode(e.target.value as HorrorAiMode)}><option value="server">FreeLLMAPI (mavjud gateway)</option><option value="local">WebLLM — brauzerda (tajriba)</option></select></label>
+      <p className="text-xs text-gray-400">{aiMode === 'local' ? 'WebLLM mos GPU va WebGPU talab qiladi. Model birinchi marta yuklanadi; uzoq ssenariylar to‘liq chiqmasligi mumkin. Server AI’ga avtomatik o‘tilmaydi.' : 'Mavjud FreeLLMAPI gateway’i. Model tanlash va tekshirish mumkin; API kaliti brauzerga yuborilmaydi. Kvota, ulanish yoki model xatosi aniq ko‘rsatiladi.'}</p>
+      {aiMode==='server'&&<div className="rounded-xl border border-white/10 space-y-3 p-3">
+        <div className="flex flex-wrap gap-2">
+          <button className="btn btn-secondary" type="button" disabled={!!busy} onClick={()=>void fetchGateway()}>Model ro‘yxatini olish</button>
+          <button className="btn btn-secondary" type="button" disabled={!!busy} onClick={()=>window.confirm('Sozlangan FreeLLMAPI modellari bir martadan qisqa ssenariy yozadi. API kvotasi sarflanishi mumkin. Davom etilsinmi?')&&void probeGateway()}>Sozlangan modellarni sinash</button>
+        </div>
+        {gatewayCatalog&&<p className="text-xs text-gray-300">{gatewayCatalog.catalog.message} · {gatewayCatalog.configured.length} sozlangan · {gatewayCatalog.catalog.models.length} ro‘yxatda</p>}
+        <label className="block text-xs text-gray-300">Ssenariy modeli<select className={field} disabled={!!busy} value={gatewayModel} onChange={e=>selectGatewayModel(e.target.value)}><option value="auto-select">Avtomatik (sozlangan tartib)</option>{[...new Set([...(gatewayCatalog?.configured??[]),...(gatewayModel==='auto-select'?[]:[gatewayModel]),...(gatewayCatalog?.catalog.models??[])])].map(m=><option key={m} value={m}>{m}</option>)}</select></label>
+        {gatewayModel!=='auto-select'&&<button className="btn btn-secondary" type="button" disabled={!!busy} onClick={()=>window.confirm('Tanlangan model qisqa sinov matni yozadi. API kvotasi sarflanishi mumkin. Davom etilsinmi?')&&void probeGateway(gatewayModel)}>Tanlangan modelni sinash</button>}
+        {activeModel&&<p className="text-xs text-lime-300">So‘nggi javob modeli: {activeModel}</p>}
+        {gatewayResults.map(result=><div key={result.model} className="rounded-lg border border-white/10 p-3 space-y-1">
+          <div className="flex flex-wrap items-center gap-2"><strong className="text-sm text-white">{result.model}</strong><span className={result.state==='ok'?'text-lime-300 text-xs':'text-red-300 text-xs'}>{result.message} · {(result.ms/1000).toFixed(1)} s</span>{result.actualModel&&result.actualModel!==result.model&&<span className="text-xs text-gray-400">Javob: {result.actualModel}</span>}</div>
+          {result.sample&&<><p className="text-sm whitespace-pre-wrap text-gray-200">{result.sample}</p><button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={()=>selectGatewayModel(result.model)}>Shu modelni ssenariy uchun tanlash</button></>}
+        </div>)}
+      </div>}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs text-gray-300">Animatsiya uslubi<select className={field} value={project.style} disabled={!!busy} onChange={e => patch({ style: e.target.value as HorrorStyle })}><option value="cutout_ink">A: qalin konturli qo‘g‘irchoq (standart)</option><option value="lineless">B: konturlarsiz vektor</option></select></label>
         <label className="text-xs text-gray-300">Format<select className={field} value={project.format} disabled={!!busy} onChange={e => patch({ format: e.target.value as HorrorFormat, idea: project.idea ? { ...project.idea, format: e.target.value as HorrorFormat } : undefined })}><option value="film">Bitta film</option><option value="series">Mini-serial (60–90 s qismlar)</option></select></label>

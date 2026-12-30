@@ -743,7 +743,20 @@ export const researchApi = {
 };
 
 // ===== AI API =====
+export interface HorrorGatewayProbe {
+  model:string; actualModel?:string; state:'ok'|'http'|'network'|'timeout'|'empty'|'truncated'|'invalid'; status?:number; ms:number; message:string; sample?:string;
+}
+export interface HorrorGatewayCatalog { configured:string[]; preferred:string; catalog:{state:string;status?:number;models:string[];message:string} }
 export const aiApi = {
+  async horrorGatewayModels(signal?:AbortSignal):Promise<HorrorGatewayCatalog>{
+    return apiFetch('/ai/horror-gateway/models',{method:'GET',signal},API_BASE,20000);
+  },
+  async horrorGatewayProbe(model:string,signal?:AbortSignal):Promise<HorrorGatewayProbe>{
+    return apiFetch('/ai/horror-gateway/probe',{method:'POST',body:JSON.stringify({model}),signal},API_BASE,AI_REQUEST_TIMEOUT);
+  },
+  async horrorGatewayText(prompt:string,maxTokens:number,model:string,fallbacks:string[],signal?:AbortSignal):Promise<{text:string;model:string;actualModel?:string;attempts:HorrorGatewayProbe[]}>{
+    return apiFetch('/ai/horror-gateway/text',{method:'POST',body:JSON.stringify({prompt,maxTokens,model,fallbacks}),signal},API_BASE,AI_REQUEST_TIMEOUT);
+  },
   async horrorText(prompt: string, maxTokens: number, signal?: AbortSignal): Promise<string> {
     const result = await apiFetch<{ text: string }>('/ai/horror-text', { method: 'POST', body: JSON.stringify({ prompt, maxTokens }), signal }, API_BASE, AI_REQUEST_TIMEOUT);
     if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('Server AI matn qaytarmadi.');

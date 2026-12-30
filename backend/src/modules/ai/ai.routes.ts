@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { AIController } from './ai.controller.js';
 import { authenticate } from '../auth/auth.middleware.js';
+import { horrorGatewayModels, horrorGatewayProbe, horrorGatewayText } from './horror-gateway.js';
 
 const router = Router();
 const aiController = new AIController();
@@ -82,6 +83,9 @@ const aiController = new AIController();
  */
 router.post('/analyze', authenticate, aiController.analyzeResearch);
 router.post('/horror-text', authenticate, aiController.horrorText);
+router.get('/horror-gateway/models', authenticate, horrorGatewayModels);
+router.post('/horror-gateway/probe', authenticate, horrorGatewayProbe);
+router.post('/horror-gateway/text', authenticate, horrorGatewayText);
 router.get('/experiential/models', authenticate, aiController.listModels);
 router.post('/experiential/upload-metadata', authenticate, aiController.uploadMetadata);
 

@@ -31,9 +31,15 @@ export function parseHorrorJson<T>(text: string): T {
   throw new HorrorJsonError();
 }
 
-export function createHorrorTextAI(mode: HorrorAiMode, progress: (message: string) => void): HorrorTextAI {
+export function createHorrorTextAI(mode: HorrorAiMode, progress: (message: string) => void, gateway?:{model:string;fallbacks:string[];onModel?:(model:string)=>void}): HorrorTextAI {
   const text = async (prompt: string, maxTokens: number, signal?: AbortSignal): Promise<string> => {
     if (signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
+    if(mode==='server'&&gateway){
+      const result=await aiApi.horrorGatewayText(prompt,maxTokens,gateway.model,gateway.fallbacks,signal);
+      if(!result.text?.trim())throw new Error('FreeLLMAPI matn qaytarmadi.');
+      gateway.onModel?.(result.actualModel||result.model);
+      return result.text;
+    }
     if (mode === 'server') return aiApi.horrorText(prompt, maxTokens, signal);
     if (mode === 'local') return (await import('@/lib/local-ai')).localHorrorText(prompt, maxTokens, progress, signal);
     throw new Error('AI tanlovi noto‘g‘ri.');
