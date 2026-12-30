@@ -24,10 +24,14 @@ export function suspenseChunks(text: string): string[] {
 /** Saved chunks match both project, exact narration and pacing; no AI Studio call. */
 export async function generateHorrorPiperVoice(projectId: string, script: string, signal: AbortSignal, progress: (message: string) => void, synthesize?: (text: string) => Promise<Blob>, pacing: PiperPacing = 'normal', save = true) {
   const text = scriptForVoice(script);
-  const chunks = pacing === 'suspense' ? suspenseChunks(text) : splitIntoChunks(text, 500);
+  let chunks = pacing === 'suspense' ? suspenseChunks(text) : splitIntoChunks(text, 180);
   if (!chunks.length) throw new Error('Avval ssenariy yarating.');
   if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
   const resume = save ? await loadPiperChunks(projectId, text, pacing) : [];
+  // Keep exact saved parts from the previous 500-character planner resumable.
+  if (pacing==='normal' && resume.length && !resume.every(p=>chunks[p.part-1]===p.text)) {
+    const legacy=splitIntoChunks(text,500); if(resume.every(p=>legacy[p.part-1]===p.text))chunks=legacy;
+  }
   const sections = { structure: chunks.map((audio, index) => ({ part: index + 1, audio })) } as Script;
   const voice = await generatePiperVoiceover(sections, { language:'en', voice:PIPER_VOICE, rate:0, pitch:0, volume:0 }, {
     signal, resumeParts: resume, synthesize,
@@ -47,10 +51,11 @@ export async function generateHorrorPiperVoice(projectId: string, script: string
   }
   const wav = await concatAudioToWav(buffers, pacing === 'suspense' ? 0.65 : 0.25);
   if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
-  return wav;
+  return {...wav, narration: {script, timings: chunks.map((text,i)=>({text, ...wav.intervals[i]!}))}};
 }
 
 /** Unsaved sample uses exactly the same chunking and pause rules as the full voice. */
 export function generateHorrorPiperSample(pacing: PiperPacing, signal: AbortSignal, progress: (message: string) => void, synthesize?: (text: string) => Promise<Blob>) {
   return generateHorrorPiperVoice('', 'The rain stopped suddenly. Behind the old door, someone was breathing. Then, in the darkness, a voice whispered her name.', signal, progress, synthesize, pacing, false);
 }
+

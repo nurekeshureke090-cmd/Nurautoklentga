@@ -96,6 +96,7 @@ export interface HorrorProject {
   cast: CharacterDNA[];
   shots: Shot[];
   audioDuration?: number;
+  narration?: {script:string; timings:{text:string;start:number;end:number}[]};
   /** Previous shots are retained but must be rebuilt after audio changes. */
   shotsAudioStale?: boolean;
 }

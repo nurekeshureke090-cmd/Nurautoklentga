@@ -19,3 +19,8 @@ test('Location references after toward do not teleport a walking actor',()=>{
  assert.ok(shots.filter(s=>s.directed?.beat.includes('toward')).every(s=>s.directed?.location==='hallway'));
  assert.equal(shots.at(-1)?.directed?.location,'basement');
 });
+
+test('A remote caller does not teleport the character to the caller location',()=>{
+ const shots=make(['Mara waited at the roadside.','The screen showed an incoming call from the station.']);
+ assert.ok(shots.every(s=>s.directed?.location==='road'));
+});

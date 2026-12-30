@@ -73,7 +73,9 @@ export function directHorrorBeats(beats:Beat[],cast:CharacterDNA[],seed:string|n
  for(const [index,b] of beats.entries()){
   if(!(b.end>b.start))continue;
   const immediate=b.text.split(/\b(?:toward|towards|in the direction of)\b/i)[0]??b.text;
-  const newLocation=find(LOCATIONS,immediate)||find(LOCATIONS,b.text);
+  // A distant place mentioned on a screen, radio, or during a look-back is not a physical cut.
+  const distant=/\b(?:call from|transmission from|message from|looked back at|voice from|station lights? went out)\b/i.test(b.text);
+  const newLocation=distant?undefined:find(LOCATIONS,immediate)||find(LOCATIONS,b.text);
   const changed=!!newLocation&&newLocation!==location;
   if(changed){location=newLocation!;sceneId++;lastX=variant?1640:1060;facing=variant?'left':'right';present=active?[active]:[];}
   if(/\b(rain stopped|snow stopped|clear sky|sun came out)\b/i.test(b.text))weather='clear';

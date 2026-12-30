@@ -92,7 +92,7 @@ export default function HorrorPage() {
     const c = new AbortController(); abort.current = c;
     setBusy(name); setError(''); setStage('');
     try { await fn(c.signal); }
-    catch (e) { if (c.signal.aborted) setStage('Bekor qilindi.'); else setError(e instanceof Error ? e.message : 'Xatolik yuz berdi.'); }
+    catch (e) { if (c.signal.aborted) setStage('Bekor qilindi.'); else { const msg=e instanceof Error?(e.message||e.name):String(e||'Noma’lum xatolik'); console.error('Horror pipeline:',name,e); setError(msg); setStage('Jarayon to‘xtadi: '+msg); } }
     finally { if (abort.current === c) abort.current = null; inFlight.current = false; setBusy(''); }
   };
 
@@ -112,13 +112,13 @@ export default function HorrorPage() {
     patch({ script, captionScript: undefined, shots: [] });
   });
 
-  const setVoiceAudio = async (bytes: Uint8Array, mimeType: string, signal: AbortSignal) => {
+  const setVoiceAudio = async (bytes: Uint8Array, mimeType: string, signal: AbortSignal, narration?:HorrorProject['narration']) => {
     const a = await analyzeVoice(bytes);
     if (signal.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
     if (project.audioDuration && !audio) throw new Error('Avvalgi ovoz hali tiklanmadi. Uni saqlash uchun sahifani yangilab, ovoz tiklanishini tekshiring.');
     await replaceAudioPreservingPrevious(project.id, { bytes, mimeType }, audio);
     setAudio({ bytes, mimeType }); setMouth(a.mouth);
-    patch({ audioDuration: a.duration, shotsAudioStale: project.shots.length > 0 }); setCaptions(null);
+    patch({ audioDuration: a.duration, narration, shotsAudioStale: project.shots.length > 0 }); setCaptions(null);
     void loadArchivedAudio(project.id).then(setArchives).catch(() => undefined);
   };
 
@@ -126,7 +126,7 @@ export default function HorrorPage() {
   const piperVoice = () => confirmNewVoice() && run('voice', async signal => {
     if (project.audioDuration && !audio) throw new Error('Avvalgi ovoz hali tiklanmadi. Uni saqlash uchun sahifani yangilang.');
     const wav = await generateHorrorPiperVoice(project.id, project.script, signal, setStage, undefined, pacing);
-    await setVoiceAudio(wav.bytes, 'audio/wav', signal);
+    await setVoiceAudio(wav.bytes, 'audio/wav', signal, wav.narration);
     setStage(`Piper ovozi tayyor: ${Math.round(wav.duration)} s.`);
   });
 
@@ -145,7 +145,7 @@ export default function HorrorPage() {
   const buildShots = async (seed: string, cast: HorrorProject['cast'], captionScript: string, signal?: AbortSignal) => {
     const dur = project.audioDuration ?? (audio ? await audioDurationSec(audio.bytes, audio.mimeType) : 0);
     if (!(dur > 0)) throw new Error('Avval ovoz yarating yoki yuklang.');
-    const shots = buildStoryboard(project.script, dur, cast, { style: project.style, seed, language: projectLanguage });
+    const shots = buildStoryboard(project.script, dur, cast, { style: project.style, seed, language: projectLanguage, narration:project.narration });
     const words = sentenceTimings(captionScript, dur).flatMap(t => buildCaptionWords(t.text, t.start, t.end, DANGER_WORDS));
     if (signal?.aborted) throw new DOMException('Bekor qilindi', 'AbortError');
     setCaptions(words);
@@ -184,13 +184,13 @@ export default function HorrorPage() {
     void run('cinematic-demo',async signal=>{
       const next={...newProject('en','cutout_ink','film',1),idea:CINEMATIC_DEMO_IDEA,script:CINEMATIC_DEMO_SCRIPT};
       setStage('Original horror ssenariysi tayyor. Piper ovozi yaratilmoqda…');
-      const wav=await generateHorrorPiperVoice(next.id,next.script,signal,setStage,undefined,'normal');
+      const wav=await generateHorrorPiperVoice(next.id,next.script,signal,setStage,undefined,'suspense',false);
       const voice=await analyzeVoice(wav.bytes);
       if(signal.aborted)throw new DOMException('Bekor qilindi','AbortError');
       await replaceAudioPreservingPrevious(next.id,{bytes:wav.bytes,mimeType:'audio/wav'},null);
       const cast=generateUniqueCast(next.id,[{id:'mara',name:'Mara',role:'hero',gender:'female'}]).map(c=>({...c,outfit:'shirt_pants' as const,hairStyle:'bob_cut' as const,outfitColor:'#4c6466',accentColor:'#aba38d'}));
-      const shots=buildStoryboard(next.script,voice.duration,cast,{style:next.style,seed:next.id,language:'en'});
-      const full={...next,cast,shots,audioDuration:voice.duration,shotsAudioStale:false};
+      const shots=buildStoryboard(next.script,voice.duration,cast,{style:next.style,seed:next.id,language:'en',narration:wav.narration});
+      const full={...next,cast,shots,audioDuration:voice.duration,narration:wav.narration,shotsAudioStale:false};
       setProject(full);setAudio({bytes:wav.bytes,mimeType:'audio/wav'});setMouth(voice.mouth);setCaptions(null);setArchives([]);setExportPct(0);
       setStage('Ssenariyga mos '+shots.length+' kadr tayyor; MP4 render qilinmoqda…');
       const blob=await exportHorrorMp4(full,{bytes:wav.bytes,mimeType:'audio/wav'},null,p=>{setExportPct(p.progress);setStage(p.message);},signal,{width:1280,height:720,fps:24});
@@ -208,7 +208,7 @@ export default function HorrorPage() {
       <h1 className="flex items-center gap-2 text-2xl font-extrabold text-white"><Ghost /> Qo‘rqinchli 2D studiya</h1>
       <p className="mt-1 text-sm text-gray-400">Videolar kod bilan chiziladi: 2D qo‘g‘irchoq animatsiya, AI rasmlardan slayd-shou emas. Monetizatsiya uchun xavfsiz, hech qanday suv belgisi yo‘q. Hammasi brauzeringizda bajariladi.</p>
     </header>
-    <section className={section}><h2 className="font-bold text-white">Cinematic Horror · ssenariyga mos sahnalar</h2><p className="text-sm text-gray-300">21 xil joy, davomiy fon, detal kadrlari, kamera rakurslari, yomg‘ir/qor, eshik va transport harakatlari. Kadrlar gap mazmuniga qoidalar asosida moslanadi; mavjud eski loyihalar qayta yaratmaguningizcha o‘zgarmaydi.</p><button type="button" className="btn btn-primary" disabled={!!busy||!loaded||audioLoading} onClick={createCinematicDemo}>The Last Signal — avtomatik Horror MP4 sinovi</button>{busy==='cinematic-demo' && <div className="h-2 w-full overflow-hidden rounded bg-white/10"><div className="h-full bg-red-600" style={{ width: `${Math.round(exportPct*100)}%` }} /></div>}</section><div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100"><Link className="font-semibold underline" href="/dashboard/horror/reference">Yangi reference Horror Story jarayonini ochish →</Link><p className="mt-1 text-xs">Alohida ish: mavzu, ssenariy va ovoz bosqichlari. Namunaga mos animatsiya hali tayyor emas; mavjud loyihalar o‘zgarmaydi.</p></div>
+    <section className={section}><h2 className="font-bold text-white">Cinematic Horror · ssenariyga mos sahnalar</h2><p className="text-sm text-gray-300">21 xil joy, Piper WAV bo‘laklariga mos kadr vaqti, davomiy fon, detal kadrlari, kamera rakurslari, yomg‘ir/qor, eshik va transport harakatlari. Kadrlar gap mazmuniga qoidalar asosida moslanadi; mavjud eski loyihalar qayta yaratmaguningizcha o‘zgarmaydi.</p><button type="button" className="btn btn-primary" disabled={!!busy||!loaded||audioLoading} onClick={createCinematicDemo}>The Last Signal — avtomatik Horror MP4 sinovi</button>{busy==='cinematic-demo' && <div className="h-2 w-full overflow-hidden rounded bg-white/10"><div className="h-full bg-red-600" style={{ width: `${Math.round(exportPct*100)}%` }} /></div>}</section><div className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100"><Link className="font-semibold underline" href="/dashboard/horror/reference">Yangi reference Horror Story jarayonini ochish →</Link><p className="mt-1 text-xs">Alohida ish: mavzu, ssenariy va ovoz bosqichlari. Namunaga mos animatsiya hali tayyor emas; mavjud loyihalar o‘zgarmaydi.</p></div>
     {error && <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300">{error}</p>}
     {busy && <div className="flex items-center gap-3 text-sm text-yellow-200"><Loader2 className="animate-spin" size={16} />{stage || 'Ishlanmoqda…'}<button type="button" className="btn btn-secondary" onClick={() => abort.current?.abort()}>Bekor qilish</button></div>}
     {!busy && stage && <p role="status" className="text-sm text-yellow-200">{stage}</p>}

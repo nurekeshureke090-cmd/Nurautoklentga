@@ -105,7 +105,7 @@ const CARD_LABELS: Record<HorrorLanguage, { prev: (n: number) => string; teaser:
   uz: { prev: n => `${n}-QISM TUGADI`, teaser: 'Lekin hikoya shu yerda tugamaydi...' },
 };
 
-export interface StoryboardOpts { style: HorrorStyle; seed: number | string; language?: HorrorLanguage }
+export interface StoryboardOpts { style: HorrorStyle; seed: number | string; language?: HorrorLanguage; narration?: {script:string;timings:SentenceTiming[]} }
 
 const ROOMS: RoomKind[] = ['courtyard', 'dining', 'kitchen', 'bedroom'];
 
@@ -427,6 +427,10 @@ role is one of: hero, side, elder, child, ghost, villain. Exactly one hero. gend
 /** Default: spatial continuity, narration-selected settings, and action coverage. */
 export function buildStoryboard(script: string, durationSec: number, cast: CharacterDNA[], opts: StoryboardOpts, aiShots?: Shot[]): Shot[] {
   if (validAiShots(aiShots, durationSec)) return aiShots.map(s=>({...s}));
-  const beats=sentencesWithParts(script,durationSec);
+  const measured=opts.narration?.script===script?opts.narration.timings:undefined;
+  // Use measured synthesized WAV boundaries; subdivide only within a combined chunk.
+  const valid=measured?.length&&Math.abs(measured[measured.length-1]!.end-durationSec)<0.15&&measured.every((b,i)=>b.end>b.start&&Math.abs(b.start-(i?measured[i-1]!.end:0))<0.01);
+  const beats=valid?measured!.flatMap((b,i)=>sentenceTimings(b.text,b.end-b.start).map(x=>({text:x.text,start:x.start+b.start,end:x.end+b.start,part:0}))):sentencesWithParts(script,durationSec);
+  if(beats.length)beats[beats.length-1]!.end=durationSec;
   return beats.length&&durationSec>0?directHorrorBeats(beats,cast,opts.seed):[{start:0,end:Math.max(0,durationSec),kind:'black'}];
 }

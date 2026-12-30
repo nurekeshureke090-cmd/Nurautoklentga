@@ -37,7 +37,7 @@ export function encodeWav16(channels: Float32Array[], sampleRate: number): Uint8
 }
 
 /** Decodes every part, joins them (mono, first part's sample rate, short pause between) and returns a 16-bit WAV. */
-export async function concatAudioToWav(parts: Uint8Array[], pauseSec = 0.25): Promise<{ bytes: Uint8Array; duration: number }> {
+export async function concatAudioToWav(parts: Uint8Array[], pauseSec = 0.25): Promise<{ bytes: Uint8Array; duration: number; intervals: {start:number;end:number}[] }> {
   if (!parts.length) throw new Error('Ovoz bo‘laklari yo‘q.');
   const ac = new AudioContext();
   try {
@@ -54,7 +54,8 @@ export async function concatAudioToWav(parts: Uint8Array[], pauseSec = 0.25): Pr
     const total = mono.reduce((s, m) => s + m.length, 0) + pause * (mono.length - 1);
     const all = new Float32Array(total);
     let o = 0;
-    mono.forEach((m, i) => { all.set(m, o); o += m.length + (i < mono.length - 1 ? pause : 0); });
-    return { bytes: encodeWav16([all], rate), duration: total / rate };
+    const intervals = mono.map((m, i) => { const start=o/rate; all.set(m, o); o += m.length + (i < mono.length - 1 ? pause : 0); return {start,end:o/rate}; });
+    return { bytes: encodeWav16([all], rate), duration: total / rate, intervals };
   } finally { void ac.close(); }
 }
+
