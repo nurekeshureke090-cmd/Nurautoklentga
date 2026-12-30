@@ -1,3 +1,4 @@
+import {classify,themes,type Theme} from './trends';
 import type { HorrorTextAI } from '../horror2d/text-ai';
 
 export const LOCATIONS = ['street','roof','apartment','warehouse','forest','snowfield','tunnel','river','desert','train','shelter','cliff'] as const;
@@ -8,7 +9,7 @@ export type Location = typeof LOCATIONS[number]; export type Action = typeof ACT
 export type Beat = { location:Location; action:Action; angle:Angle; weather:Weather; prop:string; text:string };
 export type Chapter = { title:string; elapsed:string; beats:Beat[]; continuity:string };
 export type Story = { topic:string; minutes:number; outline:string[]; chapters:Chapter[]; model?:string };
-export type Shot = Beat & { start:number; end:number; chapter:string; elapsed:string; index:number };
+export type Shot = Beat & { start:number; end:number; chapter:string; elapsed:string; theme?:Theme; progress:number; index:number };
 export const PRESETS = ['You drive the last generator train to a city without power.', 'What if daylight disappeared for 72 hours every week?', 'You wake up in a city where gravity reverses at sunset.', 'What if the oceans retreated beyond the horizon for a year?', 'You are stranded in a mountain town cut off by permanent fog.'];
 export const words = (text:string) => text.trim().split(/\s+/).filter(Boolean).length;
 const clean = (x:unknown) => typeof x==='string'?x.trim():'';
@@ -41,7 +42,7 @@ function phrases(text:string){
   return parts;
 }
 export function planShots(story:Story, duration?:number):Shot[]{
-  const shots:Shot[]=[];
+  const shots:Shot[]=[],theme=classify(story.topic);
   let cursor=0;
   for(const chapter of story.chapters)for(const b of chapter.beats){
     phrases(b.text).forEach((text,i)=>{
@@ -60,15 +61,18 @@ export function planShots(story:Story, duration?:number):Shot[]{
         choices.slice(index%4).concat(choices).find(a=>valid(a)&&a!==shots.at(-2)?.angle&&!(a==='wide'&&b.location==='train'&&b.action==='inspect'))!;
       const action:Action=/\b(run|sprint|dash)\b/i.test(text)?'run':/\b(grab|reach|pull)\b/i.test(text)?'reach':/\b(walk|step|cross)\b/i.test(text)?'walk':b.action;
       const start=cursor;cursor+=words(text);
-      shots.push({...b,action,angle,text,start,end:cursor,index,chapter:chapter.title,elapsed:chapter.elapsed});
+      shots.push({...b,theme,progress:0,action,angle,text,start,end:cursor,index,chapter:chapter.title,elapsed:chapter.elapsed});
     });
   }
   const seconds=duration??cursor/2.25;
-  return shots.map(s=>({...s,start:s.start/cursor*seconds,end:s.end/cursor*seconds}));
+  return shots.map(s=>({...s,progress:s.start/cursor,start:s.start/cursor*seconds,end:s.end/cursor*seconds}));
 }
 export async function generateSurvival(ai:HorrorTextAI, initial:Story, onSave:(s:Story)=>void, status:(s:string)=>void, signal:AbortSignal):Promise<Story>{
   let story={...initial}; const count=chapterCount(story.minutes);const target=Math.round(story.minutes*135/count);
   const premise=JSON.stringify(story.topic);
+  const genre=classify(story.topic);
+  const direction=genre?'Visual anchors: '+themes[genre].setting+'. Show concrete changes in the environment and supplies from chapter to chapter.':'Use the specific setting and hazards of this premise.';
+
   if(story.outline.length!==count){
     status('Planning survival arc…');
     const response=await ai.json<{outline:string[]}>(`Create a fictional original English second-person survival documentary outline for premise ${premise}. Exactly ${count} chapters for ${story.minutes} minutes. First chapter immediate sensory hook and impossible rule. Then escalating tangible resource costs, plausible cause/effect, changed geography, one emotionally consequential choice, final earned payoff. Track elapsed time, inventory, injuries, allies, geography and unresolved questions. No real-world hazardous instructions, no copying any channel, no intro/CTA. Each chapter one distinct event with discovery and setback; varied locations and actions. JSON only {"outline":["chapter event..."]}.`,2200,signal);
@@ -79,7 +83,7 @@ export async function generateSurvival(ai:HorrorTextAI, initial:Story, onSave:(s
     if(signal.aborted)throw new DOMException('Cancelled','AbortError');
     status('Writing chapter '+(i+1)+'/'+count+'…');
     const prev=story.chapters.slice(-2).map(x=>({continuity:x.continuity,end:x.beats.at(-1)?.text}));
-    const prompt=`Write chapter ${i+1}/${count} of an original fictional English POV survival documentary. Premise: ${premise}. Outline: ${JSON.stringify(story.outline)}. Previous continuity: ${JSON.stringify(prev)}. This chapter target ${target} narration words (do not summarize). You are addressing "you", present tense, not generic how-to; sensory concrete objects, realistic consequences in this fictional world, choices with costs, human stakes, show don't tell. Start in action; no recap, repetitive rhetorical openings, filler, real-world dangerous instructions, or CTA. End with a causal turn or earned resolution in final chapter. Each beat 9–17 words, one visually filmable action or event. Change angles and locations only when the story justifies it. Choose location from ${LOCATIONS.join(', ')}, action from ${ACTIONS.join(', ')}, angle from ${ANGLES.join(', ')}, weather from ${WEATHER.join(', ')}. Use train for rail sequences (wide exterior, POV cab, insert generator, close driver). Vary framing with each change of action. Prefer visible props when relevant: radio, bottle, flashlight, map, backpack, battery, key, clock, gauge or engine. Give the object a consequence. A map is for a journey, insert for an object, POV for direct observation. Keep character consistent. Output raw valid JSON only: {"title":"short chapter","elapsed":"Day 1 / Week 2 etc","continuity":"state of inventory, injury, relationships, location, unresolved stakes at end","beats":[{"location":"street","action":"walk","angle":"wide","weather":"night","prop":"flashlight","text":"spoken narration..."}]}. No markdown.`;
+    const prompt=`Write chapter ${i+1}/${count} of an original fictional English POV survival documentary. Premise: ${premise}. ${direction} Use at least three story-driven compositions per chapter, one establishing view then a consequence, a physical reaction and an object detail. Never add a railway unless the story takes place on one. Outline: ${JSON.stringify(story.outline)}. Previous continuity: ${JSON.stringify(prev)}. This chapter target ${target} narration words (do not summarize). You are addressing "you", present tense, not generic how-to; sensory concrete objects, realistic consequences in this fictional world, choices with costs, human stakes, show don't tell. Start in action; no recap, repetitive rhetorical openings, filler, real-world dangerous instructions, or CTA. End with a causal turn or earned resolution in final chapter. Each beat 9–17 words, one visually filmable action or event. Change angles and locations only when the story justifies it. Choose location from ${LOCATIONS.join(', ')}, action from ${ACTIONS.join(', ')}, angle from ${ANGLES.join(', ')}, weather from ${WEATHER.join(', ')}. Use train for rail sequences (wide exterior, POV cab, insert generator, close driver). Vary framing with each change of action. Prefer visible props when relevant: radio, bottle, flashlight, map, backpack, battery, key, clock, gauge or engine. Give the object a consequence. A map is for a journey, insert for an object, POV for direct observation. Keep character consistent. Output raw valid JSON only: {"title":"short chapter","elapsed":"Day 1 / Week 2 etc","continuity":"state of inventory, injury, relationships, location, unresolved stakes at end","beats":[{"location":"street","action":"walk","angle":"wide","weather":"night","prop":"flashlight","text":"spoken narration..."}]}. No markdown.`;
     const ch=validateChapter(await ai.json<unknown>(prompt,4200,signal),target);
     story={...story,chapters:[...story.chapters,ch]};onSave(story);
   }
@@ -110,3 +114,20 @@ export const DEMO:Story={topic:PRESETS[0]!,minutes:1,outline:[],chapters:[
  {location:'warehouse',action:'carry',angle:'medium',weather:'night',prop:'battery',text:'You lift the battery into place. For a terrible second nothing happens.'},
  {location:'roof',action:'signal',angle:'wide',weather:'night',prop:'flashlight',text:'A row of windows lights up. Two short flashes follow. You answer with your own light.'}
  ]}]};
+
+export function previewIdea(topic:string):Story{
+ const theme=classify(topic)??'dark';
+ const scenes:Record<Theme,[Location,Weather,string,string,Location,string]>={
+ flood:['roof','rain','map','You mark the last dry crossing. The water climbs past the old street signs.','river','A signal flashes from the other bank. You still have time for one crossing.'],
+ ice:['snowfield','snow','battery','Your battery is losing charge. The tracks disappear under fresh snow.','shelter','A yellow light flickers through the storm. Someone is awake inside.'],
+ heat:['desert','dust','water bottle','You lift the last bottle. A thin line of shade creeps across the sand.','cliff','You follow the shadow to the ridge. Footprints lead down the other side.'],
+ shelter:['shelter','night','radio','You turn the radio dial. A second voice reads out your inventory.','tunnel','The door opens from the far side. Somebody knows the way in.'],
+ dark:['street','night','battery','You check the charge. There is enough for one transmission.','roof','A light blinks twice across the rooftops. You answer before it goes dark.']
+ };
+ const [location,weather,prop,detail,second,end]=scenes[theme];
+ return {topic,minutes:1,outline:[],chapters:[{title:'Concept preview',elapsed:'DAY 01',continuity:'Preview',beats:[
+ {location,weather,prop,angle:'wide',action:'walk',text:topic},
+ {location,weather,prop,angle:prop==='map'?'map':'insert',action:'inspect',text:detail},
+ {location:second,weather,prop:'flashlight',angle:'wide',action:'signal',text:end}
+ ]}]};
+}
