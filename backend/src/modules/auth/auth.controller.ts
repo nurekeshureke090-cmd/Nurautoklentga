@@ -1,3 +1,5 @@
+import { isStorageQuota, mongoUserById } from './mongo-auth.js';
+import { generateAccessToken } from './jwt.js';
 import { type Request, type Response, type NextFunction } from 'express';
 import crypto from 'crypto';
 import { AuthService } from './auth.service.js';
@@ -46,7 +48,19 @@ export class AuthController {
         const redirectUrl = `${config.frontendUrl}/auth/callback#token=${accessToken}`;
         res.redirect(redirectUrl);
       })
-      .catch((error) => {
+      .catch(async (error) => {
+        // Only after successful Google verification. Do not mint a refresh token on failure.
+        if (mongoAuthEnabled() && isStorageQuota(error)) {
+          const saved = await mongoUserById(user.id).catch(()=>null);
+          if (saved && saved.google_id===user.google_id && saved.email===user.email) {
+            const accessToken=generateAccessToken({userId:saved.id,email:saved.email,googleId:saved.google_id});
+            res.clearCookie('refreshToken',{path:'/auth'});
+            res.clearCookie('refreshToken',{path:'/auth/refresh'});
+            logger.warn('Atlas quota reached. Issued access-only Google session.');
+            res.redirect(`${config.frontendUrl}/auth/callback#token=${accessToken}`);
+            return;
+          }
+        }
         logger.error('Google callback error:', error);
         res.redirect(`${config.frontendUrl}/login?error=authentication_failed`);
       });

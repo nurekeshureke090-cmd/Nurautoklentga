@@ -15,7 +15,10 @@ function sameOrigin(req:Request){try{const a=new URL(req.headers.get('origin')??
 let init:Promise<unknown>|undefined;
 async function collections(){const db=await sharedDatabase(),manifests=db.collection<Manifest>('studio_media_manifests'),chunks=db.collection<Chunk>('studio_media_chunks');
  if(!init)init=Promise.all([manifests.createIndex({owner:1,id:1,kind:1},{unique:true}),chunks.createIndex({owner:1,id:1,kind:1,hash:1},{unique:true})]).catch(e=>{init=undefined;throw e;});await init;return {manifests,chunks};}
-function error(e:unknown){const code=e instanceof Error?e.message:'';return reply({error:code==='AUTH_REQUIRED'?'Shaxsiy Google hisobiga kiring.':code==='MONGO_NOT_CONFIGURED'||code==='CLOUD_KEY_REQUIRED'?'Bulut media xotirasi sozlanmagan.':'Bulut media xotirasida xatolik. Mahalliy ma’lumot o‘zgartirilmadi.'},code==='AUTH_REQUIRED'?401:503);}
+function error(e:unknown){
+ if(e instanceof Error && /over (?:your |the )?(?:data |storage |space )?quota|space quota|exceeded (?:the )?storage limit/i.test(e.message))
+   return reply({error:'Bulut xotirasi to‘lgan. MP4 faylni qurilmangizga saqlang.'},507);
+ const code=e instanceof Error?e.message:'';return reply({error:code==='AUTH_REQUIRED'?'Shaxsiy Google hisobiga kiring.':code==='MONGO_NOT_CONFIGURED'||code==='CLOUD_KEY_REQUIRED'?'Bulut media xotirasi sozlanmagan.':'Bulut media xotirasida xatolik. Mahalliy ma’lumot o‘zgartirilmadi.'},code==='AUTH_REQUIRED'?401:503);}
 export async function GET(req:Request){try{
  const owner=cloudOwner(req.headers.get('authorization')),q=new URL(req.url).searchParams;
  const {manifests,chunks}=await collections(),id=q.get('id'),kind=q.get('kind')??'work';
@@ -39,6 +42,13 @@ export async function POST(req:Request){if(!sameOrigin(req))return reply({error:
  const found=await chunks.find({...scope,hash:{$in:hashes}},{projection:{_id:0,hash:1}}).toArray();const have=new Set(found.map(x=>x.hash));if(have.size)await chunks.updateMany({...scope,hash:{$in:[...have]}},{$set:{usedAt:new Date()}});return reply({missing:hashes.filter(h=>!have.has(h))});}
  if(op==='put'){const {hash,data}=body;
  if(!validHash(hash)||typeof data!=='string'||!data.length||data.length>STUDIO_CHUNK_SIZE||createHash('sha256').update(data,'utf8').digest('hex')!==hash)return reply({error:'Media bo‘lagi noto‘g‘ri.'},400);
+ // Reserve headroom for authentication on the 512 MiB shared Atlas tier.
+ const budget=Number(process.env.STUDIO_DB_LIMIT_MB || 512);
+ if(Number.isFinite(budget)&&budget>0){
+   const stats=await (await sharedDatabase()).command({dbStats:1});
+   if(stats.dataSize+stats.indexSize+Math.ceil(data.length*1.34)>(budget-16)*1024*1024)
+     return reply({error:'Media uchun bulut limiti tugadi. Faylni qurilmangizga saqlang.'},507);
+ }
  const old=await chunks.findOne({...scope,hash},{projection:{_id:1}});
  if(!old && await chunks.countDocuments(scope)>=STUDIO_MAX_CHUNKS*2)return reply({error:'Bulut media hajmi chegarasiga yetdi.'},413);
  await chunks.updateOne({...scope,hash},{$setOnInsert:{...scope,hash,data:sealCloudData(owner,data),size:Buffer.byteLength(data,'utf8')},$set:{usedAt:new Date()}},{upsert:true});return reply({ok:true});}

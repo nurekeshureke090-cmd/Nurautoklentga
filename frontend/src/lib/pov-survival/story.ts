@@ -9,7 +9,7 @@ export type Location = typeof LOCATIONS[number]; export type Action = typeof ACT
 export type Beat = { set?:string; cast?:string; location:Location; action:Action; angle:Angle; weather:Weather; prop:string; text:string };
 export type Chapter = { title:string; elapsed:string; beats:Beat[]; continuity:string };
 export type Story = { topic:string; minutes:number; outline:string[]; chapters:Chapter[]; model?:string };
-export type Shot = Beat & { start:number; end:number; chapter:string; elapsed:string; theme?:Theme; progress:number; room?:string; index:number };
+export type Shot = Beat & { gesture?:Gesture;scene?:string; start:number; end:number; chapter:string; elapsed:string; theme?:Theme; progress:number; room?:string; index:number };
 export const PRESETS = ['You drive the last generator train to a city without power.', 'What if daylight disappeared for 72 hours every week?', 'You wake up in a city where gravity reverses at sunset.', 'What if the oceans retreated beyond the horizon for a year?', 'You are stranded in a mountain town cut off by permanent fog.'];
 export const words = (text:string) => text.trim().split(/\s+/).filter(Boolean).length;
 const clean = (x:unknown) => typeof x==='string'?x.trim():'';
@@ -42,6 +42,44 @@ function phrases(text:string){
   return parts;
 }
 export type Timing={text:string;start:number;end:number};
+type Gesture = 'brush'|'lift'|'call'|'write'|'drink'|'tap'|'point'|'talk'|'listen'|'turn'|'wave'|'hold'|'none';
+function direct(b:Beat, s:Shot, previous?:Shot):Shot {
+ const sentence=b.text.toLowerCase(), phrase=s.text.toLowerCase();
+ const local=[...sentence.matchAll(/[^.!?]+[.!?]?/g)].map(m=>m[0]).find(v=>v.includes(phrase.trim()))||phrase;
+ const cues:[RegExp,Gesture][]=[
+  [/brush(?:ing)? (?:your |my )?teeth|toothbrush/,'brush'],[/raise (?:one |your )?hand|wave[sd]?\b/,'wave'],
+  [/\b(taps?|knock(?:ing|s)?)\b/,'tap'],[/\b(write|writes|writing|draws?|scribble|pencil|sign your)\b/,'write'],
+  [/\b(drink|sip|swallow)s?\b/,'drink'],[/\bpoints? (at|to|toward|out)|pointing/,'point'],
+  [/\b(turns? (the |a )?(wheel|dial|handle|key)|twist|unlock)/,'turn'],
+  [/\b(telephone|phone|receiver|handset)\b/,'call'],[/\b(lifts?|raise|pick up|pulls?)\b/,'lift'],
+  [/\b(says?|replies|tell|asks?|whispers?|shouts?|answer)\b/,'talk'],
+  [/\b(listen|hear|hears|listening)\b/,'listen'],[/\b(holds?|carry|carrying|grips?)\b/,'hold']
+ ];
+ const match=(v:string)=>cues.find(([r])=>r.test(v))?.[1];
+ const gesture=match(phrase)||match(local)||'none';
+ const old=/old man|elderly|grandfather/.test(local);
+ const cast=old?'Elder':b.cast||local.match(/\b(Mara|Daniel|Len|Kit|Ellis)\b/i)?.[0]?.replace(/^./,a=>a.toUpperCase())||'';
+ const scene=/\b(bicycle|bike|pedals?)\b/.test(local)?'cycle':
+ /\b(bus|truck|ambulance|van)\b/.test(local)&&!/(driver|ticket)/.test(local)?'transit':
+ gesture==='brush'||/foam|toothbrush|washbasin|bathroom/.test(local)?'wash':
+ /bakery|baker.s shop|loaves|bread shop/.test(local)||old&&previous?.scene==='bakery'?'bakery':
+ /east (entrance|shelter)|west (entrance|shelter)|two shelters|other bunker|beneath the hill|underground map/.test(local)?'section':
+ /radio|speaker|broadcast|microphone/.test(local)&&s.location==='shelter'?'booth':
+ /telephone|receiver|handset|phone/.test(local)&&s.location==='shelter'?'line':
+ /\b(stairs|staircase|corridor|passage|ladder)\b/.test(local)?'passage':'';
+ const prop=gesture==='call'?'phone':gesture==='drink'?'cup':gesture==='write'?'note':gesture==='brush'?'':s.prop;
+ const moving=/\b(run(?:ning)?|runs|rush(?:es)?|dash|sprint)\b/.test(phrase)?'run':/\b(walks?|walking|steps? (into|over|forward|back)|cross(?:es)?|follow)\b/.test(phrase)?'walk':undefined;
+ const action=moving||(['walk','run'].includes(b.action)&&!moving?'observe':s.action);
+ let angle=s.angle;
+ if(gesture!=='none'&&gesture!=='listen'&&gesture!=='talk'&&angle!=='map')
+   angle=previous?.angle==='medium'?'wide':'medium';
+ if(gesture==='call'&&/rings?|click|cradle|put it back/.test(phrase))angle='insert';
+ if(old)angle='medium';
+ if(scene==='cycle'||scene==='transit')angle='wide';
+ if(gesture==='talk'&&angle==='pov')angle='close';
+ return {...s,cast,gesture,scene,prop,action,angle};
+}
+
 export function planShots(story:Story, duration?:number,timings?:Timing[]):Shot[]{
   const shots:Shot[]=[],theme=classify(story.topic);
   let cursor=0;
@@ -71,7 +109,7 @@ export function planShots(story:Story, duration?:number,timings?:Timing[]):Shot[
         choices.slice(index%4).concat(choices).find(a=>valid(a)&&a!==shots.at(-2)?.angle&&!(a==='wide'&&b.location==='train'&&b.action==='inspect'))!;
       const action:Action=/\b(run|sprint|dash)\b/i.test(text)?'run':/\b(grab|reach|pull)\b/i.test(text)?'reach':/\b(walk|step|cross)\b/i.test(text)?'walk':b.action;
       const start=cursor;cursor+=words(text);
-      shots.push({...b,theme,room,prop:item,progress:0,action,angle,text,start,end:cursor,index,chapter:chapter.title,elapsed:chapter.elapsed});
+      shots.push(direct(b,{...b,theme,room,prop:item,progress:0,action,angle,text,start,end:cursor,index,chapter:chapter.title,elapsed:chapter.elapsed},shots.at(-1)));
     });
   }
   const seconds=duration??cursor/2.25;
@@ -104,7 +142,7 @@ export async function generateSurvival(ai:HorrorTextAI, initial:Story, onSave:(s
     if(signal.aborted)throw new DOMException('Cancelled','AbortError');
     status('Writing chapter '+(i+1)+'/'+count+'…');
     const prev=story.chapters.slice(-2).map(x=>({continuity:x.continuity,end:x.beats.at(-1)?.text}));
-    const prompt=`Write chapter ${i+1}/${count} of an original fictional English POV survival documentary. Premise: ${premise}. ${direction} Use at least three story-driven compositions per chapter, one establishing view then a consequence, a physical reaction and an object detail. Never add a railway unless the story takes place on one. Outline: ${JSON.stringify(story.outline)}. Previous continuity: ${JSON.stringify(prev)}. This chapter target ${target} narration words (do not summarize). You are addressing "you", present tense, not generic how-to; sensory concrete objects, realistic consequences in this fictional world, choices with costs, human stakes, show don't tell. Start in action; no recap, repetitive rhetorical openings, filler, real-world dangerous instructions, or CTA. End with a causal turn or earned resolution in final chapter. Write 12–15 beats. Each beat 21–28 words, one visually filmable action or event. Change angles and locations only when the story justifies it. Choose location from ${LOCATIONS.join(', ')}, action from ${ACTIONS.join(', ')}, angle from ${ANGLES.join(', ')}, weather from ${WEATHER.join(', ')}. Use train for rail sequences (wide exterior, POV cab, insert generator, close driver). Vary framing with each change of action. Prefer visible props when relevant: radio, bottle, flashlight, map, backpack, battery, key, clock, gauge or engine. Give the object a consequence. A map is for a journey, insert for an object, POV for direct observation. Keep character consistent. Output raw valid JSON only: {"title":"short chapter","elapsed":"Day 1 / Week 2 etc","continuity":"state of inventory, injury, relationships, location, unresolved stakes at end","beats":[{"location":"street","action":"walk","angle":"wide","weather":"night","prop":"flashlight","text":"spoken narration..."}]}. No markdown.`;
+    const prompt=`Write chapter ${i+1}/${count} of an original fictional English POV survival documentary. Premise: ${premise}. ${direction} Use at least three story-driven compositions per chapter, one establishing view then a consequence, a physical reaction and an object detail. Never add a railway unless the story takes place on one. Outline: ${JSON.stringify(story.outline)}. Previous continuity: ${JSON.stringify(prev)}. This chapter target ${target} narration words (do not summarize). You are addressing "you", present tense, not generic how-to; sensory concrete objects, realistic consequences in this fictional world, choices with costs, human stakes, show don't tell. Start in action; no recap, repetitive rhetorical openings, filler, real-world dangerous instructions, or CTA. End with a causal turn or earned resolution in final chapter. Write 12–15 beats. Each beat 21–28 words, one visually filmable action or event. Change angles and locations only when the story justifies it. Choose location from ${LOCATIONS.join(', ')}, action from ${ACTIONS.join(', ')}, angle from ${ANGLES.join(', ')}, weather from ${WEATHER.join(', ')}. Use train for rail sequences (wide exterior, POV cab, insert generator, close driver). Vary framing with each change of action. Prefer visible props when relevant: radio, bottle, flashlight, map, backpack, battery, key, clock, gauge or engine. Show cause and effect with a specific verb and a visible object in the same sentence. Name the actor when speakers change. Use concrete physical gestures such as turning a dial, lifting a bottle, pointing, writing, listening or waving. Avoid repeated room descriptions. A map is for a journey, insert for an object, POV for direct observation. Keep character consistent. Output raw valid JSON only: {"title":"short chapter","elapsed":"Day 1 / Week 2 etc","continuity":"state of inventory, injury, relationships, location, unresolved stakes at end","beats":[{"location":"street","action":"walk","angle":"wide","weather":"night","prop":"flashlight","text":"spoken narration..."}]}. No markdown.`;
     const ch=validateChapter(await ai.json<unknown>(prompt,3600,signal),target);
     story={...story,chapters:[...story.chapters,ch]};onSave(story);
   }
@@ -181,7 +219,7 @@ export function fromScript(topic:string,minutes:number,script:string):Story{
     cast=/\bmara\b|baker |apron/.test(l)?'Mara':/\blen\b|bus driver/.test(l)?'Len':/brother|\bkit\b|slipper/.test(l)?'Kit':/daniel|green coat/.test(l)?'Daniel':/ellis|operator/.test(l)?'Ellis':/people|everybody|everyone|nine cups/.test(l)?'group':'';
     const location:Location=theme==='shelter'&&set==='village'?'street':/tunnel|ladder|corridor|passage|shaft/.test(l)?'tunnel':/warehouse|store room/.test(l)?'warehouse':/sky|outdoors|sunrise|horizon|outside the shelter/.test(l)?'cliff':theme==='shelter'?'shelter':/train|railway/.test(l)?'train':/roof/.test(l)?'roof':/forest/.test(l)?'forest':theme==='ice'?'snowfield':theme==='heat'?'desert':theme==='flood'?'river':'street';
     const prop=/telephone|receiver|phone/.test(l)?'phone':/photo/.test(l)?'photo':/boots|slipper/.test(l)?'boot':/cup|bowl|taps against a glass/.test(l)&&!l.includes('cupboard')?'cup':/captain|grey rat/.test(l)?'rat':/shard|crystal|blue stone/.test(l)?'crystal':/radio|speaker|microphone|signal|broadcast|static/.test(l)?'radio':/meter|gauge|pressure|oxygen/.test(l)?'gauge':/water|bottle/.test(l)?'bottle':/battery|power cell/.test(l)?'battery':/clock|watch|minute|timer/.test(l)?'clock':/paper|list|pencil|name|roster|note|book|ledger/.test(l)?'note':/light|lamp|torch/.test(l)?'lamp':/map|route/.test(l)?'map':'';
-    const action:Action=/sprint|run |rush/.test(l)?'run':/climb/.test(l)?'climb':/walk|cross|step|follow/.test(l)?'walk':/crawl|kneel/.test(l)?'crouch':/reach|press|turn |lift/.test(l)?'reach':prop?'inspect':'observe';
+    const action:Action=/sprint|\brun\b|rush/.test(l)?'run':/climb/.test(l)?'climb':/walk|cross|step|follow/.test(l)?'walk':/crawl|kneel/.test(l)?'crouch':/reach|press|turn |lift/.test(l)?'reach':prop?'inspect':'observe';
     const angle:Angle=j===0?'wide':prop==='map'?'map':prop&&j%3!==0?'insert':/feel|eyes|face|hear|voice/.test(l)?'close':/see|open|look|reach/.test(l)?'pov':(['wide','medium','pov','close','medium'] as const)[(j+i)%5]!;
     return {text,prop,location,action,angle,...(theme==='shelter'?{set:location==='tunnel'?'hatch':set,cast}:{}),weather:location==='street'?'clear':theme==='ice'?'snow':theme==='flood'?'rain':theme==='heat'?'dust':location==='cliff'?'clear':'night'};
   });
