@@ -6,7 +6,7 @@ export const ACTIONS = ['observe','walk','run','carry','inspect','reach','crouch
 export const ANGLES = ['wide','medium','close','pov','insert','map'] as const;
 export const WEATHER = ['clear','rain','snow','dust','night','fog'] as const;
 export type Location = typeof LOCATIONS[number]; export type Action = typeof ACTIONS[number]; export type Angle = typeof ANGLES[number]; export type Weather = typeof WEATHER[number];
-export type Beat = { location:Location; action:Action; angle:Angle; weather:Weather; prop:string; text:string };
+export type Beat = { set?:string; cast?:string; location:Location; action:Action; angle:Angle; weather:Weather; prop:string; text:string };
 export type Chapter = { title:string; elapsed:string; beats:Beat[]; continuity:string };
 export type Story = { topic:string; minutes:number; outline:string[]; chapters:Chapter[]; model?:string };
 export type Shot = Beat & { start:number; end:number; chapter:string; elapsed:string; theme?:Theme; progress:number; room?:string; index:number };
@@ -49,15 +49,15 @@ export function planShots(story:Story, duration?:number,timings?:Timing[]):Shot[
     phrases(b.text).forEach((text,i)=>{
       const index=shots.length;
       const detail=(b.prop+' '+b.text).toLowerCase();
-      const room=/cot\b|cots|mattress|sleep|bunk beds?|blanket/.test(detail)?'bunks':
+      const room=b.set??(/telephone|operator|socket|crystal/.test(detail)?'exchange':/kitchen|meal|bread|dinner/.test(detail)?'mess':/diary|roster|notebook|map|ledger/.test(detail)?'desk':/window|reflection/.test(detail)?'glass':/cot\b|cots|mattress|sleep|bunk beds?|blanket/.test(detail)?'bunks':
         /water|supply|ration|food|storage|canister|tank|bottle/.test(detail)?'stores':
         /vent|fan\b|filter|air duct|oxygen|shaft|pressure/.test(detail)?'air':
-        /radio|monitor|speaker|voice|terminal|signal|count|screen|console|logbook|receiver|transmi|static|roster|clipboard|microphone/.test(detail)?'comms':'hatch';
-      const item=b.prop==='crystal'?b.prop:/speaker|frequency|transmi|receiver|radio|static|tuning/.test(detail)?'radio':
+        /radio|monitor|speaker|voice|terminal|signal|count|screen|console|logbook|receiver|transmi|static|roster|clipboard|microphone/.test(detail)?'comms':/hatch|door|lock|entrance/.test(detail)?'hatch':shots.at(-1)?.room||'hatch');
+      const item=['crystal','phone','photo','cup','boot','rat'].includes(b.prop)?b.prop:/speaker|frequency|transmi|receiver|radio|static|tuning/.test(detail)?'radio':
         /roster|clipboard|logbook|ledger/.test(detail)?'note':
         /pressure|oxygen|gauge/.test(detail)?'gauge':b.prop;
 
-      const object=/crystal|radio|light|lamp|torch|bottle|water|map|note|pack|bag|engine|generator|battery|gauge|lever|wheel|lantern|key|clock/i.test(item);
+      const object=/phone|photo|cup|boot|rat|crystal|radio|light|lamp|torch|bottle|water|map|note|pack|bag|engine|generator|battery|gauge|lever|wheel|lantern|key|clock/i.test(item);
       const preferred:Angle=i===0?(b.angle==='map'&&theme==='shelter'&&!/route|path|map|corridor/.test(detail)?'insert':b.angle):
         /generator|engine/i.test(text)&&object?'insert':
         /\b(route|map|detour)\b/i.test(text)?'map':
@@ -160,13 +160,30 @@ export function fromScript(topic:string,minutes:number,script:string):Story{
  const chapters=sections.map((part,i)=>{
   const label=part.match(/^\[([^\]]+)\]/)?.[1]||'Part '+(i+1);
   const lines=part.replace(/^\[[^\]]+\]/,'').trim().split(/(?<=[.!?])\s+|\n+/).filter(x=>x.trim());
+  let set='comms',cast='';
   const beats=lines.map((text,j):Beat=>{
     const l=text.toLowerCase();
-    const location:Location=/tunnel|ladder|corridor|passage|shaft/.test(l)?'tunnel':/warehouse|store room/.test(l)?'warehouse':/sky|outdoors|sunrise|horizon|outside the shelter/.test(l)?'cliff':theme==='shelter'?'shelter':/train|railway/.test(l)?'train':/roof/.test(l)?'roof':/forest/.test(l)?'forest':theme==='ice'?'snowfield':theme==='heat'?'desert':theme==='flood'?'river':'street';
-    const prop=/shard|crystal|blue stone/.test(l)?'crystal':/radio|speaker|microphone|signal|broadcast|static/.test(l)?'radio':/meter|gauge|pressure|oxygen/.test(l)?'gauge':/water|bottle/.test(l)?'bottle':/battery|power cell/.test(l)?'battery':/clock|watch|minute|timer/.test(l)?'clock':/paper|list|pencil|name|roster|note|book|ledger/.test(l)?'note':/light|lamp|torch/.test(l)?'lamp':/map|route/.test(l)?'map':'';
+    const outside=/\b(road|bicycle|bakery steps|library roof|outdoors|sky|school bus|fountain|running up|summer afternoon|daylight|horizon|outside the shelter)\b/.test(l);
+    const staging:[RegExp,string][]=[
+      [/exchange|socket|crystal|glass cabinet|copper|operator|telephone|receiver|room zero|fire station|cable/,'exchange'],
+      [/bread|bowl|breakfast|dinner|meal|sandwich|potato|kitchen|spoon|cup|cake|flour|rolls|eaten/,'mess'],
+      [/water|pantry|bottle|cupboard|shelf|orange|tank|ration|rack/,'stores'],
+      [/\bcots?\b|sleep|blanket|bed|bunk|dream|wake/,'bunks'],
+      [/radio|speaker|microphone|taps|count|voice|signal|listen|calls|answer/,'comms'],
+      [/vent|air filter|fan|oxygen|whistl|breath/,'air'],
+      [/door|wheel|hatch|wall|concrete|steel|entrance|lock/,'hatch'],
+      [/glass|other side|reflection|photograph|window|daniel|sight/,'glass'],
+      [/paper|register|map|list|name|book|pencil|draw|record|desk|schedule/,'desk']
+    ];
+    const cue=staging.find(([pattern])=>pattern.test(l));
+    if(cue)set=cue[1];
+    if(outside)set='village';
+    cast=/\bmara\b|baker |apron/.test(l)?'Mara':/\blen\b|bus driver/.test(l)?'Len':/brother|\bkit\b|slipper/.test(l)?'Kit':/daniel|green coat/.test(l)?'Daniel':/ellis|operator/.test(l)?'Ellis':/people|everybody|everyone|nine cups/.test(l)?'group':'';
+    const location:Location=theme==='shelter'&&set==='village'?'street':/tunnel|ladder|corridor|passage|shaft/.test(l)?'tunnel':/warehouse|store room/.test(l)?'warehouse':/sky|outdoors|sunrise|horizon|outside the shelter/.test(l)?'cliff':theme==='shelter'?'shelter':/train|railway/.test(l)?'train':/roof/.test(l)?'roof':/forest/.test(l)?'forest':theme==='ice'?'snowfield':theme==='heat'?'desert':theme==='flood'?'river':'street';
+    const prop=/telephone|receiver|phone/.test(l)?'phone':/photo/.test(l)?'photo':/boots|slipper/.test(l)?'boot':/cup|bowl|taps against a glass/.test(l)&&!l.includes('cupboard')?'cup':/captain|grey rat/.test(l)?'rat':/shard|crystal|blue stone/.test(l)?'crystal':/radio|speaker|microphone|signal|broadcast|static/.test(l)?'radio':/meter|gauge|pressure|oxygen/.test(l)?'gauge':/water|bottle/.test(l)?'bottle':/battery|power cell/.test(l)?'battery':/clock|watch|minute|timer/.test(l)?'clock':/paper|list|pencil|name|roster|note|book|ledger/.test(l)?'note':/light|lamp|torch/.test(l)?'lamp':/map|route/.test(l)?'map':'';
     const action:Action=/sprint|run |rush/.test(l)?'run':/climb/.test(l)?'climb':/walk|cross|step|follow/.test(l)?'walk':/crawl|kneel/.test(l)?'crouch':/reach|press|turn |lift/.test(l)?'reach':prop?'inspect':'observe';
     const angle:Angle=j===0?'wide':prop==='map'?'map':prop&&j%3!==0?'insert':/feel|eyes|face|hear|voice/.test(l)?'close':/see|open|look|reach/.test(l)?'pov':(['wide','medium','pov','close','medium'] as const)[(j+i)%5]!;
-    return {text,prop,location,action,angle,weather:theme==='ice'?'snow':theme==='flood'?'rain':theme==='heat'?'dust':location==='cliff'?'clear':'night'};
+    return {text,prop,location,action,angle,...(theme==='shelter'?{set:location==='tunnel'?'hatch':set,cast}:{}),weather:location==='street'?'clear':theme==='ice'?'snow':theme==='flood'?'rain':theme==='heat'?'dust':location==='cliff'?'clear':'night'};
   });
   return {title:label,elapsed:label,beats,continuity:'Author script'};
  }).filter(x=>x.beats.length);

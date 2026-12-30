@@ -52,7 +52,10 @@ export default function PovSurvival(){
    }
    void suggest();return()=>controller.abort();
  },[]);
- useEffect(()=>{try{const saved=JSON.parse(localStorage.getItem(storage)||'null') as Story|null;if(saved?.chapters?.length||saved?.outline?.length){touched.current=true;setStory(saved);setTopic(saved.topic);setMinutes(saved.minutes);if(saved.model&&saved.model!=='author-script')setModel(saved.model);}else{const pref=localStorage.getItem('nurauto.horror.gateway-model');if(pref)setModel(pref);}}catch{}},[]);
+ useEffect(()=>{try{const saved=JSON.parse(localStorage.getItem(storage)||'null') as Story|null;if(saved?.chapters?.length||saved?.outline?.length){touched.current=true;
+ const upgraded=saved.model==='author-script'&&saved.chapters.length&&!saved.chapters[0]?.beats[0]?.set?
+   fromScript(saved.topic,saved.minutes,saved.chapters.map(ch=>'['+ch.elapsed+']\n'+ch.beats.map(b=>b.text).join('\n')).join('\n\n')):saved;
+ setStory(upgraded);setTopic(saved.topic);setMinutes(saved.minutes);if(saved.model&&saved.model!=='author-script')setModel(saved.model);}else{const pref=localStorage.getItem('nurauto.horror.gateway-model');if(pref)setModel(pref);}}catch{}},[]);
  useEffect(()=>{if(!validAudio){setVoiceUrl('');return;}const u=URL.createObjectURL(new Blob([validAudio.bytes.slice().buffer as ArrayBuffer],{type:'audio/wav'}));setVoiceUrl(u);return()=>URL.revokeObjectURL(u);},[validAudio]);
  const playhead=useRef(0);
  useEffect(()=>{if(!playing){playhead.current=time;const ctx=canvas.current?.getContext('2d');if(ctx)renderSurvival(ctx,shots,time);}},[shots,time,playing]);
