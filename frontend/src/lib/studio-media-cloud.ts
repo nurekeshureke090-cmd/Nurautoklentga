@@ -15,7 +15,7 @@ async function request<T>(query='',body?:unknown,allowRetry=true):Promise<T>{
 export async function listCloudStudioWorks():Promise<StudioWorkSummary[]>{return (await request<{works:StudioWorkSummary[]}>()).works;}
 async function save(id:string,kind:Kind,revision:number,value:unknown,label:string,images:number,extra?:{fileName:string;sizeBytes:number},progress?:(msg:string)=>void){
  const {groups,chunks}=await packStudio(value),scope={id,kind};
- const {missing}=await request<{missing:string[]}>('',{...scope,op:'missing',hashes:[...chunks.keys()]});
+ const {missing}=await request<{missing:string[]}>('',{...scope,op:'missing',hashes:[...chunks.keys()],sizes:Array.from(chunks.values(),v=>new Blob([v]).size)});
  if(!Array.isArray(missing)||missing.some(h=>!chunks.has(h)))throw new Error('Bulut javobi noto‘g‘ri.');
  let done=0;
  for(let i=0;i<missing.length;i+=3)await Promise.all(missing.slice(i,i+3).map(async hash=>{await request('',{...scope,op:'put',hash,data:chunks.get(hash)});progress?.('Bulut media: '+(++done)+'/'+missing.length);}));
@@ -35,3 +35,16 @@ export async function saveCloudStudioVideo(id:string,revision:number,blob:Blob,f
 }
 export async function loadCloudStudioVideo(id:string){const {manifest,value}=await load<string>(id,'mp4');if(typeof value!=='string'||!manifest.fileName||!manifest.sizeBytes)throw new Error('Bulut videosi noto‘g‘ri.');
  const parts:Uint8Array<ArrayBuffer>[]=[];for(let i=0;i<value.length;i+=32768)parts.push(Uint8Array.from(atob(value.slice(i,i+32768)),c=>c.charCodeAt(0)));const blob=new Blob(parts,{type:'video/mp4'});if(blob.size!==manifest.sizeBytes)throw new Error('MP4 hajmi mos kelmadi.');return {blob,fileName:manifest.fileName,revision:manifest.revision};}
+
+export async function compactCloudMedia(signal:AbortSignal,report:(s:string)=>void){
+ let bytes=0,parts=0;
+ for(let batch=0;batch<1000;batch++){
+  if(signal.aborted)throw new DOMException('Cancelled','AbortError');
+  const next=await request<{converted:number;saved:number;done:boolean}>('',{op:'compact'});
+  bytes+=next.saved;parts+=next.converted;
+  report((next.done?'Complete':'Optimizing')+' · '+parts+' chunks · '+(bytes/1048576).toFixed(2)+' MiB saved');
+  if(next.done)return;
+  if(!next.converted)throw Error('Storage changed. Try again.');
+ }
+ throw Error('Batch limit reached. Resume optimization.');
+}

@@ -2,6 +2,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {createHorrorTextAI} from '@/lib/horror2d/text-ai';
 import {generateHorrorPiperVoice} from '@/lib/horror2d/piper-voice';
+import {compactCloudMedia} from '@/lib/studio-media-cloud';
 import {aiApi} from '@/lib/api';
 import {BLACKOUT,DEMO,fromScript,previewIdea,chapterCount,generateSurvival,narration,planShots,words,type Timing,type Story} from '@/lib/pov-survival/story';
 import {renderSurvival} from '@/lib/pov-survival/render';
@@ -115,6 +116,9 @@ export default function PovSurvival(){
  <label className="block text-sm text-slate-300">FreeLLMAPI model<select className={field+' mt-1'} value={model} disabled={!!busy} onChange={e=>setModel(e.target.value)}>{[...new Set(['auto-select',model,...models])].map(m=><option key={m} value={m}>{m}</option>)}</select></label>
  <button className={button} disabled={!!busy} onClick={()=>void load()}>Load available models</button>{actual&&<p className="text-xs text-teal-300">Used: {actual}</p>}
  <div className="grid gap-2"><button className={primary} disabled={!!busy||!topic.trim()} onClick={()=>generate(false)}>Generate story + storyboard</button>{!completed&&story.outline.length>0&&<button className={button} disabled={!!busy||story.topic!==topic||story.minutes!==minutes} onClick={()=>generate(true)}>Resume saved chapters</button>}<button className={button} disabled={!!busy} onClick={()=>{if(!completed&&!window.confirm('Show demo? The saved draft remains in storage.'))return;touched.current=true;setConcept(false);setStory(DEMO);setTopic(DEMO.topic);setTime(0);setAudio(null);setPlaying(false);voice.current?.pause();}}>Preview generator train</button><button className={button} disabled={!!busy} onClick={()=>{if(!completed&&!window.confirm('Show demo? The saved draft remains in storage.'))return;touched.current=true;setConcept(false);setStory(BLACKOUT);setTopic(BLACKOUT.topic);setTime(0);setAudio(null);setPlaying(false);voice.current?.pause();}}>Preview city blackout</button></div>
+ <details><summary className="cursor-pointer text-sm text-teal-200">Cloud media storage</summary>
+ <p className="my-2 text-xs text-slate-400">Convert your encrypted cloud media to a smaller binary format. All projects and videos are preserved. You can stop and resume.</p>
+ <button className={button} disabled={!!busy} onClick={()=>void run('compact',async signal=>{setStatus('Checking storage…');await compactCloudMedia(signal,setStatus);})}>Optimize my cloud storage</button></details>
  <details><summary className="cursor-pointer text-sm text-teal-200">Import narration</summary>
  <p className="my-2 text-xs text-slate-400">English script. Separate scenes with blank lines. Optional [Day 1] labels are silent. Import replaces the current local draft.</p>
  <textarea aria-label="Narration script" className={field+' min-h-36'} value={draft} onChange={e=>setDraft(e.target.value)} disabled={!!busy}/>

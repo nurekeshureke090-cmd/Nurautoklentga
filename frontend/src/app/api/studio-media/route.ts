@@ -1,3 +1,5 @@
+import type {Binary} from 'mongodb';
+import {readMedia,storeMedia} from '@/server/cloud-backup/media-storage';
 import {createHash} from 'node:crypto';
 import {cloudOwner,sealCloudData,openCloudData} from '@/server/cloud-backup/security';
 import {sharedDatabase} from '@/server/cloud-backup/mongo';
@@ -10,7 +12,7 @@ const validId=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-(?:[0-
 const validHash=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
 type Kind='work'|'mp4';
 type Manifest={owner:string;id:string;kind:Kind;revision:number;groups:string[][];label:string;images:number;updatedAt:number;fileName?:string;sizeBytes?:number};
-type Chunk={owner:string;id:string;kind:Kind;hash:string;data:string;size:number;usedAt:Date};
+type Chunk={owner:string;id:string;kind:Kind;hash:string;data:string|Binary;size:number;usedAt:Date};
 function sameOrigin(req:Request){try{const a=new URL(req.headers.get('origin')??'');return ['http:','https:'].includes(a.protocol)&&a.host.toLowerCase()===req.headers.get('host')?.toLowerCase();}catch{return false;}}
 let init:Promise<unknown>|undefined;
 async function collections(){const db=await sharedDatabase(),manifests=db.collection<Manifest>('studio_media_manifests'),chunks=db.collection<Chunk>('studio_media_chunks');
@@ -28,30 +30,51 @@ export async function GET(req:Request){try{
  if(!manifest)return reply({error:'Bulut loyihasi topilmadi.'},404);
  const hash=q.get('hash');if(hash!==null){if(!validHash(hash)||!manifest.groups.some(g=>g.includes(hash)))return reply({error:'Media topilmadi.'},404);
  const chunk=await chunks.findOne({owner,id,kind,hash});if(!chunk)return reply({error:'Media bo‘lagi topilmadi.'},404);
- return reply({data:openCloudData(owner,chunk.data)});}
+ return reply({data:openCloudData(owner,readMedia(chunk.data))});}
  return reply({manifest});
  }catch(e){return error(e);}}
+const full=()=>reply({error:'Media uchun bulut limiti tugadi. Faylni qurilmangizga saqlang.'},507);
+async function fits(bytes:number){
+ const budget=Number(process.env.STUDIO_DB_LIMIT_MB || 480);
+ if(!Number.isFinite(budget)||budget<1)return false;
+ const stats=await (await sharedDatabase()).command({dbStats:1});
+ return stats.dataSize+stats.indexSize+bytes<budget*1024*1024;
+}
 export async function POST(req:Request){if(!sameOrigin(req))return reply({error:'So‘rov manbasi noto‘g‘ri.'},403);try{
  const owner=cloudOwner(req.headers.get('authorization')),declared=Number(req.headers.get('content-length')||0);
  if(declared>2_100_000)return reply({error:'So‘rov juda katta.'},413);
  const bytes=await req.arrayBuffer();if(bytes.byteLength>2_100_000)return reply({error:'So‘rov juda katta.'},413);
  let body:any;try{body=JSON.parse(Buffer.from(bytes).toString('utf8'));}catch{return reply({error:'Format noto‘g‘ri.'},400);}
+ if(body?.op==='compact'){
+  // Only the signed-in owner's media. Never remove a document or modify a manifest.
+  const chunks=(await sharedDatabase()).collection<Chunk>('studio_media_chunks');
+  const rows=await chunks.find({owner,data:{$type:'string'}}).limit(10).toArray();
+  let saved=0,converted=0;
+  for(const row of rows){
+   if(typeof row.data!=='string')continue;
+   const binary=storeMedia(row.data);
+   const plain=openCloudData(owner,readMedia(binary));
+   if(createHash('sha256').update(plain,'utf8').digest('hex')!==row.hash)throw Error('INVALID_MEDIA');
+   const change=await chunks.updateOne({_id:row._id,owner,hash:row.hash,data:row.data},{$set:{data:binary}},{writeConcern:{w:'majority'}});
+   if(change.modifiedCount){saved+=row.data.length-binary.length();converted++;}
+  }
+  return reply({converted,saved,done:rows.length<10});
+ }
  const {id,kind,op}=body??{};if(!validId(id)||(kind!=='work'&&kind!=='mp4'))return reply({error:'ID noto‘g‘ri.'},400);
  const {manifests,chunks}=await collections(),scope={owner,id,kind:kind as Kind};
  if(op==='missing'){const hashes=body.hashes;if(!Array.isArray(hashes)||hashes.length>STUDIO_MAX_CHUNKS||!hashes.every(validHash))return reply({error:'Media ro‘yxati noto‘g‘ri.'},400);
- const found=await chunks.find({...scope,hash:{$in:hashes}},{projection:{_id:0,hash:1}}).toArray();const have=new Set(found.map(x=>x.hash));if(have.size)await chunks.updateMany({...scope,hash:{$in:[...have]}},{$set:{usedAt:new Date()}});return reply({missing:hashes.filter(h=>!have.has(h))});}
+ const found=await chunks.find({...scope,hash:{$in:hashes}},{projection:{_id:0,hash:1}}).toArray();const have=new Set(found.map(x=>x.hash));const missing=hashes.filter(h=>!have.has(h));
+ if(missing.length&&Array.isArray(body.sizes)&&body.sizes.length===hashes.length&&body.sizes.every((n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>0)){
+  const required=hashes.reduce((n:number,h:string,i:number)=>n+(have.has(h)?0:body.sizes[i]+1024),0);
+  if(!(await fits(required)))return full();
+ }
+ if(have.size)await chunks.updateMany({...scope,hash:{$in:[...have]}},{$set:{usedAt:new Date()}});return reply({missing:hashes.filter(h=>!have.has(h))});}
  if(op==='put'){const {hash,data}=body;
  if(!validHash(hash)||typeof data!=='string'||!data.length||data.length>STUDIO_CHUNK_SIZE||createHash('sha256').update(data,'utf8').digest('hex')!==hash)return reply({error:'Media bo‘lagi noto‘g‘ri.'},400);
- // Reserve headroom for authentication on the 512 MiB shared Atlas tier.
- const budget=Number(process.env.STUDIO_DB_LIMIT_MB || 512);
- if(Number.isFinite(budget)&&budget>0){
-   const stats=await (await sharedDatabase()).command({dbStats:1});
-   if(stats.dataSize+stats.indexSize+Math.ceil(data.length*1.34)>(budget-16)*1024*1024)
-     return reply({error:'Media uchun bulut limiti tugadi. Faylni qurilmangizga saqlang.'},507);
- }
  const old=await chunks.findOne({...scope,hash},{projection:{_id:1}});
  if(!old && await chunks.countDocuments(scope)>=STUDIO_MAX_CHUNKS*2)return reply({error:'Bulut media hajmi chegarasiga yetdi.'},413);
- await chunks.updateOne({...scope,hash},{$setOnInsert:{...scope,hash,data:sealCloudData(owner,data),size:Buffer.byteLength(data,'utf8')},$set:{usedAt:new Date()}},{upsert:true});return reply({ok:true});}
+ if(!old && !(await fits(Buffer.byteLength(data,'utf8')+1024)))return full();
+ await chunks.updateOne({...scope,hash},{$setOnInsert:{...scope,hash,data:storeMedia(sealCloudData(owner,data)),size:Buffer.byteLength(data,'utf8')},$set:{usedAt:new Date()}},{upsert:true});return reply({ok:true});}
  if(op==='commit'){const {groups,revision,label,images,fileName,sizeBytes}=body;
  if(!Array.isArray(groups)||!groups.length||groups.length>STUDIO_MAX_CHUNKS||groups.some(g=>!Array.isArray(g)||!g.length||g.length>STUDIO_MAX_CHUNKS||!g.every(validHash))||groups.flat().length>STUDIO_MAX_CHUNKS||!Number.isSafeInteger(revision)||revision<1||typeof label!=='string'||label.length>500||!Number.isSafeInteger(images)||images<0||images>1000)return reply({error:'Loyiha formati noto‘g‘ri.'},400);
  if(kind==='mp4'&&(typeof fileName!=='string'||!/^.{1,140}\.mp4$/i.test(fileName)||!Number.isSafeInteger(sizeBytes)||sizeBytes<1))return reply({error:'Video formati noto‘g‘ri.'},400);
