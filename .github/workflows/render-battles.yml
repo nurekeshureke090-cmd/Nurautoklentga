@@ -1,0 +1,53 @@
+name: Blender Battle Render
+
+on:
+  workflow_dispatch:
+    inputs:
+      frames:
+        description: 'Frame soni (24fps, 240=10s)'
+        required: false
+        default: '240'
+      resolution:
+        description: 'Balandlik (720 yoki 1080)'
+        required: false
+        default: '720'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Blender & FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y blender ffmpeg
+          blender --version
+
+      - name: Render frames
+        run: |
+          mkdir -p /tmp/frames
+          blender -b -P frontend/battles/alesia_scene.py -- \
+            --frames ${{ github.event.inputs.frames || '240' }} \
+            --output /tmp/frames/frame_ \
+            --resolution ${{ github.event.inputs.resolution || '720' }}
+
+      - name: Compile MP4
+        run: |
+          ffmpeg -y -framerate 24 \
+            -i /tmp/frames/frame_%04d.png \
+            -c:v libx264 -preset slow -crf 18 \
+            -pix_fmt yuv420p \
+            -vf "scale=1280:720" \
+            frontend/public/battles/alesia-blender.mp4
+          ls -lh frontend/public/battles/alesia-blender.mp4
+
+      - name: Upload video artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alesia-battle-video
+          path: frontend/public/battles/alesia-blender.mp4
+          retention-days: 30
