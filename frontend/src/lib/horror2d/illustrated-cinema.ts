@@ -1,12 +1,13 @@
 'use client';
+import {drawCodeAnimation,validCode,shotCode,locations,actions,type ShotCode} from './code-animation';
 import {AudioBufferSource,CanvasSource,Mp4OutputFormat,Output,StreamTarget,canEncodeAudio} from 'mediabunny';
 export type Motion='push'|'pull'|'left'|'right'|'handheld';
 export type Weather='rain'|'dust'|'none';
-export type ArtShot={id:string;prompt:string;motion:Motion;weather:Weather;focus:[number,number];atlas?:string;tile?:number;animation?:{cols:number;rows:number;frames:number;fps:number;delay:number;loops?:number}};
+export type ArtShot={id:string;prompt:string;motion:Motion;weather:Weather;focus:[number,number];code?:ShotCode;atlas?:string;tile?:number;animation?:{cols:number;rows:number;frames:number;fps:number;delay:number;loops?:number}};
 export type ArtBeat={id:string;text:string;shots:ArtShot[]};
 export type Film={title:string;cast:string;beats:ArtBeat[]};
 export type Source=HTMLImageElement|HTMLVideoElement;
-export type Cut={shot:ArtShot;start:number;end:number;image:Source};
+export type Cut={shot:ArtShot;start:number;end:number;image?:Source};
 const motions:Motion[]=['push','pull','left','right','handheld'];
 const weathers:Weather[]=['rain','dust','none'];
 export const style='Original professional 2D hand-illustrated adult animated horror film. Natural human anatomy and nuanced expression, thin ink outlines, controlled cel shadows, muted slate/ochre colour, believable perspective, cinematic foreground and background, 16:9, no captions, no logos, no photorealism, no geometric stick figures. Consistent character design and clothes.';
@@ -19,14 +20,14 @@ export function validateFilm(raw:unknown,minutes:number):Film{
   words+=b.text.trim().split(/\s+/).length;
   return {id:'b'+i,text:b.text.trim(),shots:b.shots.map((s,j)=>{
    if(!s||typeof s.prompt!=='string'||s.prompt.trim().length<20||s.prompt.length>2000)throw Error('Kadr tavsifi noto‘g‘ri.');
-   return {id:'s'+n++,prompt:s.prompt.trim(),motion:motions.includes(s.motion)?s.motion:motions[(i+j)%motions.length]!,weather:weathers.includes(s.weather)?s.weather:'none',focus:[.5,.5] as [number,number]};
+   return {id:'s'+n++,prompt:s.prompt.trim(),code:validCode(s.code),motion:motions.includes(s.motion)?s.motion:motions[(i+j)%motions.length]!,weather:weathers.includes(s.weather)?s.weather:'none',focus:[.5,.5] as [number,number]};
   })};
  });
  if(words<minutes*75||words>minutes*175)throw Error('Ssenariy uzunligi talabga mos emas. Mavjud ish almashtirilmadi.');
  return {title:r.title.slice(0,160),cast:r.cast.slice(0,1800),beats};
 }
 export function filmPrompt(topic:string,minutes:number){
- return `You are a professional original horror short-film writer and storyboard director. Topic: ${JSON.stringify(topic)}. English first-person narration for ${minutes} minutes, roughly ${minutes*110} words. Write unsettling concrete hook in first 2 sentences, a believable protagonist, escalating clues, dramatic silence, a consequential twist. No filler repetitions. Divide into ${Math.max(3,Math.ceil(minutes*2.4))} narration paragraphs. For each paragraph write 2-3 distinct cinematic images, in chronological spoken order, specific props and body actions, different camera perspective (wide, close profile, overhead, reverse, object detail). Describe repeatable cast and wardrobe once and keep identical; never imitate an existing copyrighted character. All shots original, no graphic violence. Each shot prompt must name setting, characters, pose, light, framing, relevant action. Return ONLY a JSON object {"title":"...", "cast":"consistent adult appearance and clothing...", "beats":[{"text":"spoken paragraph only","shots":[{"prompt":"detailed unique shot","motion":"push|pull|left|right|handheld","weather":"rain|dust|none"}]}]}. Use one allowed value for each motion/weather. Never describe rain in an indoor shot unless through visible glass. `;
+ return `Write an original professional English horror story for ${minutes} minutes, about ${minutes*110} words, topic ${JSON.stringify(topic)}. Hook immediately, suspense and a twist; no copied characters. Divide into ${Math.max(3,Math.ceil(minutes*2.4))} chronological narration beats with 2-3 distinct shots each. This is for a CODE-DRAWN 2D animation engine, NOT image or video generation. Each shot must specify a motion and weather, and a supported animated location, action, framing, facing direction and fear. Use diverse scene compositions and actions matching the narration. The engine supports these locations: ${locations.join(', ')}; actions: ${actions.join(', ')}. Use 'none' for establishing shots, use 'detail' only for radio, tape, logbook, key. Return ONLY JSON {"title":"..","cast":"original recurring adult female protagonist in muted green coat, dark hair and burgundy scarf","beats":[{"text":"spoken narration","shots":[{"prompt":"specific action and setting","motion":"push|pull|left|right|handheld","weather":"rain|dust|none","code":{"location":"office","action":"listen","framing":"wide|medium|close|detail","side":1,"fear":0.4}}]}]}. Choose one supported value for each field, side 1 or -1, fear 0 to 1. No image/video requests or URLs.`;
 }
 export async function loadArt(src:string):Promise<HTMLImageElement>{return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>rej(Error('Rasm ochilmadi.'));i.src=src;});}
 export async function loadMotion(src:string):Promise<HTMLVideoElement>{return new Promise((resolve,reject)=>{const v=document.createElement('video');v.muted=true;v.preload='auto';v.playsInline=true;const timer=setTimeout(()=>reject(Error('Video kadr yuklanmadi.')),20000);v.onloadeddata=()=>{clearTimeout(timer);if(!Number.isFinite(v.duration)||v.duration<=0)reject(Error('Video davomiyligi noto‘g‘ri.'));else resolve(v);};v.onerror=()=>{clearTimeout(timer);reject(Error('Video kadr ochilmadi.'));};v.src=src;});}
@@ -39,16 +40,16 @@ export async function seekMotion(cuts:Cut[],t:number,signal?:AbortSignal,wait=tr
  if(!wait){v.currentTime=target;return;}
  await new Promise<void>((resolve,reject)=>{const done=(e?:Error)=>{clearTimeout(timer);v.removeEventListener('seeked',ok);signal?.removeEventListener('abort',abort);e?reject(e):resolve();};const ok=()=>done();const abort=()=>done(new DOMException('Cancelled','AbortError'));const timer=setTimeout(()=>done(Error('Video kadr vaqti ochilmadi.')),8000);v.addEventListener('seeked',ok,{once:true});signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted){abort();return;}v.currentTime=target;});
 }
-export function timeline(film:Film,images:Record<string,Source>,durations:number[]):Cut[]{
+export function timeline(film:Film,images:Record<string,Source>,durations:number[],coded=false):Cut[]{
  if(durations.length!==film.beats.length||durations.some(d=>!Number.isFinite(d)||d<=0))throw Error('Ovoz va kadrlar vaqti mos emas.');
  let t=0;const cuts:Cut[]=[];
- film.beats.forEach((b,i)=>{const end=t+durations[i]!;b.shots.forEach((shot,j)=>{const image=images[shot.id];if(!image)throw Error('Kadr yetishmayapti: '+shot.id);cuts.push({shot,image,start:t+(end-t)*j/b.shots.length,end:t+(end-t)*(j+1)/b.shots.length});});t=end;});return cuts;
+ film.beats.forEach((b,i)=>{const end=t+durations[i]!;b.shots.forEach((shot,j)=>{const image=images[shot.id];if(!image&&!coded)throw Error('Kadr yetishmayapti: '+shot.id);cuts.push({shot:coded?{...shot,code:shotCode(shot,cuts.length),atlas:undefined,tile:undefined,animation:undefined}:shot,image:coded?undefined:image,start:t+(end-t)*j/b.shots.length,end:t+(end-t)*(j+1)/b.shots.length});});t=end;});return cuts;
 }
 const clamp=(x:number,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const rand=(n:number)=>{const x=Math.sin(n*127.1+7.7)*43758.5453;return x-Math.floor(x);};
 export function drawCinema(ctx:CanvasRenderingContext2D,cuts:Cut[],time:number,w:number,h:number){
  const cut=cuts.find(c=>time>=c.start&&time<c.end)||cuts.at(-1);ctx.fillStyle='#080b0f';ctx.fillRect(0,0,w,h);if(!cut)return;
- const {shot,image}=cut,p=clamp((time-cut.start)/(cut.end-cut.start)),smooth=.5-.5*Math.cos(p*Math.PI);
+ const {shot,image}=cut;if(!image){drawCodeAnimation(ctx,shot,cuts.indexOf(cut),time-cut.start,cut.end-cut.start,w,h);const fade=Math.min(1,time/.45,Math.max(0,(cuts.at(-1)!.end-time)/.8));if(fade<1){ctx.fillStyle='rgba(0,0,0,'+(1-fade)+')';ctx.fillRect(0,0,w,h);}return;}const p=clamp((time-cut.start)/(cut.end-cut.start)),smooth=.5-.5*Math.cos(p*Math.PI);
  let sx=0,sy=0,sw=image instanceof HTMLVideoElement?image.videoWidth:image.naturalWidth,sh=image instanceof HTMLVideoElement?image.videoHeight:image.naturalHeight;if(!sw||!sh)return;
  if(!(image instanceof HTMLVideoElement)&&shot.animation){const a=shot.animation,elapsed=Math.max(0,Math.floor((time-cut.start-a.delay)*a.fps)),index=elapsed>=a.frames*(a.loops??1)?a.frames-1:elapsed%a.frames;sw/=a.cols;sh/=a.rows;sx=index%a.cols*sw+2;sy=Math.floor(index/a.cols)*sh+2;sw-=4;sh-=4;}
  else if(!(image instanceof HTMLVideoElement)&&shot.tile!==undefined){sw/=2;sh/=2;sx=(shot.tile%2)*sw+3;sy=Math.floor(shot.tile/2)*sh+3;sw-=6;sh-=6;}
