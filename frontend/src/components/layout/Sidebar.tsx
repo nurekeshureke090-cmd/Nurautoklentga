@@ -90,6 +90,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
         { href: '/dashboard/alien-dance', label: 'Alien Dance', icon: PartyPopper },
         { href: '/dashboard/roblox', label: 'Roblox avto-montaj', icon: Gamepad2 },
         { href: '/dashboard/horror', label: "Qo'rqinchli 2D studiya", icon: Ghost },
+        { href: '/dashboard/battles', label: '3D Historical Battles', icon: Map },
         { href: '/dashboard/pov-survival', label: 'POV Survival Studio', icon: Radar },
       ],
     },

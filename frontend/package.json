@@ -3,8 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "render:battles": "bash battles/cloud.sh",
     "dev": "next dev -p 3000",
-    "build": "node scripts/package-extension.mjs && node scripts/build-backend.mjs && node scripts/install-history-assets.mjs --optional && next build",
+    "build": "node scripts/package-extension.mjs && node scripts/build-backend.mjs && node scripts/install-history-assets.mjs --optional && npm run render:battles && next build",
     "start": "next start -p 3000",
     "lint": "next lint",
     "type-check": "tsc --noEmit",
