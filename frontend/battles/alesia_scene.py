@@ -77,8 +77,14 @@ sun.name = "Sun"
 sun.data.energy = 5.0
 sun.data.color = (1.0, 0.95, 0.85)
 sun.rotation_euler = (math.radians(45), 0, math.radians(-30))
-sun.data.use_shadow = True
-sun.data.shadow_softness_factor = 0.5
+try:
+    sun.data.use_shadow = True
+except AttributeError:
+    pass
+try:
+    sun.data.shadow_softness_factor = 0.5
+except AttributeError:
+    pass
 
 # Ambient fill
 bpy.ops.object.light_add(type='SUN', location=(0, 0, 30))
@@ -87,7 +93,10 @@ fill.name = "FillLight"
 fill.data.energy = 0.8
 fill.data.color = (0.7, 0.85, 1.0)   # ko'kimtir fill
 fill.rotation_euler = (math.radians(60), 0, math.radians(150))
-fill.data.use_shadow = False
+try:
+    fill.data.use_shadow = False
+except AttributeError:
+    pass
 
 # ─── Materiallar ─────────────────────────────────────────────────────────────
 
@@ -199,8 +208,14 @@ def build_terrain():
     terrain.data.materials.append(M["grass"])
 
     # Soya
+    try:
     terrain.cycles.is_shadow_catcher = False
+except AttributeError:
+    pass
+    try:
     terrain.hide_render = False
+except AttributeError:
+    pass
     return terrain
 
 # ─── Wall (Alesia circular rampart) ──────────────────────────────────────────
