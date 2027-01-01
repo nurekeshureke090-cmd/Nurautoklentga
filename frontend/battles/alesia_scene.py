@@ -207,15 +207,14 @@ def build_terrain():
     terrain.data.materials.clear()
     terrain.data.materials.append(M["grass"])
 
-    # Soya
     try:
-    terrain.cycles.is_shadow_catcher = False
-except AttributeError:
-    pass
+        terrain.cycles.is_shadow_catcher = False
+    except AttributeError:
+        pass
     try:
-    terrain.hide_render = False
-except AttributeError:
-    pass
+        terrain.hide_render = False
+    except AttributeError:
+        pass
     return terrain
 
 # ─── Wall (Alesia circular rampart) ──────────────────────────────────────────
