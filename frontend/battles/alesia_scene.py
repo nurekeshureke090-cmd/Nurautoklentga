@@ -48,16 +48,19 @@ scene.render.filepath = args.output
 
 # EEVEE sifat sozlamalari
 eevee = scene.eevee
-eevee.taa_render_samples = 64
-eevee.use_bloom = True
-eevee.bloom_intensity = 0.05
-eevee.use_ssr = True          # Screen Space Reflections
-eevee.use_gtao = True         # Ambient Occlusion
-eevee.gtao_distance = 0.2
-try:
-    eevee.use_shadow_jittered_viewport = True
-except AttributeError:
-    pass  # older Blender
+for _attr, _val in [
+    ('taa_render_samples', 64),
+    ('use_bloom', True),
+    ('bloom_intensity', 0.05),
+    ('use_ssr', True),
+    ('use_gtao', True),
+    ('gtao_distance', 0.2),
+    ('use_shadow_jittered_viewport', True),
+]:
+    try:
+        setattr(eevee, _attr, _val)
+    except AttributeError:
+        pass
 
 # ─── World/Sky ────────────────────────────────────────────────────────────────
 world = bpy.data.worlds.new("Sky")
