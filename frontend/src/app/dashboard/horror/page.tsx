@@ -251,7 +251,7 @@ export default function HorrorPage() {
   const ready = project.shots.length > 0 && !project.shotsAudioStale;
 
   return <div className="mx-auto max-w-5xl space-y-6 pb-16">
-    <header><Link href="/dashboard/horror/cinematic" className="mb-3 inline-block rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-600">Illustrated Horror Cinema — yangi neyron ovoz va 2D tasvirlar →</Link>
+    <header><Link href="/dashboard/horror/cinematic" className="mb-3 inline-block rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-600">Horror Story Studio V2 — kodli animatsiya va Shorts →</Link>
       <h1 className="flex items-center gap-2 text-2xl font-extrabold text-white"><Ghost /> Qo‘rqinchli 2D studiya</h1>
       <p className="mt-1 text-sm text-gray-400">Videolar kod bilan chiziladi: 2D qo‘g‘irchoq animatsiya, AI rasmlardan slayd-shou emas. Monetizatsiya uchun xavfsiz, hech qanday suv belgisi yo‘q. Hammasi brauzeringizda bajariladi.</p>
     </header>
@@ -365,4 +365,5 @@ export default function HorrorPage() {
     </section>}
   </div>;
 }
+
 
