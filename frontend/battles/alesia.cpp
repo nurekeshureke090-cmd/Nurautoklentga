@@ -15,7 +15,7 @@ float dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 V cross(V a,V b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 V unit(V a){return a*(1/sqrtf(.0000001f+dot(a,a)));}
 float sat(float a){return clamp(a,0.f,1.f);}
-float hash(unsigned n){n=(n^61)^(n>>16);n*=9;n^=n>>4;n*=0x27d4eb2d;n^=n>>15;return (n&65535)/65535.f;}
+float unitNoise(unsigned n){n=(n^61)^(n>>16);n*=9;n^=n>>4;n*=0x27d4eb2d;n^=n>>15;return (n&65535)/65535.f;}
 V mix(V a,V b,float t){return a+(b-a)*sat(t);}
 V col(int c){return {float(c>>16),float(c>>8&255),float(c&255)};}
 V up={0,1,0},X={1,0,0},Z={0,0,1},eye,R,U,F,haze,sun;
@@ -70,21 +70,21 @@ void flag(V a,float size,int k){
  }}
 void terrain(){
  for(int j=-210;j<210;j+=3)for(int i=-210;i<210;i+=3){
- auto point=[](int x,int z){int n=(x+250)*700+z;return g(x+hash(n)-.5f,z+hash(n+7)-.5f);};
+ auto point=[](int x,int z){int n=(x+250)*700+z;return g(x+unitNoise(n)-.5f,z+unitNoise(n+7)-.5f);};
  V a=point(i,j),b=point(i+3,j),c=point(i+3,j+3),d=point(i,j+3);
  if(dot(a-eye,F)<-5)continue;
- if(fabsf(dot(a-eye,R))>dot(a-eye,F)*.83f+9)continue;float h=hash((i+215)*456+j);
+ if(fabsf(dot(a-eye,R))>dot(a-eye,F)*.83f+9)continue;float h=unitNoise((i+215)*456+j);
  V k=mix(col(0x686638),col(0xc5a461),.5f+.28f*sinf(i*.16f+j*.086f)+h*.29f);
  if(a.y>1&&a.y<10&&i*i+j*j<950)k=col(0x92816a)*(.76f+.3f*h);
  face(a,d,c,c,k);face(a,c,b,b,k*(.91f+h*.13f));
  if(i*i+j*j>9900&&h>.68&&i*i+j*j<24000){
- float w=.75f+hash(i+300*j)*1.65f;
+ float w=.75f+unitNoise(i+300*j)*1.65f;
  V p=a+up*(w*2.4f);
  for(int t=0;t<5;t++)face(a+radial(t*1.25664)*w,a+radial((t+1)*1.25664)*w,p,p,col(0x334837)*(.8f+h*.4f));}
  }
  for(int i=0;i<110;i++){
  V v=radial(i*2.4f)*(sqrtf(i)*1.55f);v=g(v.x,v.z);
- float h=.7f+hash(i)*1.6f;
+ float h=.7f+unitNoise(i)*1.6f;
  cube(v+up*(h*.5),.95,h*.5,1.2,0xe3c193);
  box(v+up*h,X*1.13,up*.18,Z*1.42,col(0x994429));
  }
@@ -95,7 +95,7 @@ void wall(float radius,int count,float progress){
  float a=i*6.283185f/count;V f=radial(a),x=cross(up,f),p=f*radius;p=g(p.x,p.z);
  float width=3.18f*radius/count;
  box(p+up*.97,x*width,up*1.45,f*.25,col(i%2?0x925833:0x7e4a2c));
- for(int j=-1;j<2;j++)box(p+x*(j*width*.68)+up*1.39,x*(width*.28),up*(1.27f+.15f*hash(i+j)),f*.31,col(0xac7446));
+ for(int j=-1;j<2;j++)box(p+x*(j*width*.68)+up*1.39,x*(width*.28),up*(1.27f+.15f*unitNoise(i+j)),f*.31,col(0xac7446));
  if(i%12==0){
  for(int j:{-1,1})for(int k:{-1,1})box(p+x*(1.17*j)+f*(1.17*k)+up*2.5,x*.15,up*2.8,f*.15,col(0x593420));
  for(float y:{3.7f,4.6f,5.05f})box(p+up*y,x*1.6,up*.19,f*1.6,col(0x965833));
@@ -106,8 +106,8 @@ void wall(float radius,int count,float progress){
 void man(V p,float angle,int id,bool rome,bool horse=false,float speed=1){
  V f=radial(angle),x=cross(up,f);
  float dist=dot(p-eye,F);if(dist<2.0f||fabsf(dot(p-eye,R))>dist*.91f+3)return;
- float phase=hash(id)*6.28f+T*speed*9,leg=sinf(phase)*.32f*speed;
- V red=col(rome?0xcd2217:0x187080)*(.8f+hash(id+33)*.43f);
+ float phase=unitNoise(id)*6.28f+T*speed*9,leg=sinf(phase)*.32f*speed;
+ V red=col(rome?0xcd2217:0x187080)*(.8f+unitNoise(id+33)*.43f);
  V metal=col(rome?0xe7b361:0xb7c4bf);
  face(p-x*.32,p+x*.32,p+x*.24+X*.83-Z*.45,p-x*.24+X*.83-Z*.45,col(0x443023));
  if(horse){
@@ -144,9 +144,9 @@ void action(){
  }
  if(s==0||s>=4&&s<=10){
  for(int i=0;i<840;i++){
- float a=(i%60-30)*.015f+.004f*hash(i),r=58+i/60*1.25f+hash(i);
+ float a=(i%60-30)*.015f+.004f*unitNoise(i),r=58+i/60*1.25f+unitNoise(i);
  if(s==4)r+=16-14*u;if(s==0||s==6)r+=6*(1-u);
- if(s==10)r+=u*(9+hash(i)*8);
+ if(s==10)r+=u*(9+unitNoise(i)*8);
  V p=radial(a)*r;
  man(g(p.x,p.z),a+(s==10?0:3.14159f),i+500,false,false,s==5?.16:1);
  }}
@@ -156,7 +156,7 @@ void action(){
  }
  if(s==0||s==6||s==7||s==9){
  for(int i=0;i<360;i++){
- float t=fmodf(hash(i)+T*.68f,1.f),x=(hash(i+40)-.5f)*65;
+ float t=fmodf(unitNoise(i)+T*.68f,1.f),x=(unitNoise(i+40)-.5f)*65;
  V a={x,2+34*t*(1-t),49+28*t};rod(a,a+V{0,1.3f-2.6f*t,1},.029,0x251818);
  }}
 }
