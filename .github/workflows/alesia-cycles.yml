@@ -1,0 +1,76 @@
+name: Alesia Cycles
+on:
+  workflow_dispatch:
+    inputs:
+      frames:
+        description: 'Frames at 24fps (24 = 1 second, 1440 = full film)'
+        required: true
+        default: '24'
+      profile:
+        type: choice
+        description: 'Native resolution and samples per frame (normal / close-up)'
+        options:
+          - studio
+          - master
+        default: studio
+permissions:
+  contents: read
+env:
+  COUNT: ${{ inputs.frames }}
+  ALESIA_PROFILE: ${{ inputs.profile }}
+  ALESIA_FPS: '24'
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      batches: ${{ steps.split.outputs.batches }}
+    steps:
+      - id: split
+        shell: bash
+        run: |
+          [[ "$COUNT" =~ ^[1-9][0-9]{0,3}$ && "$COUNT" -le 1440 ]]
+          [[ "$ALESIA_PROFILE" == studio || "$ALESIA_PROFILE" == master ]]
+          echo "batches=$(python -c 'import os,json; print(json.dumps(list(range(0,int(os.environ["COUNT"]),48))))')" >> "$GITHUB_OUTPUT"
+  render:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        offset: ${{ fromJSON(needs.plan.outputs.batches) }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y blender ffmpeg
+      - name: Render native frames
+        working-directory: frontend/battles
+        env:
+          START: ${{ matrix.offset }}
+        run: bash cycles-cut.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cut-${{ matrix.offset }}
+          path: frontend/battles/cut-*.mp4
+          if-no-files-found: error
+          retention-days: 3
+  assemble:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: cut-*
+          merge-multiple: true
+          path: frontend/battles
+      - name: Attach narration and check every frame
+        working-directory: frontend/battles
+        run: bash cycles-assemble.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alesia-${{ inputs.profile }}
+          path: frontend/battles/alesia-cycles.mp4
+          if-no-files-found: error
+          retention-days: 30

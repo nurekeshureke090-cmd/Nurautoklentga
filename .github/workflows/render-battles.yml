@@ -28,14 +28,19 @@ jobs:
           blender --version
 
       - name: Render frames
+        env:
+          FRAMES: ${{ inputs.frames }}
+          HEIGHT: ${{ inputs.resolution }}
         run: |
           mkdir -p /tmp/frames
-          blender --version
+          [[ "$FRAMES" =~ ^[1-9][0-9]{0,3}$ && "$FRAMES" -le 1440 ]]
+          [[ "$HEIGHT" == 720 || "$HEIGHT" == 1080 ]]
+          mkdir -p frontend/public/battles
           # xvfb-run provides a virtual display for EEVEE/OpenGL
-          xvfb-run -a blender -b -P frontend/battles/alesia_scene.py -- \
-            --frames ${{ github.event.inputs.frames || '48' }} \
+          xvfb-run -a blender -b --python-exit-code 1 -P frontend/battles/alesia_scene.py -- \
+            --frames "$FRAMES" \
             --output /tmp/frames/frame_ \
-            --resolution ${{ github.event.inputs.resolution || '720' }} 2>&1 | tail -50
+            --resolution "$HEIGHT" 2>&1 | tail -50
           ls /tmp/frames/ | head -5 || echo "No frames generated"
 
       - name: Compile MP4
@@ -44,7 +49,6 @@ jobs:
             -i /tmp/frames/frame_%04d.png \
             -c:v libx264 -preset slow -crf 18 \
             -pix_fmt yuv420p \
-            -vf "scale=1280:720" \
             frontend/public/battles/alesia-blender.mp4
           ls -lh frontend/public/battles/alesia-blender.mp4
 
