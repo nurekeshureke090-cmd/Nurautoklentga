@@ -35,7 +35,11 @@ scene.frame_end = args.frames
 scene.render.fps = 24
 
 # ─── Render Settings (EEVEE - fast, no GPU needed) ───────────────────────────
-scene.render.engine = 'BLENDER_EEVEE_NEXT'
+# EEVEE_NEXT = Blender 4.x, eski versiya uchun BLENDER_EEVEE
+try:
+    scene.render.engine = 'BLENDER_EEVEE_NEXT'
+except TypeError:
+    scene.render.engine = 'BLENDER_EEVEE'
 scene.render.resolution_x = int(args.resolution * 16 / 9)
 scene.render.resolution_y = args.resolution
 scene.render.resolution_percentage = 100
@@ -50,7 +54,10 @@ eevee.bloom_intensity = 0.05
 eevee.use_ssr = True          # Screen Space Reflections
 eevee.use_gtao = True         # Ambient Occlusion
 eevee.gtao_distance = 0.2
-eevee.use_shadow_jittered_viewport = True
+try:
+    eevee.use_shadow_jittered_viewport = True
+except AttributeError:
+    pass  # older Blender
 
 # ─── World/Sky ────────────────────────────────────────────────────────────────
 world = bpy.data.worlds.new("Sky")
@@ -91,11 +98,23 @@ def make_material(name, color, roughness=0.8, metalness=0.0, specular=0.5):
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Roughness"].default_value = roughness
     bsdf.inputs["Metallic"].default_value = metalness
-    bsdf.inputs["Specular IOR Level"].default_value = specular
+    try:
+        bsdf.inputs["Specular IOR Level"].default_value = specular
+    except KeyError:
+        try:
+            bsdf.inputs["Specular"].default_value = specular
+        except KeyError:
+            pass
     # Teri uchun subsurface scattering
     if "skin" in name.lower():
-        bsdf.inputs["Subsurface Weight"].default_value = 0.15
-        bsdf.inputs["Subsurface Radius"].default_value = (1.0, 0.2, 0.1)
+        try:
+            bsdf.inputs["Subsurface Weight"].default_value = 0.15
+            bsdf.inputs["Subsurface Radius"].default_value = (1.0, 0.2, 0.1)
+        except KeyError:
+            try:
+                bsdf.inputs["Subsurface"].default_value = 0.15
+            except KeyError:
+                pass
     out = mat.node_tree.nodes.new("ShaderNodeOutputMaterial")
     mat.node_tree.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
     return mat

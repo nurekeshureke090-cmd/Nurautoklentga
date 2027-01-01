@@ -30,10 +30,12 @@ jobs:
       - name: Render frames
         run: |
           mkdir -p /tmp/frames
+          blender --version
           blender -b -P frontend/battles/alesia_scene.py -- \
-            --frames ${{ github.event.inputs.frames || '240' }} \
+            --frames ${{ github.event.inputs.frames || '48' }} \
             --output /tmp/frames/frame_ \
-            --resolution ${{ github.event.inputs.resolution || '720' }}
+            --resolution ${{ github.event.inputs.resolution || '720' }} 2>&1 | tail -50
+          ls /tmp/frames/ | head -5
 
       - name: Compile MP4
         run: |
