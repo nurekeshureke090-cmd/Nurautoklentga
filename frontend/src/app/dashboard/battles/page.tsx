@@ -4,11 +4,9 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { Download, Play, Swords, Film } from 'lucide-react';
 
 const chapters: [number, string][] = [
-  [0,'Qamal'],[68,'Alesia'],[118,'Ichki devor'],[178,'Tashqi devor'],
-  [220,'Yordam kuchlari'],[276,'Yuliy Sezar'],[321,'Legionlar'],[360,'Shimoliy yonbag\'ir'],
-  [400,'Yaqin jang'],[432,'Zaxira qo\'shin'],[474,'Otliqlar'],[516,'Qanotdan hujum'],
-  [561,'Qarshi zarba'],[604,'Chekinish'],[641,'Qamal yakuni'],[675,'Taslim bo\'lish'],
-];
+  'Qamal','Alesia','Ichki devor','Tashqi devor','Yordam kuchlari','Saflar',
+  'Yaqin jang','Hujum','Otliqlar','Qanotdan hujum','Chekinish','Qamal yakuni'
+].map((label,i): [number,string] => [i*120,label]);
 
 export default function Battles() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -19,7 +17,7 @@ export default function Battles() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [frame, setFrame] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [exportProgress, setExportProgress] = useState<number | null>(null);
+  
 
   // Total frames: 1440 (60s × 24fps)
   const TOTAL_FRAMES = 1440;
@@ -36,6 +34,7 @@ export default function Battles() {
   useEffect(() => {
     if (!canvasRef.current) return;
     let alive = true;
+    let cleanup: (() => void) | undefined;
 
     import('@/lib/alesia-threejs').then(({ BattleScene }) => {
       if (!alive || !canvasRef.current) return;
@@ -48,14 +47,15 @@ export default function Battles() {
       const onResize = () => {
         const w = canvas.clientWidth;
         const h = canvas.clientHeight;
-        scene.resize(w, h);
+        if(w && h){ scene.resize(w, h); scene.goToFrame(frameRef.current); }
       };
       window.addEventListener('resize', onResize);
-      return () => window.removeEventListener('resize', onResize);
+      cleanup = () => window.removeEventListener('resize', onResize);
     });
 
     return () => {
       alive = false;
+      cleanup?.();
       sceneRef.current?.dispose();
       sceneRef.current = null;
     };
@@ -71,8 +71,9 @@ export default function Battles() {
     const loop = (now: number) => {
       rafRef.current = requestAnimationFrame(loop);
       if (now - last < 1000 / FPS) return;
-      last = now;
-      frameRef.current = (frameRef.current + 1) % TOTAL_FRAMES;
+      const elapsed = Math.floor((now - last) * FPS / 1000);
+      last += elapsed * 1000 / FPS;
+      frameRef.current = (frameRef.current + elapsed) % TOTAL_FRAMES;
       const f = frameRef.current;
       sceneRef.current?.goToFrame(f);
       setFrame(f);
@@ -85,6 +86,7 @@ export default function Battles() {
   // Export current frame as PNG (simple screenshot)
   const exportFrame = useCallback(() => {
     if (!canvasRef.current) return;
+    sceneRef.current?.goToFrame(frameRef.current);
     const link = document.createElement('a');
     link.download = `alesia-frame-${frameRef.current}.png`;
     link.href = canvasRef.current.toDataURL('image/png');

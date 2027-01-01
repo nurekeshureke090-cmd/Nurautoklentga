@@ -2,8 +2,7 @@
  * alesia-threejs.ts
  *
  * Sof matematik C++ renderer (alesia.cpp) ning Three.js/WebGL versiyasi.
- * Bir xil kamera pozitsiyalari, bir xil devorlar, odamlar va terrain —
- * lekin PBR material + HDR lighting bilan fotorealistik ko'rinish.
+ * Yengil interaktiv eskiz. To‘liq film Cycles orqali tayyorlanadi.
  *
  * Foydalanish:
  *   import { BattleScene } from './alesia-threejs';
@@ -142,6 +141,12 @@ export class BattleScene {
     // Root group
     this.root = new THREE.Group();
     this.scene.add(this.root);
+    for (const batch of [this.bodies,this.limbs,this.bronze]) {
+      batch.frustumCulled=false;
+      batch.castShadow=true;
+      batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.root.add(batch);
+    }
 
     // Build static scene
     this._buildTerrain();
@@ -298,74 +303,82 @@ export class BattleScene {
     }
   }
 
-  private _clearSoldiers(): void {
-    const toRemove: THREE.Object3D[] = [];
-    this.root.traverse(obj => { if (obj.userData.isSoldier) toRemove.push(obj); });
-    for (const obj of toRemove) this.root.remove(obj);
+  // Reuse three GPU buffers across all 1,428 people. Capacity includes horses.
+  private readonly bodies = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), mat(0xffffff, .84, 0), 16000);
+  private readonly bronze = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 6), mat(0xffffff, .34, .69), 5200);
+  private readonly limbs = new THREE.InstancedMesh(new THREE.CylinderGeometry(.86, 1, 1, 6), mat(0xffffff, .76, .04), 12000);
+  private readonly transform = new THREE.Object3D();
+  private readonly joint = new THREE.Object3D();
+  private readonly axis = new THREE.Vector3(0,1,0);
+  private readonly dir = new THREE.Vector3();
+  private readonly tint = new THREE.Color();
+  private phase = 0;
+
+  private part(batch: THREE.InstancedMesh, color: number) {
+    this.joint.updateMatrix();
+    this.joint.matrix.premultiply(this.transform.matrix);
+    batch.setMatrixAt(batch.count, this.joint.matrix);
+    batch.setColorAt(batch.count++, this.tint.setHex(color));
   }
 
-  /**
-   * C++ man() → Three.js soldier
-   * rome=true: Roman (red + gold), rome=false: Gallic (teal + silver)
-   */
   private _addSoldier(px: number, py: number, pz: number, angle: number, id: number, rome: boolean, horse = false): void {
-    const group = new THREE.Group();
-    group.userData.isSoldier = true;
-    group.position.set(px, py, pz);
-    group.rotation.y = angle;
-
-    const red = rome ? 0xcd2217 : 0x187080;
-    const metal = rome ? 0xe7b361 : 0xb7c4bf;
-    const skin = 0xd89360;
-    const leather = rome ? 0x575151 : 0x504132;
-
-    const phase = unitNoise(id) * Math.PI * 2;
-    const leg = Math.sin(phase) * 0.32;
-
+    const step = this.phase + unitNoise(id)*6.28;
+    const swing = Math.sin(step);
+    const red = rome ? (id%3 ? 0x952022 : 0x721620) : (id%2 ? 0x254b53 : 0x3d5241);
+    const skin = id%3 ? 0xbf805c : 0x935938;
+    const metal = rome ? 0xc5904d : 0x959797;
+    const base = horse ? 0.83 : 0;
+    const bob = Math.abs(swing)*.043;
+    this.transform.position.set(px,py,pz);
+    this.transform.rotation.y=angle;
+    this.transform.scale.setScalar(.95+.09*unitNoise(id+71));
+    this.transform.updateMatrix();
+    const joint = this.joint;
+    const oval = (x:number,y:number,z:number,a:number,b:number,c:number,color:number, shiny=false) => {
+      joint.position.set(x,y,z);
+      joint.scale.set(a,b,c);
+      joint.quaternion.identity();
+      this.part(shiny ? this.bronze : this.bodies,color);
+    };
+    const rod = (x:number,y:number,z:number,X:number,Y:number,Z:number,r:number,color:number) => {
+      joint.position.set((x+X)/2,(y+Y)/2,(z+Z)/2);
+      const d=this.dir.set(X-x,Y-y,Z-z);
+      joint.scale.set(r,d.length(),r);
+      joint.quaternion.setFromUnitVectors(this.axis,d.normalize());
+      this.part(this.limbs,color);
+    };
     if (horse) {
-      // Horse body
-      addBox(group, 0, 1.12, 0, 0.31, 0.35, 0.84, id % 3 ? 0x673821 : 0xceb696, 0.9, 0.1);
-      // Horse head
-      addBox(group, 0, 1.6, 0.78, 0.19, 0.22, 0.42, id % 3 ? 0x673821 : 0xceb696, 0.9, 0.1);
-      // Horse legs (4)
-      for (const jj of [-1, 1]) {
-        for (const ll of [-1, 1]) {
-          addRod(group, jj * 0.21, 0.97, ll * 0.56, jj * 0.21, 0, ll * 0.56 + leg * jj * ll * 0.5, 0.085, 0x45291e);
-        }
-      }
+      const coat=id%3 ? 0x623623 : 0xbfa682;
+      oval(0,1.06+bob,0,.34,.39,.82,coat);
+      rod(0,1.11,.49,0,1.79+bob,.83,.21,coat);
+      oval(0,1.71+bob,1,.16,.2,.32,coat);
+      for (const side of [-1,1]) for (const end of [-1,1])
+        rod(side*.21,1,end*.5,side*.21,.03,end*(.5+side*swing*.3),.081,coat);
     }
-
-    const baseY = horse ? 0.86 : 0;
-
-    // Legs
-    for (const jj of [-1, 1]) {
-      addRod(group, jj * 0.125, baseY + 1.01, 0, jj * 0.125, baseY + 0.06, horse ? 0.13 : jj * leg * 0.6, 0.086, 0x40291f);
+    const h=base+bob;
+    for(const side of [-1,1]) {
+      const x=side*.13, foot=horse? .18:side*swing*.33;
+      const lift=horse? .39:Math.max(0,side*Math.cos(step))*.14;
+      rod(x,h+.92,0,x,h+.51,.13+foot*.54,.104,red);
+      rod(x,h+.51,.13+foot*.54,x,base+.055+lift,foot,.074,0x513225);
+      rod(side*.22,h+1.4,0,side*.34,h+1,.11,.076,skin);
+      rod(side*.34,h+1,.11,side*.32,h+1.14,.32,.065,skin);
     }
-
-    // Torso/cuirass
-    addBox(group, 0, baseY + 1.14 - 0.23, 0, 0.26, 0.16, 0.19, red, 0.7, 0.15);  // lower
-    addBox(group, 0, baseY + 1.14 + 0.14, 0, 0.245, 0.26, 0.16, leather, 0.8, 0.05); // chest
-    // Breastplate
-    addBox(group, 0, baseY + 1.14 + 0.65, 0, 0.189, 0.117, 0.186, metal, 0.4, 0.6);
-    // Helmet plume (rome only)
-    if (rome) addBox(group, 0, baseY + 1.14 + 0.81 + 0.09, 0, 0.045, 0.09, 0.21, red, 0.7, 0);
-
-    // Shield
-    addBox(group, 0.18, baseY + 1.14 + 0.14, 0.30, 0.33, 0.51, 0.056, red, 0.75, 0.05);
-    // Shield boss
-    addBox(group, 0.18, baseY + 1.14 + 0.14, 0.369, 0.081, 0.086, 0.036, metal, 0.35, 0.65);
-
-    // Spear/sword
-    addRod(group, -0.33, baseY + 0.42, 0, -0.33, baseY + 2.72, 0.28, 0.023, 0x3d2918);
-
-    // Skin (head/face area)
-    addBox(group, 0, baseY + 1.14 + 0.47, 0, 0.156, 0.17, 0.15, skin, 0.85, 0.02);
-
-    this.root.add(group);
+    oval(0,h+.93,0,.251,.234,.18,red);
+    oval(0,h+1.25,0,.27,.34,.175,rome?0x606165:0x624831,true);
+    oval(0,h+1.64,.034,.13,.173,.144,skin);
+    oval(0,h+1.64,.169,.029,.047,.04,skin);
+    oval(0,h+1.744,0,.159,.125,.166,metal,true);
+    oval(0,h+1.719,0,.181,.018,.189,metal,true);
+    if(rome && id%24===0) oval(0,h+1.91,0,.038,.093,.218,red);
+    oval(.205,h+1.08,.34,rome? .324:.428,rome? .55:.428,.077,red);
+    oval(.205,h+1.08,.41,.088,.092,.052,metal,true);
+    rod(-.32,h+.33,.24,-.32,h+2.75,.48+.14*swing,.022,0x492a19);
   }
 
   private _buildArmy(s: number, u: number): void {
-    this._clearSoldiers();
+    this.phase=u*Math.PI*20;
+    for (const batch of [this.bodies,this.limbs,this.bronze]) batch.count=0;
 
     // Roman formation (480 soldiers)
     for (let i = 0; i < 480; i++) {
@@ -400,6 +413,10 @@ export class BattleScene {
         const py = ground(px, pz);
         this._addSoldier(px, py, pz, a + 1.61, i + 13, true, true);
       }
+    }
+    for (const batch of [this.bodies,this.limbs,this.bronze]) {
+      batch.instanceMatrix.needsUpdate=true;
+      if (batch.instanceColor) batch.instanceColor.needsUpdate=true;
     }
   }
 
@@ -463,6 +480,10 @@ export class BattleScene {
 
   dispose(): void {
     this.stopAnimation();
+    this.scene.traverse(obj => {
+      if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+      if (obj instanceof THREE.InstancedMesh) obj.dispose();
+    });
     matCache.forEach(m => m.dispose());
     matCache.clear();
     this.renderer.dispose();
