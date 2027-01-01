@@ -35,11 +35,14 @@ scene.frame_end = args.frames
 scene.render.fps = 24
 
 # ─── Render Settings (EEVEE - fast, no GPU needed) ───────────────────────────
-# EEVEE_NEXT = Blender 4.x, eski versiya uchun BLENDER_EEVEE
-try:
-    scene.render.engine = 'BLENDER_EEVEE_NEXT'
-except TypeError:
-    scene.render.engine = 'BLENDER_EEVEE'
+# Engine tanlash: EEVEE_NEXT → EEVEE → Workbench (headless fallback)
+for _engine in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE', 'BLENDER_WORKBENCH'):
+    try:
+        scene.render.engine = _engine
+        print(f'[alesia] Render engine: {_engine}')
+        break
+    except TypeError:
+        continue
 scene.render.resolution_x = int(args.resolution * 16 / 9)
 scene.render.resolution_y = args.resolution
 scene.render.resolution_percentage = 100

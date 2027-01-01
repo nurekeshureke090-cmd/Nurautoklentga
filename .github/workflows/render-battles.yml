@@ -24,18 +24,19 @@ jobs:
       - name: Install Blender & FFmpeg
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y blender ffmpeg
+          sudo apt-get install -y blender ffmpeg xvfb
           blender --version
 
       - name: Render frames
         run: |
           mkdir -p /tmp/frames
           blender --version
-          blender -b -P frontend/battles/alesia_scene.py -- \
+          # xvfb-run provides a virtual display for EEVEE/OpenGL
+          xvfb-run -a blender -b -P frontend/battles/alesia_scene.py -- \
             --frames ${{ github.event.inputs.frames || '48' }} \
             --output /tmp/frames/frame_ \
             --resolution ${{ github.event.inputs.resolution || '720' }} 2>&1 | tail -50
-          ls /tmp/frames/ | head -5
+          ls /tmp/frames/ | head -5 || echo "No frames generated"
 
       - name: Compile MP4
         run: |
