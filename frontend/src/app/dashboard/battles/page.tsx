@@ -1,99 +1,203 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { Download, Play, Swords } from 'lucide-react';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { Download, Play, Swords, Film } from 'lucide-react';
 
-const chapters: [number,string][] = [
-  [0,'Qamal'], [68,'Alesia'], [118,'Ichki devor'], [178,'Tashqi devor'],
-  [220,'Yordam kuchlari'], [276,'Yuliy Sezar'], [321,'Legionlar'], [360,'Shimoliy yonbag‘ir'],
-  [400,'Yaqin jang'], [432,'Zaxira qo‘shin'], [474,'Otliqlar'], [516,'Qanotdan hujum'],
-  [561,'Qarshi zarba'], [604,'Chekinish'], [641,'Qamal yakuni'], [675,'Taslim bo‘lish'],
+const chapters: [number, string][] = [
+  [0,'Qamal'],[68,'Alesia'],[118,'Ichki devor'],[178,'Tashqi devor'],
+  [220,'Yordam kuchlari'],[276,'Yuliy Sezar'],[321,'Legionlar'],[360,'Shimoliy yonbag\'ir'],
+  [400,'Yaqin jang'],[432,'Zaxira qo\'shin'],[474,'Otliqlar'],[516,'Qanotdan hujum'],
+  [561,'Qarshi zarba'],[604,'Chekinish'],[641,'Qamal yakuni'],[675,'Taslim bo\'lish'],
 ];
-const sources = {720:'/battles/alesia.mp4?v=blender3',480:'/battles/alesia-480.mp4?v=blender3'};
 
-export default function Battles(){
-  const player = useRef<HTMLVideoElement>(null);
-  const [active,setActive] = useState(0);
-  const [failed,setFailed] = useState(false);
-  const [quality,setQuality] = useState<720|480>(720);
-  const [progress,setProgress] = useState<number|null>(null);
-  const [error,setError] = useState(false);
-  const [file,setFile] = useState('');
-  const abort = useRef<AbortController|null>(null);
-  useEffect(()=>()=>{abort.current?.abort();},[]);
-  useEffect(()=>()=>{if(file) URL.revokeObjectURL(file);},[file]);
-  const filename='Alesia_Blender_V3_'+quality+'p.mp4';
-  async function prepare(){
-    if(abort.current) return;
-    const ac=new AbortController();
-    abort.current=ac;
-    setError(false);
-    setProgress(0);
-    try{
-      const res=await fetch(sources[quality],{signal:ac.signal});
-      if(!res.ok || !res.body || !res.headers.get('content-type')?.includes('video/mp4')) throw Error();
-      const total=Number(res.headers.get('content-length'));
-      const reader=res.body.getReader();
-      const chunks:BlobPart[]=[];
-      let bytes=0;
-      while(true){
-        const part=await reader.read();
-        if(part.done) break;
-        chunks.push(new Uint8Array(part.value));
-        bytes+=part.value.length;
-        if(total) setProgress(Math.min(99,Math.floor(100*bytes/total)));
-      }
-      if((total && bytes!==total) || bytes<1000000) throw Error();
-      const blob=new Blob(chunks,{type:'video/mp4'});
-      if(await blob.slice(4,8).text()!=='ftyp') throw Error();
-      if(!ac.signal.aborted) setFile(URL.createObjectURL(blob));
-    } catch {
-      if(!ac.signal.aborted) setError(true);
-    } finally {
-      abort.current=null;
-      setProgress(null);
+export default function Battles() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sceneRef = useRef<import('@/lib/alesia-threejs').BattleScene | null>(null);
+  const frameRef = useRef(0);
+  const rafRef = useRef(0);
+  const [active, setActive] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [frame, setFrame] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [exportProgress, setExportProgress] = useState<number | null>(null);
+
+  // Total frames: 1440 (60s × 24fps)
+  const TOTAL_FRAMES = 1440;
+  const FPS = 24;
+
+  const jumpToChapter = useCallback((chapterFrame: number) => {
+    frameRef.current = chapterFrame;
+    setFrame(chapterFrame);
+    setActive(Math.max(0, chapters.filter(([f]) => f <= chapterFrame).length - 1));
+    sceneRef.current?.goToFrame(chapterFrame);
+  }, []);
+
+  // Initialize Three.js scene
+  useEffect(() => {
+    if (!canvasRef.current) return;
+    let alive = true;
+
+    import('@/lib/alesia-threejs').then(({ BattleScene }) => {
+      if (!alive || !canvasRef.current) return;
+      const canvas = canvasRef.current;
+      const scene = new BattleScene(canvas);
+      sceneRef.current = scene;
+      setLoading(false);
+
+      // Resize handler
+      const onResize = () => {
+        const w = canvas.clientWidth;
+        const h = canvas.clientHeight;
+        scene.resize(w, h);
+      };
+      window.addEventListener('resize', onResize);
+      return () => window.removeEventListener('resize', onResize);
+    });
+
+    return () => {
+      alive = false;
+      sceneRef.current?.dispose();
+      sceneRef.current = null;
+    };
+  }, []);
+
+  // Animation loop
+  useEffect(() => {
+    if (!isPlaying) {
+      cancelAnimationFrame(rafRef.current);
+      return;
     }
-  }
-  return <main className="mx-auto max-w-6xl space-y-5 py-5">
-    <header className="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <div className="flex items-center gap-2 text-sm font-semibold tracking-wide text-amber-500"><Swords size={18}/>3D Historical Battles</div>
-        <h1 className="mt-2 text-3xl font-bold">Alesia qamali</h1>
-        <p className="mt-1 text-sm opacity-75">Galliya · miloddan avvalgi 52-yil · Blender rekonstruksiyasi</p>
-      </div>
-      <span className="text-sm opacity-75">01:00 · 24 fps · Inglizcha diktor va jang ovozlari</span>
-    </header>
-    <div className="overflow-hidden rounded-2xl border border-slate-500/30 bg-black">
-      <video ref={player} className="aspect-video w-full" playsInline controls preload="metadata" poster="/battles/alesia.jpg?v=blender3" src={sources[quality]}
-        onError={()=>setFailed(true)} onLoadedMetadata={()=>setFailed(false)}
-        onTimeUpdate={e=>{const t=e.currentTarget.currentTime;setActive(Math.max(0,chapters.filter(([f])=>f<=t*12).length-1));}}/>
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-950 px-4 py-3 text-white">
-        <div className="flex items-center gap-2"><Play className="text-amber-400" size={16}/>{chapters[active]?.[1] ?? 'Alesia'}</div>
-        <div className="flex flex-wrap gap-2">
-          <select aria-label="MP4 sifati" disabled={progress!==null} className="rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm" value={quality}
-            onChange={e=>{setFile('');setError(false);setQuality(e.target.value==='480'?480:720);setActive(0);}}>
-            <option value={720}>720p HD</option><option value={480}>480p · kichik fayl</option>
-          </select>
-          {file?<a className="flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2 font-semibold text-black" href={file} download={filename}><Download size={17}/> MP4 yuklab olish</a>:
-          <button className="rounded-lg bg-amber-400 px-4 py-2 font-semibold text-black" onClick={()=>progress===null?void prepare():abort.current?.abort()}>
-            {progress===null?'MP4 eksport qilish':progress+'% · Bekor qilish'}
-          </button>}
+    let last = performance.now();
+    const loop = (now: number) => {
+      rafRef.current = requestAnimationFrame(loop);
+      if (now - last < 1000 / FPS) return;
+      last = now;
+      frameRef.current = (frameRef.current + 1) % TOTAL_FRAMES;
+      const f = frameRef.current;
+      sceneRef.current?.goToFrame(f);
+      setFrame(f);
+      setActive(Math.max(0, chapters.filter(([cf]) => cf <= f).length - 1));
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [isPlaying]);
+
+  // Export current frame as PNG (simple screenshot)
+  const exportFrame = useCallback(() => {
+    if (!canvasRef.current) return;
+    const link = document.createElement('a');
+    link.download = `alesia-frame-${frameRef.current}.png`;
+    link.href = canvasRef.current.toDataURL('image/png');
+    link.click();
+  }, []);
+
+  const currentTime = `0:${String(Math.floor(frameRef.current / FPS)).padStart(2, '0')}`;
+  const totalTime = `1:00`;
+
+  return (
+    <main className="mx-auto max-w-6xl space-y-5 py-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2 text-sm font-semibold tracking-wide text-amber-500">
+            <Swords size={18} />3D Historical Battles
+          </div>
+          <h1 className="mt-2 text-3xl font-bold">Alesia qamali</h1>
+          <p className="mt-1 text-sm opacity-75">Galliya · miloddan avvalgi 52-yil · Three.js fotorealistik rekonstruksiya</p>
+        </div>
+        <span className="text-sm opacity-75">01:00 · 24 fps · Real-time 3D WebGL</span>
+      </header>
+
+      {/* Three.js Canvas */}
+      <div className="overflow-hidden rounded-2xl border border-amber-500/30 bg-black">
+        <div className="relative aspect-video w-full">
+          <canvas
+            ref={canvasRef}
+            className="h-full w-full"
+            style={{ display: 'block' }}
+          />
+          {loading && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/80">
+              <div className="text-center">
+                <div className="mx-auto mb-3 h-10 w-10 animate-spin rounded-full border-2 border-amber-400 border-t-transparent" />
+                <p className="text-sm text-amber-200">Three.js sahna yuklanmoqda...</p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Controls bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-950 px-4 py-3 text-white">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setIsPlaying(p => !p)}
+              className="rounded-lg bg-amber-400 px-4 py-2 font-semibold text-black hover:bg-amber-300"
+            >
+              {isPlaying ? '⏸ To\'xtatish' : '▶ Ijro etish'}
+            </button>
+            <div className="flex items-center gap-2 text-sm">
+              <Play className="text-amber-400" size={16} />
+              <span className="font-mono">{currentTime} / {totalTime}</span>
+              <span className="text-gray-400">·</span>
+              <span className="text-amber-300">{chapters[active]?.[1] ?? 'Alesia'}</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {/* Progress bar */}
+            <input
+              type="range"
+              min={0}
+              max={TOTAL_FRAMES - 1}
+              value={frame}
+              onChange={e => {
+                const f = Number(e.target.value);
+                frameRef.current = f;
+                setFrame(f);
+                sceneRef.current?.goToFrame(f);
+                setActive(Math.max(0, chapters.filter(([cf]) => cf <= f).length - 1));
+              }}
+              className="w-40 accent-amber-400"
+            />
+            <button
+              onClick={exportFrame}
+              className="flex items-center gap-2 rounded-lg border border-amber-400/50 px-3 py-2 text-sm text-amber-300 hover:bg-amber-400/10"
+            >
+              <Film size={15} /> Kadr saqlash
+            </button>
+          </div>
         </div>
       </div>
-    </div>
-    <div className="flex flex-wrap justify-between gap-2 text-sm">
-      <span aria-live="polite">{error?'Eksport uzildi. Qayta urining yoki bevosita yuklab oling.':file?'MP4 tayyor. Yuklab olish tugmasini bosing.':'Video serverda tayyorlangan. Sifatni tanlang va eksport qiling.'}</span>
-      <a href={sources[quality]} download={filename} className="underline">Bevosita yuklab olish</a>
-    </div>
-    {failed && <p role="alert">Video ochilmadi. <button className="underline" onClick={()=>player.current?.load()}>Qayta urinish</button></p>}
-    <section><h2 className="mb-3 font-semibold">Sahnalar</h2>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-        {chapters.map(([f,chapter],i)=><button key={chapter} aria-pressed={i===active}
-          onClick={()=>{const v=player.current;if(v){v.currentTime=f/12;void v.play().catch(()=>{});}}}
-          className={'rounded-lg border p-3 text-left text-sm '+(i===active?'border-amber-500 bg-amber-500/15':'border-slate-500/30 hover:border-amber-500')}>
-          <span className="mr-2 font-mono text-xs text-amber-500">0:{String(Math.floor(f/12)).padStart(2,'0')}</span>{chapter}</button>)}
-      </div>
-    </section>
-    <p className="text-sm opacity-70">Manba — Yuliy Sezar, Galliya urushi, VII kitob, 68–89. Relyef, masofa va jangchilar soni shartli.</p>
-  </main>;
+
+      <p className="text-sm opacity-70">
+        Real-time Three.js WebGL renderer. Jangchilar, devorlar, o'rmon va yer kodi orqali yaratilgan — PBR material va HDR yoritish bilan.
+      </p>
+
+      {/* Chapters */}
+      <section>
+        <h2 className="mb-3 font-semibold">Sahnalar</h2>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          {chapters.map(([f, chapter], i) => (
+            <button
+              key={chapter}
+              aria-pressed={i === active}
+              onClick={() => jumpToChapter(f)}
+              className={`rounded-lg border p-3 text-left text-sm ${
+                i === active
+                  ? 'border-amber-500 bg-amber-500/15'
+                  : 'border-slate-500/30 hover:border-amber-500'
+              }`}
+            >
+              <span className="mr-2 font-mono text-xs text-amber-500">
+                0:{String(Math.floor(f / FPS)).padStart(2, '0')}
+              </span>
+              {chapter}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <p className="text-sm opacity-70">
+        Manba — Yuliy Sezar, Galliya urushi, VII kitob, 68–89. Relyef, masofa va jangchilar soni shartli.
+      </p>
+    </main>
+  );
 }
