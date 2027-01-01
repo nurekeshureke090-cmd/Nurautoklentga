@@ -68,7 +68,7 @@ export default function Battles(){
         onError={()=>setFailed(true)} onLoadedMetadata={()=>setFailed(false)}
         onTimeUpdate={e=>{const t=e.currentTarget.currentTime;setActive(Math.max(0,chapters.filter(([f])=>f<=t*12).length-1));}}/>
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-950 px-4 py-3 text-white">
-        <div className="flex items-center gap-2"><Play className="text-amber-400" size={16}/>{chapters[active][1]}</div>
+        <div className="flex items-center gap-2"><Play className="text-amber-400" size={16}/>{chapters[active]?.[1] ?? 'Alesia'}</div>
         <div className="flex flex-wrap gap-2">
           <select aria-label="MP4 sifati" disabled={progress!==null} className="rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm" value={quality}
             onChange={e=>{setFile('');setError(false);setQuality(e.target.value==='480'?480:720);setActive(0);}}>
