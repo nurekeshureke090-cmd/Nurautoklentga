@@ -9,7 +9,7 @@ const chapters: [number,string][] = [
   [400,'Yaqin jang'], [432,'Zaxira qo‘shin'], [474,'Otliqlar'], [516,'Qanotdan hujum'],
   [561,'Qarshi zarba'], [604,'Chekinish'], [641,'Qamal yakuni'], [675,'Taslim bo‘lish'],
 ];
-const sources = {720:'/battles/alesia.mp4?v=blender4',480:'/battles/alesia-480.mp4?v=blender4'};
+const sources = {1080:'/battles/alesia-1080.mp4?v=blender6',720:'/battles/alesia.mp4?v=blender6',480:'/battles/alesia-480.mp4?v=blender6'};
 
 import Interactive from './Interactive';
 
@@ -29,14 +29,14 @@ function Film(){
   const player = useRef<HTMLVideoElement>(null);
   const [active,setActive] = useState(0);
   const [failed,setFailed] = useState(false);
-  const [quality,setQuality] = useState<720|480>(720);
+  const [quality,setQuality] = useState<1080|720|480>(1080);
   const [progress,setProgress] = useState<number|null>(null);
   const [error,setError] = useState(false);
   const [file,setFile] = useState('');
   const abort = useRef<AbortController|null>(null);
   useEffect(()=>()=>{abort.current?.abort();},[]);
   useEffect(()=>()=>{if(file) URL.revokeObjectURL(file);},[file]);
-  const filename='Alesia_Blender_V4_'+quality+'p.mp4';
+  const filename='Alesia_V6_'+quality+'p.mp4';
   async function prepare(){
     if(abort.current) return;
     const ac=new AbortController();
@@ -73,20 +73,20 @@ function Film(){
       <div>
         <div className="flex items-center gap-2 text-sm font-semibold tracking-wide text-amber-500"><Swords size={18}/>3D Historical Battles</div>
         <h1 className="mt-2 text-3xl font-bold">Alesia qamali</h1>
-        <p className="mt-1 text-sm opacity-75">Galliya · miloddan avvalgi 52-yil · Blender rekonstruksiyasi</p>
+        <p className="mt-1 text-sm opacity-75">Galliya · miloddan avvalgi 52-yil · Blender Cycles · V6</p>
       </div>
-      <span className="text-sm opacity-75">01:00 · 24 fps · Inglizcha diktor va jang ovozlari</span>
+      <span className="text-sm opacity-75">01:00 · 24 fps (8 fps + oraliq kadrlar) · Inglizcha diktor va jang ovozlari</span>
     </header>
     <div className="overflow-hidden rounded-2xl border border-slate-500/30 bg-black">
-      <video ref={player} className="aspect-video w-full" playsInline controls preload="metadata" poster="/battles/alesia.jpg?v=blender4" src={sources[quality]}
+      <video ref={player} className="aspect-video w-full" playsInline controls preload="metadata" poster="/battles/alesia.jpg?v=blender6" src={sources[quality]}
         onError={()=>setFailed(true)} onLoadedMetadata={()=>setFailed(false)}
         onTimeUpdate={e=>{const t=e.currentTarget.currentTime;setActive(Math.max(0,chapters.filter(([f])=>f<=t*12).length-1));}}/>
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-950 px-4 py-3 text-white">
         <div className="flex items-center gap-2"><Play className="text-amber-400" size={16}/>{chapters[active]?.[1] ?? 'Alesia'}</div>
         <div className="flex flex-wrap gap-2">
           <select aria-label="MP4 sifati" disabled={progress!==null} className="rounded-lg border border-slate-600 bg-slate-900 p-2 text-sm" value={quality}
-            onChange={e=>{setFile('');setError(false);setQuality(e.target.value==='480'?480:720);setActive(0);}}>
-            <option value={720}>720p HD</option><option value={480}>480p · kichik fayl</option>
+            onChange={e=>{setFile('');setError(false);setQuality(e.target.value==='480'?480:e.target.value==='720'?720:1080);setActive(0);}}>
+            <option value={1080}>1080p Full HD</option><option value={720}>720p HD</option><option value={480}>480p · kichik fayl</option>
           </select>
           {file?<a className="flex items-center gap-2 rounded-lg bg-amber-400 px-4 py-2 font-semibold text-black" href={file} download={filename}><Download size={17}/> MP4 yuklab olish</a>:
           <button className="rounded-lg bg-amber-400 px-4 py-2 font-semibold text-black" onClick={()=>progress===null?void prepare():abort.current?.abort()}>
@@ -109,5 +109,6 @@ function Film(){
       </div>
     </section>
     <p className="text-sm opacity-70">Manba — Yuliy Sezar, Galliya urushi, VII kitob, 68–89. Relyef, masofa va jangchilar soni shartli.</p>
+    <p className="text-xs opacity-70">Yuz modeli · Infinite, Lee Perry-Smith · <a className="underline" href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · <a className="underline" href="https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith">Three.js</a> · Alesia uchun shakli, sochi va animatsiyasi moslashtirildi.</p>
   </main>;
 }
